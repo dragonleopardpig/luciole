@@ -48,6 +48,7 @@
   adwaita-icon-theme,
   shared-mime-info,
   xdg-terminal-exec,
+  libghostty-vt ? null,
   buildRevision ? "unknown",
 }:
 let
@@ -170,7 +171,7 @@ stdenv.mkDerivation (finalAttrs: {
     stb'
     nlohmann_json
     tomlplusplus
-  ];
+  ] ++ lib.optional (libghostty-vt != null) libghostty-vt;
 
   # GNU LTO archives need the compiler's plugin-aware tools.
   preConfigure = lib.optionalString stdenv.cc.isGNU ''
@@ -210,7 +211,7 @@ stdenv.mkDerivation (finalAttrs: {
   mesonFlags = [
     "-Dtests=disabled"
     (lib.mesonOption "build_revision" buildRevision)
-  ];
+  ] ++ lib.optional (libghostty-vt != null) "-Dembedded_terminal=enabled";
   passthru.glycinLoaders = glycin-loaders;
 
   meta = {

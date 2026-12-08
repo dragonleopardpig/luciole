@@ -734,6 +734,11 @@ void SettingsDialog::addToolbar() {
 }
 
 void SettingsDialog::addTerminal() {
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  addBool(
+      P::EmbeddedTerminal, i18n::tr("settings.embedded-terminal.label"), i18n::tr("settings.embedded-terminal.hint")
+  );
+#endif
   auto control = std::make_unique<Input>();
   auto* input = control.get();
   input->setMinLayoutWidth(180.0F);

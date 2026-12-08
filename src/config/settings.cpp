@@ -585,6 +585,7 @@ namespace {
           P::ThumbnailCacheMib, "thumbnail_cache_mib", [](S& s) -> auto& { return s.thumbnails.cacheMiB; },
           {between<16, 8192>, "expected an integer from 16 to 8192"}
       ),
+      describe(P::EmbeddedTerminal, "embedded_terminal", [](S& s) -> auto& { return s.embeddedTerminal; }),
       describe(P::TerminalCommand, "terminal_command", [](S& s) -> auto& { return s.terminalCommand; }),
       describe(P::Keybinds, "keybinds", [](S& s) -> auto& { return s.keybinds; }),
   };

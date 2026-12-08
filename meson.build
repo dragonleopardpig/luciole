@@ -48,6 +48,21 @@ if not cpp.has_header('stb/stb_image_resize2.h')
 endif
 tomlplusplus = dependency('tomlplusplus', version: '>=3.4')
 xkbcommon = dependency('xkbcommon')
+ghostty = dependency('libghostty-vt', required: get_option('embedded_terminal'), include_type: 'system')
+terminal_sources = []
+terminal_deps = []
+terminal_args = []
+if ghostty.found()
+  has_terminal_api = cpp.has_header_symbol('ghostty/vt.h', 'ghostty_terminal_selection_format_alloc', dependencies: ghostty)
+  if not has_terminal_api and get_option('embedded_terminal').enabled()
+    error('Embedded terminal requires libghostty-vt with selection formatting support')
+  endif
+  if has_terminal_api
+    terminal_sources = files('src/platform/terminal_pty.cpp', 'src/ui/controls/terminal_view.cpp', 'src/app/page/terminal_pane.cpp')
+    terminal_deps = [ghostty, cpp.find_library('util', required: true), xkbcommon]
+    terminal_args = ['-DLUCIOLE_EMBEDDED_TERMINAL']
+  endif
+endif
 
 if cpp.get_define('_LIBCPP_VERSION', prefix: '#include <version>') != ''
   add_project_arguments('-fexperimental-library', language: 'cpp')
@@ -423,6 +438,7 @@ ui_lib = static_library('luciole-ui',
     'src/ui/palette_file.cpp',
   ),
   include_directories: src_inc,
+  cpp_args: terminal_args,
   dependencies: [model_dep, browser_dep, config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, tomlplusplus],
 )
 ui_dep = declare_dependency(link_with: ui_lib, include_directories: src_inc,
@@ -489,9 +505,11 @@ app = executable('luciole',
   build_revision,
   completions,
   app_icon,
+  terminal_sources,
   include_directories: include_directories('src', '.'),
+  cpp_args: terminal_args,
   dependencies: [app_jobs_dep, ui_dep, clipboard_dep, platform_dep, imaging_dep, system_dep, event_loop_dep, browser_dep,
-    config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, wayland_client, dependency('threads')],
+    config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, wayland_client, dependency('threads')] + terminal_deps,
   install: true,
 )
 

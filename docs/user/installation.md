@@ -343,6 +343,7 @@ Missing helpers leave ordinary local browsing available. [PACKAGING.md](../../PA
 | [Installed `.thumbnailer` helpers](preview-and-properties.md#use-custom-thumbnailers) | Bubblewrap (`bwrap`) and the helper for each format                                    |
 | Encrypted 7z archives                                                                 | A system 7-Zip executable                                                              |
 | Terminal actions                                                                      | `xdg-terminal-exec` and a suitable terminal                                            |
+| Embedded terminal in the file browser                                                 | `libghostty-vt` at build time                                                          |
 | Trash and mounted network locations                                                   | GIO/GVfs services                                                                      |
 
 On distributions where the executable is named `batcat`, use a `bat` symlink on `PATH` as described in the [bat installation guide](https://github.com/sharkdp/bat#on-ubuntu-using-apt).

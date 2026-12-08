@@ -1,4 +1,5 @@
 option('tests', type: 'feature', value: 'auto', description: 'Build tests (auto: unsanitized debug builds)')
+option('embedded_terminal', type: 'feature', value: 'auto', description: 'Build the Ghostty terminal pane when libghostty-vt is available')
 option('native_optimizations', type: 'boolean', value: false, description: 'Optimize for the build machine CPU')
 option('build_revision', type: 'string', value: 'unknown', description: 'Build revision (unknown: git describe of the checkout)')
 option('benchmarks', type: 'boolean', value: false, description: 'Build the headless benchmark drivers in tools/bench')

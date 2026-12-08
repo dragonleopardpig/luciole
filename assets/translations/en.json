@@ -2005,6 +2005,10 @@
       "label": "When Dropping Files",
       "move": "Move Here"
     },
+    "embedded-terminal": {
+      "hint": "Open a shell inside the active file pane with F4 or the folder menu.",
+      "label": "Embedded Terminal"
+    },
     "emblems": {
       "hint": "Badges on links and read-only items",
       "label": "Link and Read-Only Emblems"
@@ -2628,6 +2632,24 @@
     },
     "zoom": {
       "level": "Zoom {percent}%"
+    }
+  },
+  "terminal": {
+    "error": {
+      "input": "Could not send input to the terminal.",
+      "start": "Could not start the terminal shell.",
+      "tab-limit": "Close a terminal tab before opening another."
+    },
+    "hide": "Hide terminal",
+    "paste": {
+      "action": "Paste",
+      "description": "The clipboard contains line breaks or control characters. Pasting this text can run commands in the terminal.",
+      "title": "Paste into terminal"
+    },
+    "tab": {
+      "new": "New terminal tab",
+      "next": "Next terminal tab",
+      "previous": "Previous terminal tab"
     }
   },
   "transfer": {

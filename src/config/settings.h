@@ -88,6 +88,7 @@ namespace luciole {
     DetailsColumnOrder columnOrder = kDefaultDetailsColumnOrder;
     DetailsColumnWidths columnWidths = kDefaultDetailsColumnWidths;
     ThumbnailOptions thumbnails;
+    bool embeddedTerminal = true;
     std::string terminalCommand;
     KeybindConfig keybinds;
     bool operator==(const BrowserSettings&) const = default;
@@ -212,6 +213,7 @@ namespace luciole {
     ThumbnailPolicy,
     ThumbnailMaxFileMib,
     ThumbnailCacheMib,
+    EmbeddedTerminal,
     TerminalCommand,
     Keybinds,
     Count
@@ -235,6 +237,7 @@ namespace luciole {
   // each key to its TOML name, codec, bounds, and BrowserSettings field.
   struct BrowserPreference {
     using Id = BrowserPreferenceId;
+    static constexpr PreferenceKey<bool> EmbeddedTerminal{Id::EmbeddedTerminal};
     static constexpr PreferenceKey<std::string> TerminalCommand{Id::TerminalCommand};
     static constexpr PreferenceKey<luciole::ActivationMode> ActivationMode{Id::ActivationMode};
     static constexpr PreferenceKey<luciole::TypingMode> TypingMode{Id::TypingMode};

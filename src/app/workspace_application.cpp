@@ -574,7 +574,7 @@ void WorkspaceApplication::keyboard(const KeyboardEvent& event) {
       host->surface.requestUpdate();
     }
   }
-  const BrowserPage* focusedPage = nullptr;
+  BrowserPage* focusedPage = nullptr;
   if (const auto focusedHost = m_hosts.find(m_focused); focusedHost != m_hosts.end() && !focusedHost->second->closed) {
     const auto record = m_model.windows().find(focusedHost->second->id);
     if (record != m_model.windows().end()) {
@@ -585,6 +585,9 @@ void WorkspaceApplication::keyboard(const KeyboardEvent& event) {
     }
   }
   const bool capturingPopup = focusedPage != nullptr && focusedPage->popupCapturesAllKeys();
+  if (focusedPage && focusedPage->terminalKey(event)) {
+    return;
+  }
   // Quit is handled before popup routing, unless a popup captures every key.
   if (event.pressed && !event.preedit && !capturingPopup) {
     if (const auto focused = m_hosts.find(m_focused); focused != m_hosts.end()

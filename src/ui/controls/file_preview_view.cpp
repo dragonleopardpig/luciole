@@ -48,18 +48,18 @@ public:
     addChild(std::move(image));
     setOnPress([this](const PointerData& event) {
       if (event.button == BTN_LEFT && event.pressed) {
-        m_pointerX = event.sceneX;
-        m_pointerY = event.sceneY;
+        m_pointerX = event.localX;
+        m_pointerY = event.localY;
       }
     });
     setOnMotion([this](const PointerData& event) {
       if (!pressed() || m_zoom <= 1.0F) {
         return;
       }
-      m_panX += event.sceneX - m_pointerX;
-      m_panY += event.sceneY - m_pointerY;
-      m_pointerX = event.sceneX;
-      m_pointerY = event.sceneY;
+      m_panX += event.localX - m_pointerX;
+      m_panY += event.localY - m_pointerY;
+      m_pointerX = event.localX;
+      m_pointerY = event.localY;
       markLayoutDirty();
     });
   }

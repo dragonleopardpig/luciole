@@ -734,6 +734,9 @@ void BrowserPage::rebind(luciole::WindowSurface& surface, InputDispatcher& dispa
 
 void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
   m_pageBounds = bounds;
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  m_terminalPane.setAvailableHeight(bounds.height);
+#endif
   if (!m_visible) {
     m_visible = true;
     syncClockRefresh();
@@ -1388,7 +1391,13 @@ bool BrowserPage::shortcutKey(const KeyboardEvent& event) {
     }
     return true;
   }
-  if (!editing && !event.repeat && dispatchShortcut(event, {Action::Terminal})) {
+  if (!editing && !event.repeat && luciole::shortcutMatches(Action::Terminal, event.sym, event.modifiers)) {
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+    if (m_terminalPane.hide()) {
+      return true;
+    }
+#endif
+    dispatchAction(Action::Terminal);
     return true;
   }
   if (!editing
@@ -1905,7 +1914,21 @@ void BrowserPage::copyPaths(
   }
 }
 
+bool BrowserPage::terminalKey(const KeyboardEvent& event) {
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  return m_terminalPane.key(event);
+#else
+  (void)event;
+  return false;
+#endif
+}
+
 void BrowserPage::openTerminal(const luciole::Location& target) {
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  if (settings().embeddedTerminal && m_terminalPane.open(target)) {
+    return;
+  }
+#endif
   const auto context = browser().contextSerial();
   const std::weak_ptr<int> lifetime = m_lifetime;
   m_terminal.open(target, [this, lifetime, context](std::string error) {
@@ -2309,6 +2332,11 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
   if (!force && before == settings) {
     return;
   }
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  if (!settings.embeddedTerminal) {
+    m_terminalPane.hide();
+  }
+#endif
   captureViewAnchor();
   if (m_list) {
     m_list->cancelPointerGesture();
@@ -3605,6 +3633,11 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
   content->addChild(std::move(miller));
   content->addChild(m_detailsHeader.buildScrollbar());
   m_renameController.buildInlineEditor(*content);
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  if (!choosing()) {
+    content->addChild(m_terminalPane.build());
+  }
+#endif
   return content;
 }
 

@@ -51,9 +51,18 @@ The **Parent Folder** toolbar button returns keyboard focus to the file view. Af
 
 ## Open a terminal here
 
-Press `F4` to open a terminal in the active pane's current folder, whatever is selected. It also works while the location or search field is focused, without clearing its text.
+Press `F4` to open or hide the embedded terminal in the active pane. Each split pane has its own shells. The terminal opens in the pane's current local folder, and reopening from another folder selects or starts a shell there. Drag the terminal's top edge to resize it.
 
-The folder background menu offers **Open Terminal Here**. A folder's own menu offers **Open in Terminal** for that folder. Terminal actions need a local folder; see [terminal selection](opening-files.md) for the terminal order.
+The folder background menu offers **Open Terminal Here**. A folder's own menu offers **Open in Terminal** for that folder. Turn off **Embedded Terminal** in Settings to open the configured external terminal. [Terminal selection](opening-files.md)
+
+| Terminal action | Shortcut |
+| --- | --- |
+| New shell tab in the current shell's folder | `Ctrl+Shift+T` |
+| Close the current shell tab | `Ctrl+Shift+W` |
+| Switch shell tabs | `Ctrl+Page Up` / `Ctrl+Page Down` |
+| Copy selected terminal text | `Ctrl+Shift+C` |
+| Paste into the shell | `Ctrl+Shift+V` |
+| Scroll back or forward by a page | `Shift+Page Up` / `Shift+Page Down` |
 
 ## Navigate with the keyboard
 

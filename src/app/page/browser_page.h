@@ -30,6 +30,7 @@
 #include "app/page/sidebar_controller.h"
 #include "app/page/status_bar_controller.h"
 #include "app/page/submenu_controller.h"
+#include "app/page/terminal_pane.h"
 #include "app/page/transfer_controller.h"
 #include "app/page/trash_controller.h"
 #include "app/window_move_gesture.h"
@@ -170,6 +171,7 @@ public:
   void focusChanged(InputArea* focused);
   void windowFocusChanged(bool entered);
   bool completeLocationOnTab(std::uint32_t modifiers);
+  bool terminalKey(const KeyboardEvent& event);
   bool inlineRenameTab(bool reverse);
   void commitInlineRename();
   bool sidebarKey(const KeyboardEvent& event);
@@ -524,6 +526,9 @@ private:
   luciole::ViewMode m_viewMode;
   luciole::WaylandTextClipboard& m_clipboard;
   luciole::TerminalLauncher m_terminal;
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  luciole::TerminalPane m_terminalPane{*this, [this] { return m_connection.keyboardModifiers(); }};
+#endif
   luciole::PathCompletion m_siblingCompletion;
   std::optional<luciole::ViewMode> m_appliedViewMode;
   std::optional<luciole::EntryId> m_viewAnchor;
