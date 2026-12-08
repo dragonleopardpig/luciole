@@ -108,6 +108,11 @@ namespace {
     preview.show(source, 128, first, 3);
     const auto third = checkPage(3);
     TEST_CHECK(third->revision != second->revision);
+    preview.show(source, luciole::kMaxPreviewImageSide, first, 3);
+    TEST_CHECK(preview.snapshot().image == third);
+    const auto enlarged = checkPage(3);
+    TEST_CHECK(enlarged->pixels->width == luciole::kMaxPreviewImageSide);
+    TEST_CHECK(enlarged->revision != third->revision);
     TEST_CHECK(thumbnails.prepared(source) == first);
     preview.clear();
   }

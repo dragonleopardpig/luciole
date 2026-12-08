@@ -8,19 +8,18 @@
 
 class Label;
 class Button;
-class InputArea;
 class ScrollView;
 class FileMetadataView;
 class SelectableLabel;
 class FilePreviewView final : public Flex {
 public:
   struct Actions {
-    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit;
+    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, imageZoomChanged;
     std::function<void(int)> showDocumentPage;
   };
   // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
   // otherwise the flush docked pane. Both show the file facts in a Details card.
-  FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, Actions actions);
+  FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, int& imageZoom, Actions actions);
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false
@@ -32,14 +31,17 @@ public:
   bool adjustmentWheel(float x, float y, float steps, bool zoom);
 
 private:
+  class ImageArea;
   void updateTextHighlights();
-  void setTextZoom(int zoom);
+  void updateZoomControls();
+  void setZoom(int zoom);
+  int zoom() const;
   void stepDocument(int direction);
 
   luciole::FileIcon* m_image;
   Label *m_heading, *m_name, *m_status;
   SelectableLabel* m_text;
-  InputArea* m_documentFocus;
+  ImageArea* m_imageArea;
   FileMetadataView* m_metadata;
   Flex *m_documentControls, *m_zoomControls;
   Label* m_pageNumber;
@@ -54,8 +56,11 @@ private:
   std::string m_location;
   bool m_quick;
   int& m_textZoom;
+  int& m_imageZoom;
+  bool m_zoomImage = false;
   int m_documentPage = 0, m_documentPages = 0;
-  float m_wheelSteps = 0.0F;
+  float m_zoomWheelSteps = 0.0F, m_pageWheelSteps = 0.0F;
+  std::function<void()> m_imageZoomChanged;
   std::function<void(int)> m_showDocumentPage;
   std::shared_ptr<const std::vector<luciole::PreviewHighlightSpan>> m_highlights;
   std::string m_sourceText;

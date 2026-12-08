@@ -18,7 +18,7 @@ In Quick Preview, `Left` and `Right` step one item. When the preview has no scro
 
 When a text preview is long enough to scroll, `Up`, `Down`, `Page Up`, `Page Down`, `Home` and `End` scroll its contents. Click the text first to use these keys in the side preview.
 
-Use the zoom buttons or hold `Ctrl` while scrolling over the text. `Ctrl+Plus` and `Ctrl+Minus` also adjust the text size. Click the percentage to reset it to 100%. Each pane keeps separate text zoom levels for the side preview and Quick Preview.
+Use the zoom buttons or hold `Ctrl` while scrolling over text, an image or a PDF page. `Ctrl+Plus` and `Ctrl+Minus` also adjust the zoom. Click the percentage to reset it to 100%. Each pane keeps separate text and image zoom levels for the side preview and Quick Preview. Drag an enlarged image or PDF page to see the area outside the preview.
 
 For text files, use **Expand text preview** in the header to give the text more room. Use the same button to collapse it.
 

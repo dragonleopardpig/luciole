@@ -665,7 +665,9 @@ std::shared_ptr<const luciole::FileIconImage> luciole::ThumbnailService::request
       || (policy == ThumbnailPolicy::Local && !location.nativePath())) {
     return {};
   }
-  const int side = pixelSizeClass(pixels, mime->starts_with("image/") ? purpose : ThumbnailPurpose::Thumbnail);
+  const auto sizePurpose =
+      mime->starts_with("image/") || *mime == "application/pdf" ? purpose : ThumbnailPurpose::Thumbnail;
+  const int side = pixelSizeClass(pixels, sizePurpose);
   const auto key = cacheKey(source, side, purpose, documentPage);
   auto found = state.cache.find(key);
   if (found != state.cache.end() && found->second.failed && std::chrono::steady_clock::now() >= found->second.retry) {

@@ -76,6 +76,7 @@ private:
   FilePreviewView* m_quickPreview = nullptr;
   bool m_expandQuickPreview = false;
   int m_sideTextZoom = 100, m_quickTextZoom = 100;
+  int m_sideImageZoom = 100, m_quickImageZoom = 100;
   int m_sideDocumentPage = 1, m_quickDocumentPage = 1;
   std::optional<luciole::Location> m_documentLocation;
   std::optional<LayoutRect> m_bounds;

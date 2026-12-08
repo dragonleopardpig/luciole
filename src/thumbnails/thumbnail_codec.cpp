@@ -2,6 +2,7 @@
 
 #include "fs/gio_ptr.h"
 #include "imaging/png_decoder.h"
+#include "model/thumbnail_options.h"
 
 #include <algorithm>
 #include <array>
@@ -60,10 +61,11 @@ namespace {
 std::expected<luciole::ThumbnailPng, std::string>
 luciole::readThumbnailPng(std::span<const std::uint8_t> bytes, int maxSide) {
   constexpr std::array<std::uint8_t, 8> signature{137, 80, 78, 71, 13, 10, 26, 10};
+  const auto byteLimit = (maxSide > 1024 ? 16U : 8U) * 1024U * 1024U;
   if (maxSide < 1
-      || maxSide > 1024
+      || maxSide > kMaxPreviewImageSide
       || bytes.size() < 45
-      || bytes.size() > 8U * 1024U * 1024U
+      || bytes.size() > byteLimit
       || !std::ranges::equal(bytes.first(8), signature)) {
     return std::unexpected("invalid thumbnail PNG");
   }

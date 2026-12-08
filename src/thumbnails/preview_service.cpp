@@ -404,8 +404,11 @@ void luciole::PreviewService::show(
 ) {
   pixels = ThumbnailService::pixelSizeClass(
       pixels,
-      entry && entry->contentType && entry->contentType->starts_with("image/") ? ThumbnailPurpose::Preview
-                                                                               : ThumbnailPurpose::Thumbnail
+      entry
+              && entry->contentType
+              && (entry->contentType->starts_with("image/") || *entry->contentType == "application/pdf")
+          ? ThumbnailPurpose::Preview
+          : ThumbnailPurpose::Thumbnail
   );
   if (!entry) {
     if (m_state->view.entry) {

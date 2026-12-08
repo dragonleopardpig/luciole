@@ -82,8 +82,11 @@ void PreviewController::sync() {
   const auto* pixels = image && image->pixels ? &*image->pixels : nullptr;
   const auto size = quick ? quickPreviewSize() : std::pair{m_bounds->width, m_bounds->height};
   const auto& renderer = quick ? surface->renderTarget().renderer() : m_page.surface().renderTarget().renderer();
+  const bool zoomable = entry && entry->contentType && (documentLocation || entry->contentType->starts_with("image/"));
+  const float scale = renderer.renderScale()
+      * (zoomable ? static_cast<float>(quick ? m_quickImageZoom : m_sideImageZoom) / 100.0F : 1.0F);
   const int pixelSide = luciole::previewImagePixels(
-      pixels ? pixels->width : 0, pixels ? pixels->height : 0, size.first, size.second, renderer.renderScale(), quick
+      pixels ? pixels->width : 0, pixels ? pixels->height : 0, size.first, size.second, scale, quick
   );
   m_preview.show(entry ? std::optional(*entry) : std::nullopt, pixelSide, prepared, documentPage);
 }
@@ -158,7 +161,7 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
     edit = [this, quick] { editPreviewed(quick); };
   }
   return std::make_unique<FilePreviewView>(
-      m_icons, quick, quick ? m_quickTextZoom : m_sideTextZoom,
+      m_icons, quick, quick ? m_quickTextZoom : m_sideTextZoom, quick ? m_quickImageZoom : m_sideImageZoom,
       FilePreviewView::Actions{
           .close =
               [this, quick] {
@@ -173,6 +176,7 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           .toggleExpanded = [this] { toggleQuickPreviewExpanded(); },
           .scratchpad = std::move(scratchpad),
           .edit = std::move(edit),
+          .imageZoomChanged = [this] { sync(); },
           .showDocumentPage = [this, quick](int page) { showDocumentPage(quick, page); }
       }
   );

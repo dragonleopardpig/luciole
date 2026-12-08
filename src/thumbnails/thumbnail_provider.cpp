@@ -366,12 +366,13 @@ std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
     ThumbnailPurpose purpose, int documentPage
 ) {
   const bool image = mime.starts_with("image/");
-  if (side < 1 || side > (image ? kMaxPreviewImageSide : 1024)) {
+  const bool pdf = mime == "application/pdf";
+  if (side < 1 || side > (image || (pdf && purpose == ThumbnailPurpose::Preview) ? kMaxPreviewImageSide : 1024)) {
     return std::unexpected("invalid preview size");
   }
   const std::size_t outputLimit = image
       ? std::max(std::size_t{8U * 1024U * 1024U}, 12 + static_cast<std::size_t>(side) * side * 4)
-      : 8U * 1024U * 1024U;
+      : (side > 1024 ? 16U : 8U) * 1024U * 1024U;
   const GString temporary(g_dir_make_tmp("luciole-thumbnail-XXXXXX", nullptr));
   if (!temporary) {
     return std::unexpected("cannot prepare thumbnail provider");
@@ -399,11 +400,11 @@ std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
          std::to_string(static_cast<std::uint64_t>(options.maxFileMiB) * 1024U * 1024U), mime, output.native()},
         sourceFd, cancellable, fileLimit, 2
     );
-  } else if (mime == "application/pdf") {
+  } else if (pdf) {
     success = runProviderProcess(
         {"pdftoppm", "-f", std::to_string(documentPage), "-l", std::to_string(documentPage), "-singlefile", "-scale-to",
          std::to_string(side), "-png", "-q", "/proc/self/fd/3", (directory / "result").native()},
-        sourceFd, cancellable
+        sourceFd, cancellable, outputLimit
     );
   } else if (mime.starts_with("video/")) {
     return videoThumbnail(sourceFd, side, cancellable, output, purpose);
