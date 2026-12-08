@@ -2,10 +2,13 @@
 #include "fs/file_error.h"
 #include "test_check.h"
 
+#include <array>
+#include <barrier>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <string_view>
+#include <thread>
 
 namespace {
   namespace fs = std::filesystem;
@@ -22,6 +25,27 @@ namespace {
   }
 
   luciole::Location location(const fs::path& path) { return luciole::Location::fromPath(path.native()); }
+
+  void concurrentSave(const fs::path& file) {
+    write(file, "Original text\n");
+    const auto document = luciole::readEditableText(location(file));
+    std::barrier start(2);
+    std::array<bool, 2> saved{};
+    const auto replace = [&](std::size_t index, const char* text) {
+      start.arrive_and_wait();
+      try {
+        luciole::saveEditableText(document, text);
+        saved[index] = true;
+      } catch (const luciole::FileErrorException&) {
+        saved[index] = false;
+      }
+    };
+    std::jthread first(replace, 0, "First edit\n"), second(replace, 1, "Second edit\n");
+    first.join();
+    second.join();
+    TEST_CHECK(saved[0] != saved[1]);
+    TEST_CHECK(read(file) == (saved[0] ? "First edit\n" : "Second edit\n"));
+  }
 
   void run(const fs::path& directory) {
     const auto file = directory / "example.txt";
@@ -89,6 +113,7 @@ namespace {
             6
         )
     );
+    concurrentSave(file);
   }
 } // namespace
 

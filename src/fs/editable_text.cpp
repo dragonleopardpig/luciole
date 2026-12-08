@@ -10,6 +10,7 @@
 #include <fcntl.h>
 #include <gio/gio.h>
 #include <string_view>
+#include <sys/file.h>
 #include <unistd.h>
 
 namespace {
@@ -151,7 +152,19 @@ void luciole::saveEditableText(const EditableText& document, std::string text) {
     throwFileError(FileErrorKind::InvalidArgument, i18n::tr("preview.edit.too-large"));
   }
   const auto path = document.location.nativePath();
-  if (!path || !sameFileRevision(document.revision, revisionAt(*path))) {
+  if (!path) {
+    unsupported();
+  }
+  const auto fd = checkedFd(::open(path->c_str(), O_RDWR | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+  // Lock the original inode through replacement. Late writers also have to recheck the revision at the name.
+  if (::flock(fd.get(), LOCK_EX | LOCK_NB) != 0) {
+    if (errno == EWOULDBLOCK) {
+      changed();
+    }
+    throwErrno(errno);
+  }
+  if (!sameFileRevision(document.revision, statFd(fd.get()))
+      || !sameFileRevision(document.revision, revisionAt(*path))) {
     changed();
   }
   const GioPtr<GFile> file(g_file_new_for_path(path->c_str()));
