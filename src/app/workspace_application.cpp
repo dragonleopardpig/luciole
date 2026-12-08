@@ -31,6 +31,7 @@
 #include "ui/controls/permission_editor.h"
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/tooltip_presenter.h"
+#include "ui/dialogs/dialog_chrome.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "util/string_utils.h"
@@ -590,8 +591,14 @@ void WorkspaceApplication::keyboard(const KeyboardEvent& event) {
         && !focused->second->closed
         && !focused->second->chooser
         && luciole::keybindMatches(luciole::KeybindCommand::Quit, event.sym, event.modifiers)) {
-      g_stopRequested = 1;
-      focused->second->surface.requestUpdate();
+      std::vector<luciole::TabId> panes;
+      for (const auto& [id, page] : m_pages) {
+        (void)page;
+        if (m_model.owner(id)) {
+          panes.push_back(id);
+        }
+      }
+      confirmEditorClose(focused->first, std::move(panes), [] { g_stopRequested = 1; });
       return;
     }
   }
@@ -622,7 +629,7 @@ void WorkspaceApplication::keyboard(const KeyboardEvent& event) {
   }
   if (event.pressed && !event.preedit) {
     if (!host.chooser && luciole::keybindMatches(luciole::KeybindCommand::CloseWindow, event.sym, event.modifiers)) {
-      host.surface.close();
+      host.surface.requestClose();
       return;
     }
     std::optional<WorkspaceCommand> command;
@@ -776,9 +783,8 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
   if (host->previewDragWidth) {
     if (event.type == PointerEvent::Type::Motion && host->previewWidthLimit > 0) {
       const auto width = static_cast<float>(host->surface.width()) - x + host->previewDragOffset;
-      host->previewDragWidth = std::clamp(
-          static_cast<int>(std::lround(width)), luciole::kMinPreviewWidth, host->previewWidthLimit
-      );
+      host->previewDragWidth =
+          std::clamp(static_cast<int>(std::lround(width)), luciole::kMinPreviewWidth, host->previewWidthLimit);
       host->surface.requestLayout();
     } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
       const int width = std::min(*host->previewDragWidth, host->previewWidthLimit);
@@ -1009,6 +1015,9 @@ luciole::WindowId WorkspaceApplication::newWindow(std::unique_ptr<FileChooserSes
   });
   host->dispatcher.setFocusChangeCallback([this, raw](InputArea*, InputArea* focused) { focusChanged(*raw, focused); });
   const bool choosing = host->chooser != nullptr;
+  if (!choosing) {
+    host->surface.setCloseRequestedCallback([this, id] { closeWindow(id); });
+  }
   host->surface.setUseSSD(m_defaults.useSSD);
   if (!host->surface.initialize(
           nullptr,
@@ -1213,8 +1222,13 @@ void WorkspaceApplication::execute(
   }
   switch (command) {
   case WorkspaceCommand::ClosePane:
-    m_model.closePane(window, source);
-    break;
+    if (m_model.other(window)) {
+      confirmEditorClose(window, {source}, [this, window, source] {
+        m_model.closePane(window, source);
+        m_hosts.at(window)->surface.requestLayout();
+      });
+    }
+    return;
   case WorkspaceCommand::NewTab:
   case WorkspaceCommand::OpenTab:
   case WorkspaceCommand::NewBackgroundTab: {
@@ -1240,11 +1254,19 @@ void WorkspaceApplication::execute(
     break;
   }
   case WorkspaceCommand::Close:
-    if (m_model.windows().at(window).tabs.size() == 1) {
-      saveWindows({});
-    }
-    m_model.close(tab);
-    break;
+    confirmEditorClose(window, panesFor(tab), [this, window, tab] {
+      if (m_model.windows().at(window).tabs.size() == 1) {
+        saveWindows({});
+      }
+      m_model.close(tab);
+      auto& closingHost = *m_hosts.at(window);
+      closingHost.labels.clear();
+      closingHost.surface.requestLayout();
+      if (m_model.windows().at(window).tabs.empty()) {
+        closingHost.surface.close();
+      }
+    });
+    return;
   case WorkspaceCommand::Reopen:
     if (m_model.reopen(window)) {
       for (auto& [pageId, value] : m_pages) {
@@ -1322,8 +1344,12 @@ void WorkspaceApplication::execute(
     break;
   }
   case WorkspaceCommand::Split:
-    if (m_model.windows().at(window).secondary) {
-      m_model.unsplit(window);
+    if (const auto other = m_model.other(window)) {
+      confirmEditorClose(window, {*other}, [this, window] {
+        m_model.unsplit(window);
+        m_hosts.at(window)->surface.requestLayout();
+      });
+      return;
     } else if (!newPane(window, page.location(), source)) {
       page.workspaceError(i18n::tr("app.limit.pages"));
     }
@@ -1356,6 +1382,79 @@ void WorkspaceApplication::execute(
   host.surface.requestLayout();
   if (m_model.windows().at(window).tabs.empty()) {
     host.surface.close();
+  }
+}
+
+std::vector<luciole::TabId> WorkspaceApplication::panesFor(luciole::TabId tab) const {
+  const auto layout = m_model.layout(tab);
+  if (!layout) {
+    return {};
+  }
+  std::vector panes{layout->primary};
+  if (layout->secondary) {
+    panes.push_back(*layout->secondary);
+  }
+  return panes;
+}
+
+void WorkspaceApplication::closeWindow(luciole::WindowId window) {
+  const auto record = m_model.windows().find(window);
+  if (record == m_model.windows().end()) {
+    return;
+  }
+  std::vector<luciole::TabId> panes;
+  for (const auto tab : record->second.tabs) {
+    auto tabPanes = panesFor(tab);
+    panes.insert(panes.end(), tabPanes.begin(), tabPanes.end());
+  }
+  confirmEditorClose(window, std::move(panes), [this, window] { m_hosts.at(window)->surface.close(); });
+}
+
+void WorkspaceApplication::confirmEditorClose(
+    luciole::WindowId window, std::vector<luciole::TabId> panes, std::function<void()> close
+) {
+  const auto active = m_model.windows().at(window).active;
+  const bool saving = std::ranges::any_of(panes, [this](auto id) { return m_pages.at(id)->savingEditorChanges(); });
+  std::erase_if(panes, [this](auto id) { return !m_pages.at(id)->pendingEditorChanges(); });
+  if (!saving && panes.empty()) {
+    close();
+    return;
+  }
+  auto& page = *m_pages.at(active);
+  if (saving) {
+    page.workspaceError(i18n::tr("editors.close.saving"));
+    return;
+  }
+  PageContext& context = page;
+  if (context.activePopup().kind() == ActivePopup::Kind::DiscardEdits) {
+    return;
+  }
+  const auto cancel = [&context] { context.dismissPopup(); };
+  auto dialog = ui::column(
+      {.align = FlexAlign::Stretch}, luciole::dialogHeader(i18n::tr("editors.close.title"), "pencil", cancel),
+      ui::label({.text = i18n::tr("editors.close.message"), .maxLines = 3}),
+      ui::row(
+          {.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceSm},
+          ui::button({.text = i18n::tr("common.cancel"), .onClick = cancel}),
+          ui::button({
+              .text = i18n::tr("editors.close.discard"),
+              .variant = ButtonVariant::Destructive,
+              .onClick = [this, &context, panes = std::move(panes), close = std::move(close)] {
+                auto finish = close;
+                const auto discarded = panes;
+                context.dismissPopup();
+                for (const auto id : discarded) {
+                  m_pages.at(id)->discardEditorChanges();
+                }
+                finish();
+              },
+          })
+      )
+  );
+  luciole::applyDialogStyle(*dialog);
+  context.showDialog(std::move(dialog), DialogWidth::Small);
+  if (page.popup()) {
+    context.activePopup().bind(ActivePopup::Kind::DiscardEdits, {});
   }
 }
 
@@ -2029,7 +2128,7 @@ void WorkspaceApplication::rebuildStrip(Host& host, const luciole::TabWindow& wi
              .controlHeight = Style::controlHeightSm,
              .variant = ButtonVariant::Ghost,
              .tooltip = luciole::shortcutTooltip(i18n::tr("app.window.close"), luciole::KeybindCommand::CloseWindow),
-             .onClick = [&host] { host.surface.close(); }}
+             .onClick = [&host] { host.surface.requestClose(); }}
         )
     );
   }
@@ -2322,9 +2421,8 @@ void WorkspaceApplication::prepare(Host& host) {
   const float right = width;
   const bool split = visible.size() == 2;
   const float previewBudget = right - left - kMinimumPaneWidth * (split ? 2.0F : 1.0F);
-  host.previewWidthLimit = active.previewVisible() && previewBudget >= luciole::kMinPreviewWidth
-      ? static_cast<int>(previewBudget)
-      : 0;
+  host.previewWidthLimit =
+      active.previewVisible() && previewBudget >= luciole::kMinPreviewWidth ? static_cast<int>(previewBudget) : 0;
   const float previewWidth =
       static_cast<float>(std::min(host.previewDragWidth.value_or(active.previewWidth()), host.previewWidthLimit));
   host.previewDivider->setVisible(previewWidth > 0);

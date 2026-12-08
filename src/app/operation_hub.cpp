@@ -513,6 +513,8 @@ std::string OperationHub::historyLabel(bool redo) const {
       return redo ? i18n::tr("jobs.redo.create-document") : i18n::tr("jobs.undo.create-document");
     case luciole::CreateKind::Image:
       return redo ? i18n::tr("jobs.redo.save-image") : i18n::tr("jobs.undo.save-image");
+    case luciole::CreateKind::Text:
+      return redo ? i18n::tr("jobs.redo.save-note") : i18n::tr("jobs.undo.save-note");
     case luciole::CreateKind::SymbolicLink:
     case luciole::CreateKind::HardLink:
       return redo ? i18n::tr("jobs.redo.create-link") : i18n::tr("jobs.undo.create-link");

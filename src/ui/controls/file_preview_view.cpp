@@ -2,6 +2,7 @@
 
 #include "browser/location_presentation.h"
 #include "browser/time_format.h"
+#include "fs/file_metadata.h"
 #include "fs/gio_ptr.h"
 #include "i18n/i18n.h"
 #include "ui/browser/preview_layout.h"
@@ -36,11 +37,25 @@ namespace {
 
 FilePreviewView::FilePreviewView(
     luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
-    std::function<void()> openWith, std::function<void()> toggleExpanded
+    std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> scratchpad,
+    std::function<void()> edit
 )
     : m_quick(quick) {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
+  std::unique_ptr<Button> editButton;
+  if (edit) {
+    editButton = ui::button(
+        {.out = &m_edit,
+         .glyph = "pencil",
+         .controlHeight = quick ? Style::controlHeight : 24.0F,
+         .variant = ButtonVariant::Ghost,
+         .tooltip = i18n::tr("preview.edit.title"),
+         .visible = false,
+         .participatesInLayout = false,
+         .onClick = std::move(edit)}
+    );
+  }
   if (quick) {
     // The quick preview is a dialog: same chrome, header, and footer as the others.
     luciole::applyDialogStyle(*this);
@@ -53,38 +68,57 @@ FilePreviewView::FilePreviewView(
          .participatesInLayout = false,
          .onClick = std::move(toggleExpanded)}
     );
+    auto controls = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs});
+    if (scratchpad) {
+      controls->addChild(
+          ui::button(
+              {.glyph = "notes",
+               .variant = ButtonVariant::Ghost,
+               .tooltip = i18n::tr("scratchpad.editor.title"),
+               .onClick = std::move(scratchpad)}
+          )
+      );
+    }
+    if (editButton) {
+      controls->addChild(std::move(editButton));
+    }
+    controls->addChild(std::move(expand));
     addChild(
-        luciole::dialogHeader(i18n::tr("preview.panel.title"), "eye", std::move(close), &m_heading, std::move(expand))
+        luciole::dialogHeader(i18n::tr("preview.panel.title"), "eye", std::move(close), &m_heading, std::move(controls))
     );
   } else {
     // Docked, the preview is part of the flush content plane.
     setPadding(Style::spaceMd);
     setGap(Style::spaceMd);
     setFill(colorSpecFromRole(ColorRole::Surface));
-    addChild(
-        ui::row(
-            {.align = FlexAlign::Center, .gap = Style::spaceSm, .minHeight = 24.0F},
-            ui::glyph({.glyph = "eye", .color = colorSpecFromRole(ColorRole::Primary)}),
-            ui::label(
-                {.out = &m_heading,
-                 .text = i18n::tr("preview.panel.title"),
-                 .fontWeight = FontWeight::SemiBold,
-                 .maxLines = 1,
-                 .flexGrow = 1}
-            ),
-            ui::button(
-                {.glyph = "x",
-                 .glyphSize = Style::baseGlyphSize,
-                 .controlHeight = 24.0F,
-                 .variant = ButtonVariant::Ghost,
-                 .tooltip = i18n::tr("preview.panel.close"),
-                 .followsCloseButtons = true,
-                 .padding = Style::spaceXs,
-                 .width = 24.0F,
-                 .onClick = std::move(close)}
-            )
+    auto heading = ui::row(
+        {.align = FlexAlign::Center, .gap = Style::spaceSm, .minHeight = 24.0F},
+        ui::glyph({.glyph = "eye", .color = colorSpecFromRole(ColorRole::Primary)}),
+        ui::label(
+            {.out = &m_heading,
+             .text = i18n::tr("preview.panel.title"),
+             .fontWeight = FontWeight::SemiBold,
+             .maxLines = 1,
+             .flexGrow = 1}
         )
     );
+    if (editButton) {
+      heading->addChild(std::move(editButton));
+    }
+    heading->addChild(
+        ui::button(
+            {.glyph = "x",
+             .glyphSize = Style::baseGlyphSize,
+             .controlHeight = 24.0F,
+             .variant = ButtonVariant::Ghost,
+             .tooltip = i18n::tr("preview.panel.close"),
+             .followsCloseButtons = true,
+             .padding = Style::spaceXs,
+             .width = 24.0F,
+             .onClick = std::move(close)}
+        )
+    );
+    addChild(std::move(heading));
   }
   auto body = ui::scrollView({.viewportPaddingH = 0, .viewportPaddingV = 0, .fillWidth = true, .flexGrow = 1});
   m_scroll = body.get();
@@ -232,6 +266,15 @@ void FilePreviewView::sync(
       std::max(40.0F, budget - Style::spaceSm * 2 - Style::scrollbarWidth - Style::scrollbarGap)
   );
   const auto& entry = snapshot.entry;
+  if (m_edit) {
+    const bool editable = entry
+        && entry->type == luciole::FileType::Regular
+        && !entry->symlink
+        && entry->location().isNative()
+        && (!snapshot.text.empty() || (entry->contentType && luciole::contentTypeIsText(*entry->contentType)));
+    m_edit->setVisible(editable);
+    m_edit->setParticipatesInLayout(editable);
+  }
   const std::string location = entry ? entry->location().uri() : "";
   if (location != m_location) {
     m_location = location;

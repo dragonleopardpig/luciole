@@ -589,6 +589,7 @@ namespace {
           : snapshot.kind == luciole::CreateKind::EmptyFile         ? i18n::tr("jobs.kind.create-file")
           : snapshot.kind == luciole::CreateKind::Document          ? i18n::tr("jobs.kind.create-document")
           : snapshot.kind == luciole::CreateKind::Image             ? i18n::tr("jobs.kind.save-image")
+          : snapshot.kind == luciole::CreateKind::Text              ? i18n::tr("jobs.kind.save-note")
                                                                     : i18n::tr("jobs.kind.create-link");
       if (job.historyReplay() != HistoryReplay::None) {
         activity.title = replayTitle(job.historyReplay(), activity.title);

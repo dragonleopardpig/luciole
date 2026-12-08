@@ -910,7 +910,8 @@
       "permissions": "Change permissions",
       "rename": "Rename item",
       "restore": "Restore from Trash",
-      "save-image": "Save image"
+      "save-image": "Save image",
+      "save-note": "Save scratchpad"
     },
     "outcome": {
       "completed": "Completed",
@@ -1000,6 +1001,7 @@
       "rename": "Redo rename",
       "rename-action": "Redo Rename",
       "save-image": "Redo Save Image",
+      "save-note": "Redo Save Scratchpad",
       "title": "Redo: {title}"
     },
     "undo": {
@@ -1016,6 +1018,7 @@
       "rename": "Undo rename",
       "rename-action": "Undo Rename",
       "save-image": "Undo Save Image",
+      "save-note": "Undo Save Scratchpad",
       "title": "Undo: {title}"
     }
   },
@@ -1470,7 +1473,27 @@
       "visited-skipped": "Folder already visited; subtree skipped."
     }
   },
+  "editors": {
+    "close": {
+      "discard": "Discard and close",
+      "message": "The editor has unsaved changes. Cancel to keep editing or save before closing.",
+      "saving": "Wait for the editor to finish saving before closing.",
+      "title": "Unsaved changes"
+    }
+  },
   "preview": {
+    "edit": {
+      "changed": "The file changed on disk. Your edits are still in the editor.",
+      "discard": "Discard edits",
+      "encoding": "The text cannot be written in the file's original encoding.",
+      "loading": "Reading file…",
+      "saved": "Saved source changes",
+      "save-error": "Could not save the file.",
+      "title": "Edit source",
+      "too-large": "The edited file exceeds 1 MiB.",
+      "unsaved": "This file has unsaved changes.",
+      "unsupported": "Select a local text file under 1 MiB with a single filename."
+    },
     "error": {
       "source-changed": "The previewed item changed. Select it again."
     },
@@ -1846,6 +1869,15 @@
     "toast": {
       "redone": "Rename redone.",
       "undone": "Rename undone."
+    }
+  },
+  "scratchpad": {
+    "editor": {
+      "default-name": "Scratchpad {date}",
+      "placeholder": "Write a note…",
+      "save-shortcut": "Save (Ctrl+S)",
+      "saved": "Saved {name}",
+      "title": "Scratchpad"
     }
   },
   "settings": {

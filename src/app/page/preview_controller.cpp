@@ -3,6 +3,7 @@
 #include "app/page/active_popup.h"
 #include "app/page/application_chooser_controller.h"
 #include "app/page/page_context.h"
+#include "app/page/scratchpad_controller.h"
 #include "browser/browser_controller.h"
 #include "config/settings.h"
 #include "core/deferred_call.h"
@@ -26,15 +27,19 @@ using Action = luciole::BrowserAction;
 
 PreviewController::PreviewController(
     PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
-    luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications
+    luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
+    ScratchpadController& scratchpad
 )
     : m_page(page), m_preview(preview), m_thumbnails(thumbnails), m_icons(icons), m_renderer(renderer),
-      m_applications(applications) {}
+      m_applications(applications), m_scratchpad(scratchpad), m_sourceEditor(page) {}
 
 void PreviewController::sync() {
   auto* surface = m_page.popupSurface();
   const bool quick = m_quickPreview && surface;
-  if ((!m_bounds && !quick) || !m_page.active() || m_page.overlay() || m_page.thumbnailsPaused()) {
+  if ((!quick && (!m_bounds || m_scratchpad.docked() || m_sourceEditor.docked()))
+      || !m_page.active()
+      || m_page.overlay()
+      || m_page.thumbnailsPaused()) {
     m_preview.clear();
     return;
   }
@@ -91,7 +96,39 @@ void PreviewController::openPreviewed(bool with) {
   });
 }
 
+void PreviewController::editPreviewed(bool quick) {
+  const auto entry = m_preview.snapshot().entry;
+  if (!entry || m_page.choosing()) {
+    return;
+  }
+  const auto location = entry->location();
+  const std::weak_ptr<int> alive = m_lifetime;
+  DeferredCall::callLater([this, alive, location, quick] {
+    if (!alive.expired() && m_page.active() && (!quick || m_quickPreview)) {
+      const auto& current = m_preview.snapshot().entry;
+      if (current && current->location() == location) {
+        m_sourceEditor.open(location, quick);
+      }
+    }
+  });
+}
+
 std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
+  std::function<void()> scratchpad;
+  if (quick && m_scratchpad.available()) {
+    scratchpad = [this] {
+      const std::weak_ptr<int> alive = m_lifetime;
+      DeferredCall::callLater([this, alive] {
+        if (!alive.expired() && m_quickPreview) {
+          m_scratchpad.toggle(false);
+        }
+      });
+    };
+  }
+  std::function<void()> edit;
+  if (!m_page.choosing()) {
+    edit = [this, quick] { editPreviewed(quick); };
+  }
   return std::make_unique<FilePreviewView>(
       m_icons, quick,
       [this, quick] {
@@ -101,7 +138,8 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           m_page.dispatchAction(Action::ShowPreview);
         }
       },
-      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); }
+      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); },
+      std::move(scratchpad), std::move(edit)
   );
 }
 
@@ -202,7 +240,8 @@ bool PreviewController::quickPreviewKey(const KeyboardEvent& event) {
 
 void PreviewController::layoutPane(bool show) {
   auto& surface = m_page.surface();
-  if (m_bounds && show) {
+  const bool editing = m_sourceEditor.layout(show ? m_bounds : std::nullopt);
+  if (m_bounds && show && !editing) {
     if (!m_view) {
       auto view = makeView(false);
       m_view = view.get();
@@ -231,6 +270,7 @@ void PreviewController::layoutPane(bool show) {
 
 void PreviewController::hidePane() {
   m_preview.clear();
+  m_sourceEditor.layout(std::nullopt);
   if (m_view) {
     m_view->setVisible(false);
   }

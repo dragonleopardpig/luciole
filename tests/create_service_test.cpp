@@ -775,6 +775,30 @@ namespace {
     TEST_CHECK(service.snapshot().status == S::Succeeded && contents(fixture.root / "pasted.png") == data);
   }
 
+  void scratchpadHistory(Pump& pump) {
+    using S = luciole::CreateStatus;
+    Fixture fixture;
+    const auto note = fixture.root / "note.txt";
+    const std::string text = "Note from café\nSecond line\n";
+    std::ofstream(note) << "existing";
+    luciole::CreateService service;
+    TEST_CHECK(service.prepareText(location(fixture.root), text));
+    pump.until([&] { return !service.busy(); });
+    pump.create(service, "note.txt");
+    TEST_CHECK(
+        service.snapshot().status == S::Error && service.snapshot().error->kind == luciole::FileErrorKind::Exists
+    );
+    TEST_CHECK(contents(note) == "existing");
+    const auto other = fixture.root / "second.txt";
+    pump.create(service, "second.txt");
+    TEST_CHECK(service.snapshot().status == S::Succeeded && contents(other) == text);
+    TEST_CHECK((fs::status(other).permissions() & (fs::perms::group_all | fs::perms::others_all)) == fs::perms::none);
+    pump.replay(service);
+    TEST_CHECK(service.snapshot().status == S::Succeeded && !fs::exists(other));
+    pump.replay(service);
+    TEST_CHECK(service.snapshot().status == S::Succeeded && contents(other) == text);
+  }
+
   void linkHistory(Pump& pump) {
     using K = luciole::CreateKind;
     using S = luciole::CreateStatus;
@@ -970,6 +994,7 @@ int main() {
     creationHistoryGuards(pump);
     retainedDocumentHistory(pump);
     imageHistory(pump);
+    scratchpadHistory(pump);
     linkHistory(pump);
     cancelledReplay(pump);
     undoSourceRace(pump);

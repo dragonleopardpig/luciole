@@ -12,7 +12,7 @@
 
 namespace luciole {
   class CreateReceipt;
-  enum class CreateKind { Folder, EmptyFile, Document, Image, SymbolicLink, HardLink };
+  enum class CreateKind { Folder, EmptyFile, Document, Image, Text, SymbolicLink, HardLink };
   enum class CreateStatus { Idle, Preparing, Ready, Creating, Succeeded, Partial, Error, Cancelled };
   struct CreateSnapshot {
     CreateStatus status = CreateStatus::Idle;
@@ -35,6 +35,7 @@ namespace luciole {
     bool prepareTemplate(const Location& parent, DocumentTemplate source);
     // Prepares a file holding `bytes`, such as a pasted clipboard image.
     bool prepareImage(const Location& parent, std::string bytes);
+    bool prepareText(const Location& parent, std::string text);
     bool prepareLink(const DirectoryEntry& source);
     bool createLink(const Location& parent, std::string name, CreateKind kind);
     bool create(std::string name);
@@ -50,7 +51,7 @@ namespace luciole {
   private:
     bool prepareTarget(
         const Location& parent, CreateKind kind, std::optional<DocumentTemplate> source,
-        std::optional<std::string> image = std::nullopt
+        std::optional<std::string> contents = std::nullopt
     );
     struct State;
     std::shared_ptr<State> m_state;

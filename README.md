@@ -57,6 +57,7 @@ To understand the values and philosophy guiding the project, read our [ethos](ht
 - **Browsing:** grid, list and optional Miller columns, with tabs, separate windows, split view, adjustable zoom, sortable detail columns and Type/Date Modified grouping in Grid and List
 - **Navigation and search:** clickable breadcrumbs, path completion, recursive filename search and instant filtering of the current folder
 - **Thumbnails and previews:** images, video, text and PDF pages, plus file and media metadata
+- **Scratchpads and source editing:** open a separate draft in each pane with the Scratchpad button, or use the pencil in the preview to edit a local text file up to 1 MiB. Ctrl+S saves. Scratchpads create a new file in the folder where the draft started.
 - **File operations:** copy, move, links, batch rename, folder merging, conflict choices, Trash and restoration, with [Undo and Redo](docs/user/undo-redo.md) for most actions
 - **Archives:** browse, create and extract, with password prompts for [encrypted formats](docs/user/archives.md#supported-inputs)
 - **Places:** an adaptive sidebar with shared bookmarks, mounted drives, LUKS unlock prompts and optional folder trees

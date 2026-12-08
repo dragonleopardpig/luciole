@@ -201,7 +201,7 @@ namespace {
             proof.item.get(), stage.item(), static_cast<std::uint64_t>(proof.stamp.st_size), token
         );
       }
-      if ((kind == K::EmptyFile || kind == K::Document || kind == K::Image)
+      if ((kind == K::EmptyFile || kind == K::Document || kind == K::Image || kind == K::Text)
           && ::fchmod(stage.item(), proof.stamp.st_mode & 07777) != 0) {
         luciole::throwErrno(errno);
       }
@@ -258,6 +258,7 @@ luciole::CreateReceipt::capture(CreateKind kind, const Location& destination, in
       || ((kind == CreateKind::EmptyFile
            || kind == CreateKind::Document
            || kind == CreateKind::Image
+           || kind == CreateKind::Text
            || kind == CreateKind::HardLink)
           && !S_ISREG(stamp.st_mode))
       || (kind == CreateKind::SymbolicLink && !S_ISLNK(stamp.st_mode))) {

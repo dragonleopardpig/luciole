@@ -141,6 +141,9 @@ private:
       luciole::WindowId window, luciole::TabId tab, WorkspaceCommand command,
       const std::optional<luciole::Location>& destination
   );
+  std::vector<luciole::TabId> panesFor(luciole::TabId tab) const;
+  void closeWindow(luciole::WindowId window);
+  void confirmEditorClose(luciole::WindowId window, std::vector<luciole::TabId> panes, std::function<void()> close);
   void releaseChrome(Host& host);
   std::optional<luciole::SavedWindow> savedWindow(luciole::WindowId window) const;
   bool restoreLastWindow(luciole::WindowId window);

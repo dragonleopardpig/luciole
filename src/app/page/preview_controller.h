@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/page/source_editor_controller.h"
 #include "render/scene/node.h"
 
 #include <memory>
@@ -17,19 +18,26 @@ class ApplicationChooserController;
 class FilePreviewView;
 class PageContext;
 class RenderContext;
+class ScratchpadController;
 
 // File preview: the preview pane beside the file list and the quick preview dialog.
 class PreviewController {
 public:
   PreviewController(
       PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
-      luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications
+      luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
+      ScratchpadController& scratchpad
   );
 
   // Asks the preview service for the selected item at the size the pane or popup shows it.
   void sync();
   void showQuickPreview();
   bool selectionKey(const KeyboardEvent& event);
+  bool editorKey(const KeyboardEvent& event) { return m_sourceEditor.keyboard(event); }
+  bool editorDocked() const { return m_sourceEditor.docked(); }
+  bool pendingEdits() const { return m_sourceEditor.pendingChanges(); }
+  bool savingEdits() const { return m_sourceEditor.saving(); }
+  void discardEdits() { m_sourceEditor.close(); }
   bool quickPreviewExpanded() const;
   // Keyboard hook in BrowserPage::keyboard() while the popup is shown: the quick preview closes and steps through
   // items.
@@ -47,6 +55,7 @@ public:
 
 private:
   void openPreviewed(bool with);
+  void editPreviewed(bool quick);
   void toggleQuickPreviewExpanded();
   std::unique_ptr<FilePreviewView> makeView(bool quick);
   // The quick preview's content size within the window.
@@ -58,6 +67,8 @@ private:
   luciole::FileIconCache& m_icons;
   RenderContext& m_renderer;
   ApplicationChooserController& m_applications;
+  ScratchpadController& m_scratchpad;
+  SourceEditorController m_sourceEditor;
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
   bool m_expandQuickPreview = false;

@@ -363,7 +363,9 @@ void BrowserPage::jobChanged(OperationJob& job) {
     m_propertiesController.changed(job);
     break;
   case JobKind::Create:
-    m_createController.changed(job);
+    if (!m_scratchpad.creationChanged(job)) {
+      m_createController.changed(job);
+    }
     break;
   }
   m_diskUsageController.jobsChanged();
@@ -675,7 +677,9 @@ bool BrowserPage::previewEnabled() const {
   return choosing() ? m_savedSettings.chooserShowPreview : m_savedSettings.showPreview;
 }
 
-bool BrowserPage::previewVisible() const { return previewEnabled() && !overlay(); }
+bool BrowserPage::previewVisible() const {
+  return (previewEnabled() || m_scratchpad.docked() || m_previewController.editorDocked()) && !overlay();
+}
 
 void BrowserPage::togglePreview() {
   const bool shown = !previewEnabled();
@@ -772,7 +776,8 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
     deactivate();
   }
   m_previewController.sync();
-  m_previewController.layoutPane(active && previewVisible());
+  m_previewController.layoutPane(active && previewVisible() && !m_scratchpad.docked());
+  m_scratchpad.layout(m_previewController.bounds());
 }
 
 void BrowserPage::deactivate() {
@@ -789,6 +794,7 @@ void BrowserPage::deactivate() {
     m_stashedFocus.reset();
   }
   m_active = false;
+  m_scratchpad.layout(std::nullopt);
   m_transferController.keepConflict();
   closePopup();
   m_fileKeys.clearTypeahead();
@@ -1244,6 +1250,9 @@ void BrowserPage::dispatchPointer(InputDispatcher& input, const PointerEvent& ev
 }
 
 void BrowserPage::keyboard(const KeyboardEvent& event) {
+  if (m_scratchpad.keyboard(event) || m_previewController.editorKey(event)) {
+    return;
+  }
   if (m_sidebar.key(event)) {
     return;
   }
@@ -2784,6 +2793,10 @@ void BrowserPage::syncBrowser() {
     viewOptions += " · " + i18n::tr("view.menu.this-folder");
   }
   m_menuButton->setTooltip(std::move(viewOptions));
+  if (m_scratchpadButton) {
+    m_scratchpadButton->setEnabled(m_scratchpad.available());
+    m_scratchpadButton->setVariant(m_scratchpad.docked() ? ButtonVariant::Primary : ButtonVariant::Ghost);
+  }
   const bool grid = m_viewMode == luciole::ViewMode::Grid;
   m_viewSwitch->setSelectedIndex(grid ? 0 : m_viewMode == luciole::ViewMode::List ? 1 : 2);
   const auto request = actionRequest(false);
@@ -2820,9 +2833,9 @@ void BrowserPage::syncBrowser() {
       emptyTrashState.enabled ? emptyTrashLabel : emptyTrashLabel + "\n" + i18n::tr(emptyTrashState.reasonKey)
   );
   m_sidebar.sync(snapshot.location);
-  const float defaultIconSize = grid ? static_cast<float>(luciole::kDefaultGridIconSize)
+  const float defaultIconSize = grid            ? static_cast<float>(luciole::kDefaultGridIconSize)
       : m_viewMode == luciole::ViewMode::Miller ? luciole::millerRowIconSize(m_savedSettings.presentation, 0)
-                                              : luciole::fileRowIconSize(0);
+                                                : luciole::fileRowIconSize(0);
   const float iconSize = grid ? gridIconSize() : rowIconSize();
   const auto zoomPercent = static_cast<int>(std::lround(100.0F * iconSize / defaultIconSize));
   m_statusBar.sync(m_miller.enabled(), choosing() ? std::nullopt : std::optional{zoomPercent});
@@ -3239,7 +3252,7 @@ std::unique_ptr<Flex> BrowserPage::buildTitlebar() {
            .onClick = [this] { m_surface->toggleMaximized(); }}
       ),
       ui::button({.glyph = "x", .glyphSize = Style::baseGlyphSize, .variant = ButtonVariant::Ghost, .onClick = [this] {
-                    m_surface->close();
+                    m_surface->requestClose();
                   }})
   );
 }
@@ -3264,6 +3277,25 @@ std::unique_ptr<Flex> BrowserPage::buildToolbar() {
        .paddingH = kWorkspaceInset},
       std::move(clicks)
   );
+  if (!choosing()) {
+    toolbar->addChild(
+        ui::button(
+            {.out = &m_scratchpadButton,
+             .glyph = "notes",
+             .glyphSize = Style::baseGlyphSize,
+             .variant = ButtonVariant::Ghost,
+             .tooltip = i18n::tr("scratchpad.editor.title"),
+             .onClick = [this] {
+               const float reserve = m_sidebar.width() + kMinimumPaneWidth * (hasOtherPane() ? 2.0F : 1.0F);
+               m_scratchpad.toggle(
+                   m_scratchpad.docked()
+                   || static_cast<float>(m_surface->width()) - reserve >= luciole::kMinPreviewWidth
+               );
+               requestSync();
+             }}
+        )
+    );
+  }
   // In ToolbarItem order; arrangeToolbar() places them in the saved order.
   std::array<std::unique_ptr<Node>, luciole::kToolbarItemCount> items{
       m_sidebar.buildToggle(),

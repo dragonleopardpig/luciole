@@ -124,6 +124,10 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
 
 void ToplevelSurface::setClosedCallback(std::function<void()> callback) { m_closedCallback = std::move(callback); }
 
+void ToplevelSurface::setCloseRequestedCallback(std::function<void()> callback) {
+  m_closeRequestedCallback = std::move(callback);
+}
+
 void ToplevelSurface::setMinSize(std::uint32_t minWidth, std::uint32_t minHeight) {
   if (m_toplevel != nullptr) {
     xdg_toplevel_set_min_size(m_toplevel, static_cast<std::int32_t>(minWidth), static_cast<std::int32_t>(minHeight));
@@ -192,6 +196,14 @@ void ToplevelSurface::close() {
   }
 }
 
+void ToplevelSurface::requestClose() {
+  if (const auto callback = m_closeRequestedCallback) {
+    callback();
+  } else {
+    close();
+  }
+}
+
 void ToplevelSurface::setRoleLifecycleCallbacks(
     std::function<void(xdg_toplevel*)> created, std::function<void()> destroying
 ) {
@@ -242,7 +254,7 @@ void ToplevelSurface::handleToplevelConfigure(
 
 void ToplevelSurface::handleToplevelClose(void* data, xdg_toplevel* /*toplevel*/) {
   auto* self = static_cast<ToplevelSurface*>(data);
-  self->close();
+  self->requestClose();
 }
 
 void ToplevelSurface::handleToplevelConfigureBounds(

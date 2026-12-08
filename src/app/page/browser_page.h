@@ -24,6 +24,7 @@
 #include "app/page/properties_controller.h"
 #include "app/page/recent_controller.h"
 #include "app/page/rename_controller.h"
+#include "app/page/scratchpad_controller.h"
 #include "app/page/settings_controller.h"
 #include "app/page/shortcuts_controller.h"
 #include "app/page/sidebar_controller.h"
@@ -158,6 +159,12 @@ public:
   void iconsReady();
   void reusePlacesFrom(BrowserPage& previous);
   void workspaceError(const std::string& message);
+  bool pendingEditorChanges() const { return m_scratchpad.pendingChanges() || m_previewController.pendingEdits(); }
+  bool savingEditorChanges() const { return m_scratchpad.saving() || m_previewController.savingEdits(); }
+  void discardEditorChanges() {
+    m_scratchpad.discard();
+    m_previewController.discardEdits();
+  }
   bool owns(const Node* node) const;
   // The window dispatcher's focus moved to `focused`.
   void focusChanged(InputArea* focused);
@@ -492,7 +499,9 @@ private:
   AboutController m_aboutController{*this, m_launcher};
   ShortcutsController m_shortcutsController{*this};
   ApplicationChooserController m_applicationChooser{*this, m_launcher, m_icons};
-  PreviewController m_previewController{*this, m_preview, m_thumbnails, m_icons, m_renderer, m_applicationChooser};
+  ScratchpadController m_scratchpad{*this};
+  PreviewController m_previewController{*this,       m_preview, m_thumbnails, m_icons, m_renderer, m_applicationChooser,
+                                        m_scratchpad};
   DetailsHeaderController m_detailsHeader{*this, m_preferences, m_listAdapter, m_gridAdapter, m_menuController};
   LocationBarController m_locationBar{*this, m_connection, m_fileKeys, m_menuController};
   SidebarController m_sidebar{*this,        m_pins,           m_drives,           m_preferences,
@@ -545,6 +554,7 @@ private:
   VirtualGridView* m_list = nullptr;
   Segmented* m_viewSwitch = nullptr;
   Button* m_menuButton = nullptr;
+  Button* m_scratchpadButton = nullptr;
   Button* m_back = nullptr;
   Button* m_forward = nullptr;
   Button* m_up = nullptr;

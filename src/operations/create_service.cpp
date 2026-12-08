@@ -47,7 +47,7 @@ namespace {
     luciole::Fd directory;
     std::optional<luciole::ProviderItem> provider;
     std::unique_ptr<TemplateSource> source;
-    std::optional<std::string> image;
+    std::optional<std::string> contents;
     explicit Target(std::string path)
         : path(std::move(path)),
           directory(luciole::checkedFd(::open(this->path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC))) {}
@@ -221,6 +221,9 @@ bool luciole::CreateService::prepareTemplate(const Location& parent, DocumentTem
 bool luciole::CreateService::prepareImage(const Location& parent, std::string bytes) {
   return prepareTarget(parent, CreateKind::Image, std::nullopt, std::move(bytes));
 }
+bool luciole::CreateService::prepareText(const Location& parent, std::string text) {
+  return prepareTarget(parent, CreateKind::Text, std::nullopt, std::move(text));
+}
 bool luciole::CreateService::prepareLink(const DirectoryEntry& source) {
   if (busy()
       || !source.location().nativePath()
@@ -307,7 +310,7 @@ bool luciole::CreateService::createLink(const Location& parent, std::string name
   return true;
 }
 bool luciole::CreateService::prepareTarget(
-    const Location& parent, CreateKind kind, std::optional<DocumentTemplate> source, std::optional<std::string> image
+    const Location& parent, CreateKind kind, std::optional<DocumentTemplate> source, std::optional<std::string> contents
 ) {
   if (busy()) {
     return false;
@@ -323,7 +326,7 @@ bool luciole::CreateService::prepareTarget(
       .receipt = {}
   };
   State::launch(
-      m_state, [parent, source = std::move(source), image = std::move(image)](const CancelToken& token) mutable {
+      m_state, [parent, source = std::move(source), contents = std::move(contents)](const CancelToken& token) mutable {
         const auto path = parent.nativePath();
         if (!path && !parent.isAdmin()) {
           throwFileError(FileErrorKind::Unsupported, i18n::tr("create.service.unsupported-folder"));
@@ -334,7 +337,7 @@ bool luciole::CreateService::prepareTarget(
         if (source) {
           target->source = std::make_unique<TemplateSource>(std::move(*source));
         }
-        target->image = std::move(image);
+        target->contents = std::move(contents);
         return Reply{
             .target = std::move(target), .destination = std::nullopt, .error = {}, .linkSource = {}, .receipt = {}
         };
@@ -370,8 +373,8 @@ bool luciole::CreateService::create(std::string name) {
                     throw FileErrorException(fileError(*error));
                   }
                 };
-                if (kind == CreateKind::Image) {
-                  write(target->image->data(), target->image->size());
+                if (target->contents) {
+                  write(target->contents->data(), target->contents->size());
                 } else if (kind == CreateKind::Document) {
                   auto& source = *target->source;
                   source.requireCurrent();
@@ -433,14 +436,15 @@ bool luciole::CreateService::create(std::string name) {
           return reply;
         }
         CreationStage stage(target->directory.get());
-        stage.adopt(checkedFd(::openat(stage.fd(), "item", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666)));
+        const mode_t mode = kind == CreateKind::Text ? 0600 : 0666;
+        stage.adopt(checkedFd(::openat(stage.fd(), "item", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)));
         if (kind == CreateKind::Document) {
           auto& source = *target->source;
           source.requireCurrent();
           copyCreationData(source.file.get(), stage.item(), source.source.revision.size, token);
           source.requireCurrent();
-        } else if (kind == CreateKind::Image) {
-          writeCreationData(*target->image, stage.item(), token);
+        } else if (target->contents) {
+          writeCreationData(*target->contents, stage.item(), token);
         }
         return publish(stage, *target, name, kind, token);
       }

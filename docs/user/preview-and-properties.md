@@ -34,6 +34,12 @@ Luciole also checks unfamiliar local formats for readable UTF-8 text when it can
 
 Drag over text to select it in either preview. Press `Ctrl+A` with the text focused to select the whole excerpt and `Ctrl+C` to copy the selection.
 
+## Edit a text file or write a note
+
+The pencil in the preview header opens a local text file for editing. Save with `Ctrl+S` or **Save**. If the file changed on disk after you opened it, the editor reports the conflict and keeps your draft. The editor supports regular files up to 1 MiB and preserves the original encoding and line-ending style for supported text files.
+
+The **Scratchpad** button in the toolbar or Quick Preview opens a note for the active pane. Edit the suggested filename and save with `Ctrl+S`. Luciole creates a new file in the folder where the note started. Hide the scratchpad and open it again to continue the draft. Luciole asks before closing a pane, tab or window that contains unsaved edits.
+
 ## Check file types
 
 Luciole uses the system MIME database, and inspects content when the name is not enough. A text `.bash_history` can show as **Plain text document** with MIME `text/plain`; an unrecognized binary stays a generic file. The list, preview and Properties show the same type.

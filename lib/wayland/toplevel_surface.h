@@ -31,6 +31,7 @@ public:
   bool initialize(wl_output* output, const ToplevelSurfaceConfig& config);
 
   void setClosedCallback(std::function<void()> callback);
+  void setCloseRequestedCallback(std::function<void()> callback);
   void setMinSize(std::uint32_t minWidth, std::uint32_t minHeight);
   void beginMove(std::uint32_t serial);
   void beginResize(std::uint32_t serial, std::uint32_t edges);
@@ -41,6 +42,7 @@ public:
   void showWindowMenu(std::uint32_t serial, std::int32_t x, std::int32_t y);
   // Stops the window and notifies its owner once; does not destroy this object.
   void close();
+  void requestClose();
 
   // Borrowed role access. Register hooks before initialize(): created runs before the
   // initial commit, destroying before the role is released (also after failed initialization).
@@ -70,6 +72,7 @@ private:
   xdg_surface* m_xdgSurface = nullptr;
   xdg_toplevel* m_toplevel = nullptr;
   std::function<void()> m_closedCallback;
+  std::function<void()> m_closeRequestedCallback;
   std::function<void(xdg_toplevel*)> m_roleCreatedCallback;
   std::function<void()> m_roleDestroyingCallback;
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
