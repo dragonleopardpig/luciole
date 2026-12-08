@@ -27,6 +27,7 @@ namespace luciole {
     Grid,
     List,
     Miller,
+    Compact,
     ShowHidden,
     ShowSidebar,
     ShowPreview,

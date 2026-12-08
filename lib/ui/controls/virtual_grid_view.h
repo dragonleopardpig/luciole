@@ -160,9 +160,12 @@ public:
   void notifyItemChanged(std::size_t index);
 
   void setColumns(std::size_t columns); // 0 = auto from minCellWidth.
-  void setMinCellWidth(float width);    // Used when columns == 0.
-  void setCellHeight(float height);     // Required unless squareCells is set.
-  void setSquareCells(bool square);     // Cell height tracks cell width.
+  // Fill from top to bottom, then across. The single-axis viewport virtualizes columns in this mode.
+  void setFillDown(bool enabled);
+  bool fillsDown() const noexcept { return m_fillDown; }
+  void setMinCellWidth(float width); // Used when columns == 0.
+  void setCellHeight(float height);  // Required unless squareCells is set.
+  void setSquareCells(bool square);  // Cell height tracks cell width.
   void setColumnGap(float gap);
   void setRowGap(float gap);
   // Empty space before the first and after the last column; presses there count
@@ -205,6 +208,7 @@ public:
   // section rows. A page step uses the viewport height, including headers; item
   // indices never include headers or empty trailing cells.
   std::size_t verticalIndex(std::size_t index, int direction, bool page = false) const noexcept;
+  std::size_t horizontalIndex(std::size_t index, int direction) const noexcept;
 
   void setOnSelectionChanged(std::function<void(std::optional<std::size_t>)> callback);
 
@@ -234,7 +238,14 @@ private:
   void onSecondaryPointerPress(float localX, float localY);
   std::optional<std::size_t> indexAt(float localX, float localY, bool contentOnly = true) const noexcept;
   void cellLocalAt(float localX, float localY, std::size_t index, float& cellLocalX, float& cellLocalY) const noexcept;
-  std::size_t visualCol(std::size_t col) const noexcept { return Style::rtl() ? m_layoutColumns - 1 - col : col; }
+  std::size_t visualCol(std::size_t col) const noexcept {
+    return !m_fillDown && Style::rtl() ? m_layoutColumns - 1 - col : col;
+  }
+  LayoutRect cellRect(std::size_t row, std::size_t col) const noexcept;
+  float flowPosition(float x, float y) const noexcept;
+  float flowOffset(float offset, float viewport) const noexcept;
+  float viewportExtent() const noexcept;
+  std::size_t flowIndex(std::size_t index, int direction, bool page) const noexcept;
   void setOverlayHoveredForIndex(std::size_t index, bool hovered);
   void updateTooltipAnchor(std::size_t slot, std::size_t index, bool overlayHovered);
   void updateAreaSelection(float localX, float localY);
@@ -257,6 +268,7 @@ private:
   std::vector<bool> m_slotBoundOverlayHovered;
 
   std::size_t m_columns = 0;
+  bool m_fillDown = false;
   float m_minCellWidth = 96.0F;
   float m_horizontalWidth = 0.0F;
   float m_horizontalOffset = 0.0F;

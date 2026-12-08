@@ -1224,7 +1224,7 @@ void MenuController::openMenu() {
   entries.push_back(actionEntry(Action::Redo, request));
   addSeparator(entries);
   entries.push_back(actionEntry(Action::Search, request));
-  for (const auto action : {Action::Grid, Action::List, Action::Miller}) {
+  for (const auto action : {Action::Grid, Action::List, Action::Miller, Action::Compact}) {
     entries.push_back(actionEntry(action, request, true));
   }
   if (m_page.browser().folderView()) {

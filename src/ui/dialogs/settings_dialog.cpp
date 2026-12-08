@@ -338,8 +338,7 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
   addBool(P::ShowPreview, i18n::tr("settings.show-preview.label"), i18n::tr("settings.show-preview.hint"));
   addNumber(
       P::PreviewWidth, i18n::tr("settings.preview-width.label"),
-      {luciole::kMinPreviewWidth, std::numeric_limits<int>::max()}, "px",
-      i18n::tr("settings.preview-width.hint")
+      {luciole::kMinPreviewWidth, std::numeric_limits<int>::max()}, "px", i18n::tr("settings.preview-width.hint")
   );
 }
 
@@ -350,7 +349,8 @@ void SettingsDialog::addViewsPage() {
       P::ViewMode, i18n::tr("settings.view-mode.label"),
       {{i18n::tr("settings.view-mode.grid"), luciole::ViewMode::Grid},
        {i18n::tr("settings.view-mode.list"), luciole::ViewMode::List},
-       {i18n::tr("settings.view-mode.columns"), luciole::ViewMode::Miller}},
+       {i18n::tr("settings.view-mode.columns"), luciole::ViewMode::Miller},
+       {i18n::tr("actions.view.compact"), luciole::ViewMode::Compact}},
       i18n::tr("settings.view-mode.hint")
   );
   addChoice(
@@ -366,6 +366,9 @@ void SettingsDialog::addViewsPage() {
       i18n::tr("settings.long-filenames.hint")
   );
   addBool(P::RememberFolderViews, i18n::tr("settings.folder-views.label"), i18n::tr("settings.folder-views.hint"));
+  addBool(
+      P::CompactFullNames, i18n::tr("settings.compact-full-names.label"), i18n::tr("settings.compact-full-names.hint")
+  );
   addBool(P::ShowEmblems, i18n::tr("settings.emblems.label"), i18n::tr("settings.emblems.hint"));
   addBool(
       P::SelectionGutters, i18n::tr("settings.selection-gutters.label"), i18n::tr("settings.selection-gutters.hint")
@@ -502,7 +505,8 @@ void SettingsDialog::addFilePickerPage() {
       P::ChooserViewMode, i18n::tr("settings.view-mode.label"),
       {{i18n::tr("settings.view-mode.grid"), luciole::ViewMode::Grid},
        {i18n::tr("settings.view-mode.list"), luciole::ViewMode::List},
-       {i18n::tr("settings.view-mode.columns"), luciole::ViewMode::Miller}},
+       {i18n::tr("settings.view-mode.columns"), luciole::ViewMode::Miller},
+       {i18n::tr("actions.view.compact"), luciole::ViewMode::Compact}},
       i18n::tr("settings.view-mode.picker-hint")
   );
   addNumber(

@@ -22,6 +22,7 @@ class ScrollView : public Flex {
 public:
   ScrollView();
   void setOrientation(ScrollOrientation orientation);
+  void setSidewaysWheel(bool enabled) noexcept { m_sidewaysWheel = enabled; }
 
   Flex* content() noexcept { return m_content; }
   const Flex* content() const noexcept { return m_content; }
@@ -108,6 +109,7 @@ private:
   Scrollbar* m_scrollbar = nullptr;
 
   ScrollViewState* m_boundState = nullptr;
+  bool m_sidewaysWheel = false;
   bool m_stickToBottom = false;
   bool m_measuring = false;
   bool m_pendingScrollToBottom = false;

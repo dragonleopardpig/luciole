@@ -1095,6 +1095,7 @@ luciole::TabId WorkspaceApplication::createPage(
     settings.showHidden = settings.chooserShowHidden;
     settings.gridIconSize = settings.chooserGridIconSize;
     settings.listIconSize = settings.chooserListIconSize;
+    settings.compactIconSize = settings.chooserCompactIconSize;
   }
   auto page = std::make_unique<BrowserPage>(
       m_connection, m_renderer, m_input, settings, m_clipboard, host.surface, host.dispatcher, m_animations, m_pins,

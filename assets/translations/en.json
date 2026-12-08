@@ -254,6 +254,7 @@
     "view": {
       "already-default": "This folder already uses the default view.",
       "columns": "Column View",
+      "compact": "Compact View",
       "grid": "Grid View",
       "list": "List View",
       "per-folder-off": "Per-folder views are off in Settings.",
@@ -1971,6 +1972,10 @@
       "label": "Date Format",
       "relative": "Relative"
     },
+    "compact-full-names": {
+      "hint": "Widen Compact view columns to fit the longest filename",
+      "label": "Show Full Names in Compact View"
+    },
     "density": {
       "comfortable": "Comfortable",
       "compact": "Compact",
@@ -2901,6 +2906,7 @@
       "changed": "The item changed. Reopen this action.",
       "contains-mount": "Cannot permanently delete a folder containing a mount point.",
       "cycle": "The folder contains a filesystem cycle.",
+      "delete-denied": "The provider does not allow deleting this item.",
       "invalid-name": "The provider returned an invalid filename.",
       "not-folder": "The destination is not a folder.",
       "replaced": "The item was moved or replaced. Reopen this action.",

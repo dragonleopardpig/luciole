@@ -13,10 +13,13 @@ Use the toolbar or main menu to pick a view.
 | Grid | `Ctrl+1` | Icons or thumbnails in tiles |
 | List | `Ctrl+2` | One row per item with detail columns |
 | Columns | `Ctrl+3` | Successive folder levels side by side |
+| Compact | `Ctrl+4` | Small icons and filenames arranged down each column, then across |
 
 ![List view with detail columns](assets/views-list.webp)
 
 Your choices become defaults for new pages; existing tabs and panes keep their own state. **Settings → Appearance → Reduce Animations** turns off fade-ins and other transitions.
+
+Compact view scrolls sideways with the mouse wheel or a horizontal touchpad gesture. Use `Up` and `Down` to move between files and `Left` and `Right` to move between columns. **Settings → Views → Show Full Names in Compact View** widens the columns to fit long filenames. In split view, the layout button changes the active pane's layout.
 
 ## Zoom
 
@@ -84,7 +87,7 @@ Opening uses double-click by default. **Settings → General** offers single-cli
 
 ## Remember a view per folder
 
-Turn on **Settings → Views → Remember View and Sort per Folder** so sorting, grouping and the Grid/List choice change only the current folder. The folder keeps them in every tab and window and across restarts, so Downloads can group by **Date Modified** while everything else stays ungrouped.
+Turn on **Settings → Views → Remember View and Sort per Folder** to save sorting, grouping and the Grid, List or Compact layout by folder. In split view, changing the layout affects the active pane. Opening a folder applies its remembered settings.
 
 Folders you never changed follow the defaults. Choose **Use Default View for This Folder**, at the end of the **Sort** menu, to remove its own settings.
 

@@ -16,6 +16,8 @@ Select one item and press `Space`. Press `Space` or `Escape` to close it.
 
 In the quick preview, `Left` and `Right` step one item. `Up` and `Down` step one list item or one grid row.
 
+When a text preview is long enough to scroll, `Up`, `Down`, `Page Up`, `Page Down`, `Home` and `End` scroll its contents. Click the text first to use these keys in the side preview.
+
 For text files, use **Expand text preview** in the header to give the text more room. Use the same button to collapse it.
 
 Images, video stills or embedded video covers, the first PDF page and embedded audio artwork depend on available decoders and helpers. Video previews are still images, not playback. See [optional features](installation.md#optional-features).

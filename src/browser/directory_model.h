@@ -80,6 +80,7 @@ namespace luciole {
 
     const DirectorySnapshot& snapshot() const { return m_snapshot; }
     const std::vector<EntryId>& rows() const { return m_rows; }
+    std::uint64_t rowsRevision() const { return m_rowsRevision; }
     const DirectoryEntry* entry(EntryId id) const;
     // Returns the entry only if its facts are already loaded, without requesting metadata.
     const DirectoryEntry* knownEntry(EntryId id) const;
@@ -165,6 +166,7 @@ namespace luciole {
     std::vector<std::uint32_t> m_sortedSources;
     FilterOptions m_sortedFilter;
     std::vector<EntryId> m_rows;
+    std::uint64_t m_rowsRevision = 0;
     struct Group {
       std::string label, key;
       int rank = 0;

@@ -56,7 +56,8 @@ namespace luciole {
     double cornerRadiusScale = 1.0; // 0 (square) to 2; 1 is the default rounding.
     BrowsePresentation presentation;
     int gridIconSize = kDefaultGridIconSize;
-    int listIconSize = 0;   // 0 keeps kDefaultListIconSize.
+    int listIconSize = 0; // 0 keeps kDefaultListIconSize.
+    int compactIconSize = 0;
     int millerIconSize = 0; // 0 keeps the density's Columns icon size.
     int sidebarWidth = kDefaultSidebarWidth;
     bool showSidebar = true;
@@ -79,6 +80,7 @@ namespace luciole {
     bool chooserShowHidden = false;
     int chooserGridIconSize = kDefaultGridIconSize;
     int chooserListIconSize = 0;
+    int chooserCompactIconSize = 0;
     int previewWidth = kDefaultPreviewWidth;
     int millerColumnWidth = 260;
     bool millerShowParents = true;
@@ -149,6 +151,8 @@ namespace luciole {
     ListIconSize,
     MillerIconSize,
     Density,
+    CompactFullNames,
+    CompactIconSize,
     FilenameTruncation,
     DateFormat,
     TimeFormat,
@@ -179,6 +183,7 @@ namespace luciole {
     ChooserShowHidden,
     ChooserGridIconSize,
     ChooserListIconSize,
+    ChooserCompactIconSize,
     PreviewWidth,
     MillerColumnWidth,
     MillerShowParents,
@@ -270,6 +275,8 @@ namespace luciole {
     static constexpr PreferenceKey<bool> HiddenLast{Id::HiddenLast};
     static constexpr PreferenceKey<luciole::Grouping> GroupBy{Id::GroupBy};
     static constexpr PreferenceKey<luciole::ViewMode> ViewMode{Id::ViewMode};
+    static constexpr PreferenceKey<bool> CompactFullNames{Id::CompactFullNames};
+    static constexpr PreferenceKey<int> CompactIconSize{Id::CompactIconSize};
     static constexpr PreferenceKey<bool> RememberFolderViews{Id::RememberFolderViews};
     static constexpr PreferenceKey<int> GridIconSize{Id::GridIconSize};
     static constexpr PreferenceKey<int> ListIconSize{Id::ListIconSize};
@@ -305,6 +312,7 @@ namespace luciole {
     static constexpr PreferenceKey<bool> ChooserShowHidden{Id::ChooserShowHidden};
     static constexpr PreferenceKey<int> ChooserGridIconSize{Id::ChooserGridIconSize};
     static constexpr PreferenceKey<int> ChooserListIconSize{Id::ChooserListIconSize};
+    static constexpr PreferenceKey<int> ChooserCompactIconSize{Id::ChooserCompactIconSize};
     static constexpr PreferenceKey<int> PreviewWidth{Id::PreviewWidth};
     static constexpr PreferenceKey<int> MillerColumnWidth{Id::MillerColumnWidth};
     static constexpr PreferenceKey<bool> MillerShowParents{Id::MillerShowParents};

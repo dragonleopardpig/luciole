@@ -220,6 +220,14 @@ bool PreviewController::quickPreviewKey(const KeyboardEvent& event) {
     if (selected.size() == 1) {
       const auto found = std::ranges::find(rows, selected.front());
       if (found != rows.end()) {
+        if (m_page.viewMode() == luciole::ViewMode::Compact && !vertical && m_page.fileList()) {
+          const auto index =
+              m_page.fileList()->horizontalIndex(static_cast<std::size_t>(found - rows.begin()), left ? -1 : 1);
+          model.select(rows[index]);
+          sync();
+          m_page.popupSurface()->requestLayout();
+          return true;
+        }
         const auto stride = vertical && m_page.viewMode() == luciole::ViewMode::Grid && m_page.fileList()
             ? static_cast<std::ptrdiff_t>(std::max<std::size_t>(1, m_page.fileList()->layoutColumnCount()))
             : 1;

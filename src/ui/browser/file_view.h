@@ -16,6 +16,8 @@ namespace luciole {
         std::function<std::uint32_t()> modifiers, std::function<bool()> focused
     );
     std::size_t itemCount() const override;
+    // List and Compact share the same row pool and file action handlers.
+    void useCompactRows(bool compact) { m_mode = compact ? ViewMode::Compact : ViewMode::List; }
     std::span<const std::size_t> sectionStarts() const override;
     float sectionHeaderHeight() const override;
     std::unique_ptr<Node> createSectionHeader() override;
@@ -72,7 +74,7 @@ namespace luciole {
     BrowserController& m_browser;
     FileIconCache& m_icons;
     ThumbnailService& m_thumbnails;
-    const ViewMode m_mode;
+    ViewMode m_mode;
     bool m_columnActive = true;
     std::optional<EntryId> m_pathEntry;
     std::optional<EntryId> m_renamingEntry;

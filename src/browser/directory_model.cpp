@@ -455,6 +455,7 @@ void luciole::DirectoryModel::setSingleSelection(bool single) {
 }
 
 void luciole::DirectoryModel::rebuildProjection(bool resort) {
+  ++m_rowsRevision;
   // A wider filter can admit entries absent from the cached order.
   resort = resort
       || m_entryFilter

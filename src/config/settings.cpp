@@ -62,7 +62,10 @@ namespace {
       {{luciole::Grouping::None, "none"}, {luciole::Grouping::Type, "type"}, {luciole::Grouping::Modified, "modified"}}
   );
   constexpr auto kViewModes = std::to_array<Named<luciole::ViewMode>>(
-      {{luciole::ViewMode::List, "list"}, {luciole::ViewMode::Grid, "grid"}, {luciole::ViewMode::Miller, "miller"}}
+      {{luciole::ViewMode::List, "list"},
+       {luciole::ViewMode::Grid, "grid"},
+       {luciole::ViewMode::Miller, "miller"},
+       {luciole::ViewMode::Compact, "compact"}}
   );
   constexpr auto kChooserStartFolders = std::to_array<Named<luciole::ChooserStartFolder>>(
       {{luciole::ChooserStartFolder::Home, "home"}, {luciole::ChooserStartFolder::Last, "last"}}
@@ -432,6 +435,12 @@ namespace {
       ),
       describe(P::Density, "density", [](S& s) -> auto& { return s.presentation.density; }, {kDensities}),
       describe(
+          P::CompactFullNames, "compact_full_names", [](S& s) -> auto& { return s.presentation.compactFullNames; }
+      ),
+      describe(
+          P::CompactIconSize, "compact_icon_size", [](S& s) -> auto& { return s.compactIconSize; }, kRowIconSize
+      ),
+      describe(
           P::FilenameTruncation, "filename_truncation", [](S& s) -> auto& { return s.presentation.filenameTruncation; },
           {kFilenameTruncations}
       ),
@@ -492,6 +501,10 @@ namespace {
       describe(
           P::ChooserListIconSize, "chooser_list_icon_size", [](S& s) -> auto& { return s.chooserListIconSize; },
           kRowIconSize
+      ),
+      describe(
+          P::ChooserCompactIconSize, "chooser_compact_icon_size",
+          [](S& s) -> auto& { return s.chooserCompactIconSize; }, kRowIconSize
       ),
       describe(
           P::PreviewWidth, "preview_width", [](S& s) -> auto& { return s.previewWidth; },

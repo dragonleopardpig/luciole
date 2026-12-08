@@ -53,7 +53,7 @@ namespace {
     return require(c.folderViewCustomized, "actions.view.already-default");
   }
   State groupingState(const C& c, luciole::Grouping grouping) {
-    if (c.viewMode == luciole::ViewMode::Miller) {
+    if (c.viewMode == luciole::ViewMode::Miller || c.viewMode == luciole::ViewMode::Compact) {
       return unavailable("actions.group.unsupported-view");
     }
     return checked(c.model.sort().grouping == grouping);
@@ -518,6 +518,11 @@ namespace {
        .glyph = "columns-3",
        .keybind = K::ViewMiller,
        .rule = [](const C& c, const R&) { return checked(c.viewMode == luciole::ViewMode::Miller); }},
+      {.action = A::Compact,
+       .labelKey = "actions.view.compact",
+       .glyph = "layout-columns",
+       .keybind = K::ViewCompact,
+       .rule = [](const C& c, const R&) { return checked(c.viewMode == luciole::ViewMode::Compact); }},
       {.action = A::ShowHidden,
        .labelKey = "actions.view.show-hidden",
        .glyph = "eye",
@@ -1029,6 +1034,7 @@ bool luciole::chooserAction(BrowserAction action) {
   case A::Grid:
   case A::List:
   case A::Miller:
+  case A::Compact:
   case A::ShowHidden:
   case A::ShowSidebar:
   case A::ShowPreview:
@@ -1128,6 +1134,7 @@ bool luciole::recentAction(BrowserAction action) {
   case A::Grid:
   case A::List:
   case A::Miller:
+  case A::Compact:
   case A::ShowHidden:
   case A::ShowSidebar:
   case A::ShowPreview:

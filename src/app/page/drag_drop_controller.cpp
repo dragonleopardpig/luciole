@@ -768,10 +768,13 @@ float DragDropController::dragScrollSpeed(bool& places) const {
   }
   float x = 0, y = 0;
   Node::absolutePosition(&scroll, x, y);
-  if (m_page.pointerY() < y + 32 && scroll.scrollOffset() > 0) {
+  const bool horizontal = scroll.orientation() == ScrollOrientation::Horizontal;
+  const float position = horizontal ? m_page.pointerX() - x : m_page.pointerY() - y;
+  const float extent = horizontal ? scroll.width() : scroll.height();
+  if (position < 32 && scroll.scrollOffset() > 0) {
     return -6;
   }
-  if (m_page.pointerY() > y + scroll.height() - 32 && scroll.scrollOffset() < scroll.maxScrollOffset()) {
+  if (position > extent - 32 && scroll.scrollOffset() < scroll.maxScrollOffset()) {
     return 6;
   }
   return 0;

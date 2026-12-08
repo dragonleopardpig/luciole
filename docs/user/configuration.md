@@ -61,10 +61,12 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 
 | Key | Default | Accepted values / meaning |
 | --- | --- | --- |
-| `view_mode` | `"list"` | `"list"`, `"grid"`, `"miller"` |
+| `view_mode` | `"list"` | `"list"`, `"grid"`, `"miller"`, `"compact"` |
 | `remember_folder_views` | `false` | Sort and Grid/List changes apply to the current folder only and are remembered for it; file picker windows keep their own. See [per-folder view and sort](views.md#remember-a-view-per-folder) |
 | `grid_icon_size` | `96` | `32`, `48`, `64`, `80`, `96`, `128`, `160`, `192`, `256` |
 | `list_icon_size` | `0` | `0` uses the default size, `32`; or `16`, `20`, `24`, `28`, `32`, `40`, `48`, `64`. Rows grow with the icon |
+| `compact_icon_size` | `0` | Compact view icon size. `0` uses `20`. Uses the same size steps as `list_icon_size`. |
+| `compact_full_names` | `false` | Widen Compact view columns to fit long filenames |
 | `miller_icon_size` | `0` | Columns view icon size: `0` uses the density's size (`20` compact, `28` comfortable); otherwise the values of `list_icon_size` |
 | `density` | `"compact"` | `"compact"`, `"comfortable"` |
 | `filename_truncation` | `"middle"` | `"middle"` keeps both ends of long names; `"end"` keeps the beginning. Grid keeps two-line wrapping |
@@ -128,10 +130,10 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `show_preview` | `true` | Show the side preview when space permits |
 | `chooser_show_preview` | `false` | Show the side preview in file picker windows; toggling it there changes only this key |
 | `chooser_start_folder` | `"home"` | `"home"`, `"last"`: where a file picker opens when the application suggests no folder. `"last"` reopens the folder of the last accepted pick; a suggested folder always wins |
-| `chooser_view_mode` | `"list"` | `"list"`, `"grid"`, `"miller"`; kept apart from `view_mode`. In Columns, a selected folder is what a folder picker returns and where a save goes |
+| `chooser_view_mode` | `"list"` | `"list"`, `"grid"`, `"miller"`, `"compact"`. In Columns, a selected folder is what a folder picker returns and where a save goes. |
 | `chooser_sort_by`, `chooser_sort_descending`, `chooser_directories_first`, `chooser_hidden_last` | as `sort_by` and its companions | Sorting of file picker windows, kept apart from the browser's |
 | `chooser_show_hidden` | `false` | Show hidden items in file picker windows |
-| `chooser_grid_icon_size`, `chooser_list_icon_size` | as `grid_icon_size`, `list_icon_size` | Zoom of file picker windows, kept apart from the browser's |
+| `chooser_grid_icon_size`, `chooser_list_icon_size`, `chooser_compact_icon_size` | as the corresponding browser view | Zoom of file picker windows, kept apart from the browser's |
 | `preview_width` | `320` | Preferred side preview width in logical pixels. At least `208`, with the shown width fitted to the window. |
 | `miller_column_width` | `260` | Preferred column width, integer `180` through `800`; individual columns can keep their own width |
 | `miller_show_parents` | `true` | Include parent folders when entering Column view |

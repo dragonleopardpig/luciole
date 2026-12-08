@@ -35,7 +35,7 @@ From top to bottom:
 - **Toolbar**: sidebar button (`F9`), back, forward and parent-folder arrows, view and sort controls, File Operations and the main menu.
 - **Location bar**: breadcrumbs for the current folder. Click it or press `Ctrl+L` to type an address.
 - **Sidebar**: Places, pinned folders and Drives.
-- **File area**: the folder contents in grid, list or column view.
+- **File area**: the folder contents in Grid, List, Columns or Compact view.
 - **Preview**: details of the selected file; toggle it with `F8`.
 - **Status bar**: action messages, search and selection results. **Settings → Appearance → Always Show Status Bar** keeps it visible when idle.
 
@@ -49,7 +49,7 @@ From top to bottom:
 | `Alt+Up` | Go to the parent folder |
 | `Ctrl+T` | New tab |
 | `F3` | Split view |
-| `Ctrl+1`, `Ctrl+2`, `Ctrl+3` | Grid, list, column view |
+| `Ctrl+1`, `Ctrl+2`, `Ctrl+3`, `Ctrl+4` | Grid, List, Columns or Compact view |
 | `F8` | Toggle the preview |
 | `Ctrl+,` | Open Settings |
 | `F1` | Show all keyboard shortcuts |

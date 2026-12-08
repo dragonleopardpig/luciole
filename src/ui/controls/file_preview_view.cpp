@@ -2,6 +2,7 @@
 
 #include "browser/location_presentation.h"
 #include "browser/time_format.h"
+#include "config/keybinds.h"
 #include "fs/file_metadata.h"
 #include "fs/gio_ptr.h"
 #include "i18n/i18n.h"
@@ -376,7 +377,33 @@ void FilePreviewView::sync(
 }
 
 bool FilePreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifiers) {
-  return visible() && m_page->visible() && m_text->selectionKey(sym, modifiers);
+  if (!visible() || !m_page->visible()) {
+    return false;
+  }
+  if (m_text->selectionKey(sym, modifiers)) {
+    return true;
+  }
+  if (!m_textScroll->scrollable() || (!m_quick && !m_text->focused())) {
+    return false;
+  }
+  using Key = luciole::KeybindCommand;
+  const auto matches = [&](Key key) { return luciole::keybindMatches(key, sym, modifiers); };
+  if (matches(Key::MoveFirst)) {
+    m_textScroll->requestScrollToOffset(0);
+  } else if (matches(Key::MoveLast)) {
+    m_textScroll->requestScrollToBottom();
+  } else if (matches(Key::MoveUp)) {
+    m_textScroll->scrollBy(-Style::scrollWheelStep);
+  } else if (matches(Key::MoveDown)) {
+    m_textScroll->scrollBy(Style::scrollWheelStep);
+  } else if (matches(Key::MovePageUp)) {
+    m_textScroll->scrollBy(-m_textScroll->contentViewportHeight());
+  } else if (matches(Key::MovePageDown)) {
+    m_textScroll->scrollBy(m_textScroll->contentViewportHeight());
+  } else {
+    return false;
+  }
+  return true;
 }
 
 void FilePreviewView::updateTextHighlights() {

@@ -110,7 +110,11 @@ ScrollView::ScrollView() {
     applyScrollOffsetValue(clampOffset(m_dragStartOffset - delta));
   });
   viewportArea->setOnAxisHandler([this](const InputArea::PointerData& data) {
-    if (!scrollable() || data.axis != scrollAxis(m_orientation)) {
+    const bool sideways = m_sidewaysWheel
+        && m_orientation == ScrollOrientation::Horizontal
+        && data.axis == WL_POINTER_AXIS_VERTICAL_SCROLL
+        && data.axisSource != WL_POINTER_AXIS_SOURCE_FINGER;
+    if (!scrollable() || (data.axis != scrollAxis(m_orientation) && !sideways)) {
       return false;
     }
 
@@ -118,7 +122,8 @@ ScrollView::ScrollView() {
     // small views and tall grid rows usable.
     const float extent =
         m_orientation == ScrollOrientation::Horizontal ? contentViewportWidth() : contentViewportHeight();
-    const float delta = data.scrollDelta(std::max(m_minScrollWheelStep, std::pow(extent, 2.0F / 3.0F)));
+    const float step = data.scrollDelta(std::max(m_minScrollWheelStep, std::pow(extent, 2.0F / 3.0F)));
+    const float delta = sideways && Style::rtl() ? -step : step;
     if (data.axisSource == WL_POINTER_AXIS_SOURCE_FINGER) {
       setScrollOffset(m_scrollOffset + delta);
     } else {

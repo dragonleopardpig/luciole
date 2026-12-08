@@ -86,7 +86,7 @@ namespace {
       if (const auto* field = table->get("view_mode")) {
         const auto* name = field->as_string();
         const auto mode = name != nullptr ? luciole::viewModeFromName(name->get()) : std::nullopt;
-        if (mode != luciole::ViewMode::List && mode != luciole::ViewMode::Grid) {
+        if (mode != luciole::ViewMode::List && mode != luciole::ViewMode::Grid && mode != luciole::ViewMode::Compact) {
           issue(*field, key + ".view_mode", "expected 'list' or 'grid'");
         } else {
           result.view.mode = mode;

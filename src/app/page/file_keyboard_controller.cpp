@@ -436,7 +436,9 @@ bool FileKeyboardController::listKey(const KeyboardEvent& event) {
   std::array<K, luciole::kMovementCommandCount> commands{};
   std::size_t commandCount = 0;
   for (const K command : luciole::keybindMovementCommands()) {
-    if ((command == K::MoveLeft || command == K::MoveRight) && m_page.viewMode() != luciole::ViewMode::Grid) {
+    if ((command == K::MoveLeft || command == K::MoveRight)
+        && m_page.viewMode() != luciole::ViewMode::Grid
+        && m_page.viewMode() != luciole::ViewMode::Compact) {
       continue;
     }
     commands[commandCount++] = command;
@@ -464,9 +466,17 @@ bool FileKeyboardController::listKey(const KeyboardEvent& event) {
         hasFocus ? static_cast<std::int64_t>(m_page.fileList()->verticalIndex(static_cast<std::size_t>(index), -1)) : 0;
     break;
   case K::MoveRight:
+    if (hasFocus && m_page.viewMode() == luciole::ViewMode::Compact) {
+      index = static_cast<std::int64_t>(m_page.fileList()->horizontalIndex(static_cast<std::size_t>(index), 1));
+      break;
+    }
     index += hasFocus ? (Style::rtl() ? -1 : 1) : 0;
     break;
   case K::MoveLeft:
+    if (hasFocus && m_page.viewMode() == luciole::ViewMode::Compact) {
+      index = static_cast<std::int64_t>(m_page.fileList()->horizontalIndex(static_cast<std::size_t>(index), -1));
+      break;
+    }
     index += hasFocus ? (Style::rtl() ? 1 : -1) : 0;
     break;
   case K::MoveFirst:

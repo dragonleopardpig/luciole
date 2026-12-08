@@ -934,6 +934,23 @@ namespace {
     );
     fixture.write("config.toml", "[browser]\nchooser_view_mode = 'miller'\n");
     TEST_CHECK(luciole::validateConfigFile(fixture.paths().base).empty());
+    fixture.write(
+        "config.toml", "[browser]\nview_mode = 'compact'\ncompact_full_names = true\ncompact_icon_size = 24\n"
+    );
+    TEST_CHECK(config.reload());
+    TEST_CHECK(config.settings().browser.viewMode == luciole::ViewMode::Compact);
+    TEST_CHECK(config.settings().browser.presentation.compactFullNames);
+    TEST_CHECK(config.settings().browser.compactIconSize == 24);
+    TEST_CHECK(
+        config.saveOverrides(
+            std::array{
+                luciole::OverrideEdit{P::ChooserViewMode, luciole::ViewMode::Compact},
+                luciole::OverrideEdit{P::ChooserCompactIconSize, 28}
+            }
+        )
+        == luciole::AtomicWriteState::Durable
+    );
+    TEST_CHECK(luciole::loadSettings(fixture.paths())->browser.chooserCompactIconSize == 28);
     fixture.write("config.toml", "[browser]\nchooser_view_mode = 'tree'\n");
     TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
     fixture.write("config.toml", "[browser]\nshow_preview = 'true'\n");
@@ -1909,7 +1926,7 @@ namespace {
     luciole::ConfigService service(fixture.paths());
     TEST_CHECK(service.reload());
     auto edited = service.settings().browser.keybinds;
-    TEST_CHECK(luciole::keybindCommands(luciole::KeybindScope::FileBrowser).size() == 46);
+    TEST_CHECK(luciole::keybindCommands(luciole::KeybindScope::FileBrowser).size() == 47);
     for (std::size_t i = 0; i < commands.size(); ++i) {
       TEST_CHECK(edited.chords(commands[i])[0] == luciole::parseKeybindChord(defaults[i]));
       TEST_CHECK(luciole::keybindCommandFromKey(luciole::keybindCommandKey(commands[i])) == commands[i]);

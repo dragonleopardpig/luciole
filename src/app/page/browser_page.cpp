@@ -77,6 +77,7 @@
 #include <utility>
 
 namespace {
+  constexpr int kDefaultCompactIconSize = 20;
   // Dialog width tiers (see DialogWidth) and the gap a dialog keeps to each window edge.
   constexpr float kDialogWidthSmall = 440.0F;
   constexpr float kDialogWidthMedium = 600.0F;
@@ -136,6 +137,7 @@ BrowserPage::BrowserPage(
   m_preview.setFolderSizeLimit(luciole::folderSizeItemLimit(settings.folderSizeLimit));
   m_preview.setTimeFormat(settings.presentation.timeFormat);
   m_listIconSize = settings.listIconSize;
+  m_compactIconSize = settings.compactIconSize;
   m_millerIconSize = settings.millerIconSize;
   m_preview.setChangedCallback([this] {
     m_surface->requestLayout();
@@ -289,6 +291,7 @@ void BrowserPage::iconThemeChanged() {
 }
 
 void BrowserPage::fontChanged() {
+  m_compactWidthRevision.reset();
   m_browserDirty = true;
   m_surface->requestLayout();
   if (m_popupSurface) {
@@ -466,6 +469,7 @@ luciole::BrowserSettings BrowserPage::options() const {
   value.viewMode = m_viewMode;
   value.gridIconSize = static_cast<int>(gridIconSize());
   value.listIconSize = m_listIconSize;
+  value.compactIconSize = m_compactIconSize;
   value.millerIconSize = m_millerIconSize;
   value.columns = m_detailsHeader.columnVisibility();
   value.columnOrder = m_detailsHeader.columnOrder();
@@ -1427,7 +1431,7 @@ bool BrowserPage::shortcutKey(const KeyboardEvent& event) {
     return true;
   }
   // View chords cannot be plain text keys, so they switch the view even while typing in a field.
-  if (dispatchShortcut(event, {Action::Grid, Action::List, Action::Miller})) {
+  if (dispatchShortcut(event, {Action::Grid, Action::List, Action::Miller, Action::Compact})) {
     return true;
   }
   if (!editing && dispatchShortcut(event, {Action::ShowHidden})) {
@@ -1735,6 +1739,7 @@ void BrowserPage::runAction(
       {Action::Grid, [](BrowserPage& page, const Call&) { page.setViewMode(luciole::ViewMode::Grid); }},
       {Action::List, [](BrowserPage& page, const Call&) { page.setViewMode(luciole::ViewMode::List); }},
       {Action::Miller, [](BrowserPage& page, const Call&) { page.setViewMode(luciole::ViewMode::Miller); }},
+      {Action::Compact, [](BrowserPage& page, const Call&) { page.setViewMode(luciole::ViewMode::Compact); }},
       {Action::ShowHidden, [](BrowserPage& page, const Call&) { page.toggleHidden(); }},
       {Action::ShowSidebar, [](BrowserPage& page, const Call&) { page.m_sidebar.toggle(); }},
       {Action::ShowPreview, [](BrowserPage& page, const Call&) { page.togglePreview(); }},
@@ -2531,16 +2536,17 @@ void BrowserPage::setViewMode(luciole::ViewMode mode) {
   if (m_list != nullptr && !m_locationBar.textFocused()) {
     dispatcher().setFocus(m_list->focusArea());
   }
-  if (m_folderView.saveViewMode(mode)) {
+  const bool split = hasOtherPane();
+  if (!split && m_folderView.saveViewMode(mode)) {
     return;
   }
   showViewMode(mode);
   if (choosing()) {
     m_preferences.submit({{luciole::BrowserPreference::ChooserViewMode, mode}});
-  } else {
+  } else if (!split) {
     m_preferences.save(mode);
   }
-  browser().setDefaultViewMode(m_viewMode);
+  browser().setDefaultViewMode(m_viewMode, !split);
   // Leaving Columns shows the current folder's own Grid/List choice, if it has one.
   showViewMode(browser().viewport().mode);
 }
@@ -2561,13 +2567,22 @@ void BrowserPage::applyViewMode() {
   m_millerView->setVisible(false);
   m_millerView->setParticipatesInLayout(false);
   const bool grid = m_viewMode == luciole::ViewMode::Grid;
+  const bool compact = m_viewMode == luciole::ViewMode::Compact;
+  m_browser.model().setGroupingEnabled(!compact);
+  m_listAdapter.useCompactRows(compact);
   m_list->setAdapter(grid ? &m_gridAdapter : &m_listAdapter);
+  m_list->setFillDown(compact);
+  m_list->notifyDataChanged();
   m_list->setColumns(grid ? 0 : 1);
   // Details rows reserve the lane so the column header stays aligned; grid cells only yield it while scrolling.
-  m_list->scrollView().setReserveScrollbarGutter(!grid);
+  m_list->scrollView().setReserveScrollbarGutter(!grid && !compact);
   m_list->setMinCellWidth(luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false).minWidth);
   m_list->setCellHeight(gridHeight());
-  m_list->setColumnGap(grid ? luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false).gap : 0.0F);
+  m_list->setColumnGap(
+      grid          ? luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false).gap
+          : compact ? Style::spaceSm
+                    : 0.0F
+  );
   m_list->setRowGap(grid ? luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false).gap : 2.0F);
   m_appliedViewMode = m_viewMode;
 }
@@ -2576,6 +2591,11 @@ float BrowserPage::gridHeight() const {
   const auto& location = browser().model().snapshot().location;
   const bool context = (browser().searchRecursive() && !browser().searchQuery().empty())
       || (location && (location->isTrash() || location->isRecent()));
+  if (m_viewMode == luciole::ViewMode::Compact) {
+    auto& renderer = m_surface->renderTarget().renderer();
+    const float textHeight = renderer.fontRowExtent(Style::fontSizeBody);
+    return luciole::fileRowHeight(m_savedSettings.presentation, context, std::max(rowIconSize(), textHeight));
+  }
   return m_viewMode == luciole::ViewMode::Grid
       ? luciole::gridMetrics(
             m_surface->renderTarget().renderer(), gridIconSize(), m_savedSettings.presentation, context
@@ -2586,6 +2606,9 @@ float BrowserPage::gridHeight() const {
 
 float BrowserPage::gridIconSize() const { return static_cast<float>(luciole::kGridIconSizes[m_gridZoom]); }
 float BrowserPage::rowIconSize() const {
+  if (m_viewMode == luciole::ViewMode::Compact) {
+    return static_cast<float>(m_compactIconSize > 0 ? m_compactIconSize : kDefaultCompactIconSize);
+  }
   return m_viewMode == luciole::ViewMode::Miller
       ? luciole::millerRowIconSize(m_savedSettings.presentation, m_millerIconSize)
       : luciole::fileRowIconSize(m_listIconSize);
@@ -2612,17 +2635,24 @@ void BrowserPage::changeGridZoom(int requested) {
 }
 
 void BrowserPage::changeRowIconSize(int size) {
-  if (size == (m_viewMode == luciole::ViewMode::Miller ? m_millerIconSize : m_listIconSize)) {
+  int& current = m_viewMode == luciole::ViewMode::Miller ? m_millerIconSize
+      : m_viewMode == luciole::ViewMode::Compact         ? m_compactIconSize
+                                                         : m_listIconSize;
+  if (size == current) {
     return;
   }
   captureViewAnchor();
   m_listAdapter.onPointerCancel();
   m_gridAdapter.onPointerCancel();
+  current = size;
   if (m_viewMode == luciole::ViewMode::Miller) {
-    m_millerIconSize = size;
     m_preferences.saveMillerIconSize(size);
+  } else if (m_viewMode == luciole::ViewMode::Compact) {
+    m_preferences.submit(
+        {{choosing() ? luciole::BrowserPreference::ChooserCompactIconSize : luciole::BrowserPreference::CompactIconSize,
+          size}}
+    );
   } else {
-    m_listIconSize = size;
     if (choosing()) {
       m_preferences.submit({{luciole::BrowserPreference::ChooserListIconSize, size}});
     } else {
@@ -2763,13 +2793,14 @@ void BrowserPage::syncBrowser() {
   m_list->setCellHeight(gridHeight());
   m_list->setMinCellWidth(luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false).minWidth);
   m_gridAdapter.setGridIconSize(gridIconSize());
-  m_listAdapter.setRowIconSize(m_listIconSize);
+  const bool compact = m_viewMode == luciole::ViewMode::Compact;
+  m_listAdapter.setRowIconSize(compact ? static_cast<int>(rowIconSize()) : m_listIconSize);
   for (auto* adapter : {&m_listAdapter, &m_gridAdapter}) {
     adapter->setPresentation(m_savedSettings.presentation, snapshot.metadata.filesystem.readOnly);
   }
   const bool gridMode = m_viewMode == luciole::ViewMode::Grid;
   const auto metrics = luciole::gridMetrics(gridIconSize(), m_savedSettings.presentation, false);
-  m_list->setColumnGap(gridMode ? metrics.gap : 0.0F);
+  m_list->setColumnGap(gridMode ? metrics.gap : compact ? Style::spaceSm : 0.0F);
   m_list->setRowGap(gridMode ? metrics.gap : m_viewMode == luciole::ViewMode::Miller ? 0.0F : 2.0F);
   const auto& sort = model.sort();
   m_detailsHeader.sync(sort);
@@ -2798,7 +2829,7 @@ void BrowserPage::syncBrowser() {
     m_scratchpadButton->setVariant(m_scratchpad.docked() ? ButtonVariant::Primary : ButtonVariant::Ghost);
   }
   const bool grid = m_viewMode == luciole::ViewMode::Grid;
-  m_viewSwitch->setSelectedIndex(grid ? 0 : m_viewMode == luciole::ViewMode::List ? 1 : 2);
+  m_viewSwitch->setSelectedIndex(grid ? 0 : m_viewMode == luciole::ViewMode::List ? 1 : compact ? 3 : 2);
   const auto request = actionRequest(false);
   for (const auto& [button, action] : std::array{
            std::pair{m_back, Action::Back}, std::pair{m_forward, Action::Forward}, std::pair{m_up, Action::Up},
@@ -2823,6 +2854,7 @@ void BrowserPage::syncBrowser() {
   m_viewSwitch->setOptionTooltip(0, luciole::shortcutTooltip(i18n::tr("view.mode.grid"), Action::Grid));
   m_viewSwitch->setOptionTooltip(1, luciole::shortcutTooltip(i18n::tr("view.mode.list"), Action::List));
   m_viewSwitch->setOptionTooltip(2, luciole::shortcutTooltip(i18n::tr("view.mode.column"), Action::Miller));
+  m_viewSwitch->setOptionTooltip(3, luciole::shortcutTooltip(i18n::tr("actions.view.compact"), Action::Compact));
   const bool showEmptyTrash = !choosing() && snapshot.location && snapshot.location->isTrash();
   m_emptyTrashButton->setVisible(showEmptyTrash);
   m_emptyTrashButton->setParticipatesInLayout(showEmptyTrash);
@@ -2833,9 +2865,10 @@ void BrowserPage::syncBrowser() {
       emptyTrashState.enabled ? emptyTrashLabel : emptyTrashLabel + "\n" + i18n::tr(emptyTrashState.reasonKey)
   );
   m_sidebar.sync(snapshot.location);
-  const float defaultIconSize = grid            ? static_cast<float>(luciole::kDefaultGridIconSize)
-      : m_viewMode == luciole::ViewMode::Miller ? luciole::millerRowIconSize(m_savedSettings.presentation, 0)
-                                                : luciole::fileRowIconSize(0);
+  const float defaultIconSize = grid             ? static_cast<float>(luciole::kDefaultGridIconSize)
+      : m_viewMode == luciole::ViewMode::Compact ? static_cast<float>(kDefaultCompactIconSize)
+      : m_viewMode == luciole::ViewMode::Miller  ? luciole::millerRowIconSize(m_savedSettings.presentation, 0)
+                                                 : luciole::fileRowIconSize(0);
   const float iconSize = grid ? gridIconSize() : rowIconSize();
   const auto zoomPercent = static_cast<int>(std::lround(100.0F * iconSize / defaultIconSize));
   m_statusBar.sync(m_miller.enabled(), choosing() ? std::nullopt : std::optional{zoomPercent});
@@ -2947,7 +2980,7 @@ void BrowserPage::prepareFrame(bool, bool layout) {
   } else if (m_viewMode != luciole::ViewMode::Miller && m_miller.enabled()) {
     m_renameController.commitOrCancelInline();
     m_browser.duplicateFrom(m_miller.active());
-    m_browser.setDefaultViewMode(m_viewMode);
+    m_browser.setDefaultViewMode(m_viewMode, !hasOtherPane());
     m_miller.clear();
     m_list = m_regularList;
     m_millerFocusPending = true;
@@ -3027,6 +3060,37 @@ void BrowserPage::prepareFrame(bool, bool layout) {
   }
 }
 
+void BrowserPage::updateCompactColumnWidth(Renderer& renderer) {
+  constexpr float defaultWidth = 224.0F;
+  if (!m_savedSettings.presentation.compactFullNames) {
+    m_list->setMinCellWidth(defaultWidth);
+    return;
+  }
+  const auto& model = browser().model();
+  const auto& rows = model.rows();
+  if (m_compactWidthRevision != model.rowsRevision()) {
+    m_compactWidthRevision = model.rowsRevision();
+    m_compactMeasuredNames = 0;
+    m_compactMeasuredWidth = 0.0F;
+  }
+  // Shape a bounded batch per frame. Publish the width after the scan so scrolling never chases growing columns.
+  const auto end = std::min(rows.size(), m_compactMeasuredNames + 192);
+  for (; m_compactMeasuredNames < end; ++m_compactMeasuredNames) {
+    if (const auto* entry = model.entry(rows[m_compactMeasuredNames])) {
+      const float width = renderer.measureText(entry->displayName(), Style::fontSizeBody).width;
+      m_compactMeasuredWidth = std::max(m_compactMeasuredWidth, width);
+    }
+  }
+  if (end == rows.size()) {
+    m_compactNameWidth = m_compactMeasuredWidth;
+  } else {
+    m_surface->requestLayout();
+  }
+  m_list->setMinCellWidth(
+      std::max(defaultWidth, std::ceil(m_compactNameWidth) + rowIconSize() + 3.0F * Style::spaceSm)
+  );
+}
+
 void BrowserPage::layoutFrame(Renderer& renderer) {
   UiPhaseScope phase(UiPhase::Layout);
   m_statusBar.layout(m_pageBounds.width);
@@ -3038,12 +3102,19 @@ void BrowserPage::layoutFrame(Renderer& renderer) {
   if (m_appliedViewMode != m_viewMode) {
     applyViewMode();
   }
+  if (m_viewMode == luciole::ViewMode::Compact) {
+    updateCompactColumnWidth(renderer);
+  }
   if (std::exchange(m_sortScrollPending, false)) {
     // Apply after preference notifications and view switches can capture another anchor.
     m_viewAnchor.reset();
     m_pendingHistoryViewport.reset();
     m_list->setSelectedIndex(m_list->selectedIndex(), false);
-    m_list->scrollView().requestScrollToOffset(0);
+    if (m_viewMode == luciole::ViewMode::Compact) {
+      m_list->scrollToIndex(0, true);
+    } else {
+      m_list->scrollView().requestScrollToOffset(0);
+    }
   }
   if (m_viewAnchor) {
     const auto& rows = browser().model().rows();
@@ -3364,17 +3435,22 @@ std::unique_ptr<Flex> BrowserPage::buildToolbar() {
                     .tooltip = luciole::shortcutTooltip(i18n::tr("view.mode.list"), Action::List)},
                    {.label = "",
                     .glyph = "columns-3",
-                    .tooltip = luciole::shortcutTooltip(i18n::tr("view.mode.column"), Action::Miller)}
+                    .tooltip = luciole::shortcutTooltip(i18n::tr("view.mode.column"), Action::Miller)},
+                   {.label = "",
+                    .glyph = "layout-columns",
+                    .tooltip = luciole::shortcutTooltip(i18n::tr("actions.view.compact"), Action::Compact)}
                },
            .selectedIndex = m_viewMode == luciole::ViewMode::Grid ? 0U
                : m_viewMode == luciole::ViewMode::List            ? 1U
+               : m_viewMode == luciole::ViewMode::Compact         ? 3U
                                                                   : 2U,
            // The segments are glyph-only, so the font size is the glyph size.
            .fontSize = Style::baseGlyphSize,
            .compact = true,
            .onChange =
                [this](std::size_t index) {
-                 dispatchAction(index == 0 ? Action::Grid : index == 1 ? Action::List : Action::Miller);
+                 constexpr std::array actions{Action::Grid, Action::List, Action::Miller, Action::Compact};
+                 dispatchAction(actions.at(index));
                },
            // Same pill colour as the address and search fields; the default track is the chrome colour.
            .configure = [](Segmented& view) { view.setSurfaceRole(ColorRole::SurfaceContainerHigh); }}

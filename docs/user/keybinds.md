@@ -43,6 +43,7 @@ Chords use key names such as `Return`, `Escape`, `Tab`, `space`, `BackSpace`, `D
 | Grid View | `Ctrl+1` | `view_grid` |
 | List View | `Ctrl+2` | `view_list` |
 | Column View | `Ctrl+3` | `view_miller` |
+| Compact View | `Ctrl+4` | `view_compact` |
 | Show Hidden | `Ctrl+H` | `toggle_hidden` |
 | Toggle Sidebar | `F9` | `toggle_sidebar` |
 | Toggle Preview | `F8` | `toggle_preview` |

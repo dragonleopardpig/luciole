@@ -31,7 +31,7 @@ namespace luciole {
   inline constexpr std::array<int, 6> kDiskUsageLimits{10000, 100000, 1000000, 2000000, 10000000, 0};
   inline constexpr int kDefaultDiskUsageLimit = 2000000;
   constexpr std::size_t diskUsageItemLimit(int setting) { return folderSizeItemLimit(setting); }
-  enum class ViewMode : std::uint8_t { List, Grid, Miller };
+  enum class ViewMode : std::uint8_t { List, Grid, Miller, Compact };
   enum class ViewDensity : std::uint8_t { Compact, Comfortable };
   enum class FilenameTruncation : std::uint8_t { Middle, End };
   enum class DateFormat : std::uint8_t { Iso, Friendly, Relative };
@@ -48,6 +48,7 @@ namespace luciole {
     IconCaptions captions;
     bool showEmblems = true;
     bool selectionGutters = true; // Visible gaps between adjacent selected tiles.
+    bool compactFullNames = false;
     FilenameTruncation filenameTruncation = FilenameTruncation::Middle;
     DateFormat dateFormat = DateFormat::Iso;
     TimeFormat timeFormat = TimeFormat::Hour24;
