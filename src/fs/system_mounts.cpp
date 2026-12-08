@@ -501,6 +501,19 @@ luciole::mountedFilesystemAt(std::string_view path, std::span<const MountedFiles
   return found;
 }
 
+const luciole::MountedFilesystem*
+luciole::mountedFilesystemContaining(std::string_view path, std::span<const MountedFilesystem> mounted) {
+  path = normalizeMountPath(path);
+  const MountedFilesystem* found = nullptr;
+  for (const auto& entry : mounted) {
+    if ((entry.path == path || (entry.path == "/" && path.starts_with('/')) || inside(path, entry.path))
+        && (!found || entry.path.size() >= found->path.size())) {
+      found = &entry;
+    }
+  }
+  return found;
+}
+
 const luciole::ConfiguredFilesystem* luciole::configuredFilesystemFor(
     std::string_view path, std::string_view source, std::string_view label,
     std::span<const ConfiguredFilesystem> configured

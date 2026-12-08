@@ -11,6 +11,9 @@
 #include "browser/places.h"
 #include "config/settings.h"
 #include "cursor-shape-v1-client-protocol.h"
+#include "fs/background_job.h"
+#include "fs/posix_fd.h"
+#include "fs/system_mounts.h"
 #include "operations/trash_item.h"
 #include "platform/desktop_integration.h"
 #include "render/animation/animation_manager.h"
@@ -30,12 +33,13 @@
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <fcntl.h>
 #include <string>
 
 namespace {
   luciole::DragAction resolveDropAction(
-      std::uint32_t modifiers, const luciole::Location& destination, bool forcedMove, bool remoteSource,
-      luciole::DropAction preference
+      std::uint32_t modifiers, const luciole::Location& destination, bool forcedMove, luciole::DropAction preference,
+      const std::vector<luciole::Location>& sources
   ) {
     if (forcedMove || destination == luciole::Location::trash()) {
       return luciole::DragAction::Move;
@@ -49,12 +53,31 @@ namespace {
     if ((modifiers & KeyMod::Shift) != 0) {
       return luciole::DragAction::Move;
     }
-    if (!destination.isNative() || remoteSource) {
+    const auto path = destination.nativePath();
+    if (!path || std::ranges::any_of(sources, [](const auto& source) { return !source.isNative(); })) {
       return luciole::DragAction::Copy;
     }
-    return preference == luciole::DropAction::Menu ? luciole::DragAction::Ask
-        : preference == luciole::DropAction::Copy  ? luciole::DragAction::Copy
-                                                   : luciole::DragAction::Move;
+    switch (preference) {
+    case luciole::DropAction::Menu:
+      return luciole::DragAction::Ask;
+    case luciole::DropAction::Copy:
+      return luciole::DragAction::Copy;
+    case luciole::DropAction::Move:
+      return luciole::DragAction::Move;
+    case luciole::DropAction::Automatic:
+      break;
+    }
+    if (std::ranges::empty(sources)) {
+      return luciole::DragAction::Copy;
+    }
+    // Inspect the mount table without touching the dragged paths or waking an automount in a hover event.
+    const auto mounts = luciole::readMountedFilesystems();
+    const auto* target = luciole::mountedFilesystemContaining(*path, mounts);
+    const bool sameMount = target && std::ranges::all_of(sources, [&](const auto& source) {
+                             const auto native = source.nativePath();
+                             return native && luciole::mountedFilesystemContaining(*native, mounts) == target;
+                           });
+    return sameMount ? luciole::DragAction::Move : luciole::DragAction::Copy;
   }
 
   // How long a drag rests on a folder row or the Up button before it opens.
@@ -63,6 +86,69 @@ namespace {
   // nothing else opens until the pointer moved this far.
   constexpr float kSpringStillDistance = 6.0F;
 } // namespace
+
+struct DragDropController::MountProbe {
+  luciole::Location destination;
+  std::vector<luciole::Location> sources;
+  luciole::CancelToken token;
+  std::optional<bool> sameMount = std::nullopt;
+  std::chrono::steady_clock::time_point completed{};
+};
+
+luciole::DragAction DragDropController::dropAction(
+    const luciole::Location& destination, bool forcedMove, const std::vector<luciole::Location>& sources
+) {
+  using luciole::DragAction;
+  const auto modifiers = m_connection.keyboardModifiers();
+  const auto preference = m_page.settings().dropAction;
+  const auto action = resolveDropAction(modifiers, destination, forcedMove, preference, sources);
+  if (action != DragAction::Move
+      || forcedMove
+      || destination.isTrash()
+      || preference != luciole::DropAction::Automatic
+      || (modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt)) != 0) {
+    return action;
+  }
+  if (m_mountProbe) {
+    const bool samePaths = m_mountProbe->destination == destination && m_mountProbe->sources == sources;
+    const bool fresh = std::chrono::steady_clock::now() - m_mountProbe->completed < std::chrono::seconds(1);
+    if (samePaths && fresh && m_mountProbe->sameMount) {
+      return *m_mountProbe->sameMount ? DragAction::Move : DragAction::Copy;
+    }
+    if (!m_mountProbe->sameMount) {
+      if (!samePaths) {
+        m_mountProbe->token.cancel();
+      }
+      return DragAction::Copy;
+    }
+  }
+  // A path's lexical mount can disprove a same-mount move, but symlinked parents require a descriptor check.
+  m_mountProbe = std::make_shared<MountProbe>(MountProbe{destination, sources, {}});
+  const auto probe = m_mountProbe;
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  luciole::runJob<bool>(
+      probe->token,
+      [probe] {
+        const luciole::Fd target(::open(probe->destination.nativePath()->c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+        return target.valid() && std::ranges::all_of(probe->sources, [&](const auto& source) {
+                 if (probe->token.cancelled()) {
+                   return false;
+                 }
+                 const luciole::Fd item(::open(source.nativePath()->c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+                 return item.valid() && luciole::sameMount(item.get(), target.get());
+               });
+      },
+      [this, probe, lifetime](luciole::JobResult<bool> result) {
+        probe->sameMount = result.value_or(false);
+        probe->completed = std::chrono::steady_clock::now();
+        if (!lifetime.expired() && m_mountProbe == probe) {
+          requestDropRefresh();
+          m_page.surface().requestLayout();
+        }
+      }
+  );
+  return DragAction::Copy;
+}
 
 DragDropController::DragDropController(
     PageContext& page, WaylandConnection& connection, luciole::PinService& pins, TransferController& transferController,
@@ -100,6 +186,9 @@ void DragDropController::stop() {
   m_dragScroll.stop();
   m_externalScroll.stop();
   m_springLoad.stop();
+  if (m_mountProbe) {
+    m_mountProbe->token.cancel();
+  }
 }
 
 void DragDropController::buildOverlay(AnimationManager& animations) {
@@ -353,6 +442,10 @@ luciole::FileDropTarget DragDropController::externalDestination(const luciole::L
   m_page.surface().requestLayout();
   const auto context = m_page.browser().contextSerial();
   const std::weak_ptr<int> lifetime = m_lifetime;
+  const auto preference = m_page.settings().dropAction;
+  const auto modifiers = m_connection.keyboardModifiers();
+  static const std::vector<luciole::Location> noLocalSources;
+  const auto preferred = dropAction(destination, fromTrash, payload ? payload->locations : noLocalSources);
   return {
       .receive =
           [this, lifetime, context,
@@ -388,9 +481,11 @@ luciole::FileDropTarget DragDropController::externalDestination(const luciole::L
               m_page.actionError(std::move(error));
             }
           },
-      .preferred = resolveDropAction(
-          m_connection.keyboardModifiers(), destination, fromTrash, false, m_page.settings().dropAction
-      ),
+      .preferred = preferred,
+      .copyOnly = payload
+          && preference == luciole::DropAction::Automatic
+          && preferred == luciole::DragAction::Copy
+          && (modifiers & (KeyMod::Ctrl | KeyMod::Shift | KeyMod::Alt)) == 0,
       .moveOnly = fromTrash || destination == luciole::Location::trash()
   };
 }
@@ -649,6 +744,7 @@ void DragDropController::startFileDrag(const std::vector<luciole::EntryId>& ids)
     }
     drag.foldersOnly = drag.foldersOnly && entry->type == luciole::FileType::Directory && !entry->symlink;
     drag.entries.push_back({id, location});
+    drag.locations.push_back(location);
     drag.bookmarks.push_back({entry->displayName(), std::move(location), {}});
   }
   const auto* entry = m_page.browser().model().entry(ids.front());
@@ -666,10 +762,7 @@ void DragDropController::startFileDrag(const std::vector<luciole::EntryId>& ids)
   }
   drag.copyOnly = fromRecent;
   m_drag = std::move(drag);
-  luciole::FilePayload payload;
-  for (const auto& target : m_drag->entries) {
-    payload.locations.push_back(target.location);
-  }
+  luciole::FilePayload payload{m_drag->locations, false};
   const std::weak_ptr<int> lifetime = m_lifetime;
   const auto cursorSerial = m_connection.extension<luciole::DesktopIntegration>().pointerEnterSerial();
   m_systemDrag = m_page.clipboard().startDrag(
@@ -714,7 +807,9 @@ void DragDropController::startPlaceDrag(const luciole::Bookmark& bookmark) {
   if (!m_pins.editable() || m_page.choosing()) {
     return;
   }
-  m_drag = Drag{.entries = {}, .bookmarks = {bookmark}, .sourcePin = bookmark.location, .foldersOnly = true};
+  m_drag = Drag{
+      .entries = {}, .locations = {}, .bookmarks = {bookmark}, .sourcePin = bookmark.location, .foldersOnly = true
+  };
   updateDrag();
 }
 
@@ -888,16 +983,11 @@ void DragDropController::layout(Renderer& renderer) {
   } else if (slot) {
     m_sidebar.showDropLine(renderer, *slot);
   }
-  const bool remoteSource =
-      std::ranges::any_of(m_drag->entries, [](const auto& source) { return !source.location.isNative(); });
   const bool fromTrash = !m_drag->entries.empty() && m_drag->entries.front().location.isTrash();
   std::optional<luciole::DragAction> action;
   if (m_lastDropTarget) {
     action = m_drag->copyOnly ? luciole::DragAction::Copy
-                              : resolveDropAction(
-                                    m_connection.keyboardModifiers(), m_lastDropTarget->location, fromTrash,
-                                    remoteSource, m_page.settings().dropAction
-                                );
+                              : dropAction(m_lastDropTarget->location, fromTrash, m_drag->locations);
   }
   const auto shape = slot
       ? (m_drag->sourcePin ? WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_MOVE : WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_COPY)
@@ -913,26 +1003,18 @@ void DragDropController::finishDrag() {
   const auto target = dropTarget();
   const auto previous = m_lastDropTarget;
   const auto slot = pinDropSlot();
-  const auto drag = *m_drag;
+  auto drag = *m_drag;
+  const bool ontoFolder =
+      current && target && previous && target->location == previous->location && target->entry == previous->entry;
+  const bool fromTrash = !drag.entries.empty() && drag.entries.front().location.isTrash();
+  const auto action = ontoFolder && !drag.copyOnly ? dropAction(target->location, fromTrash, drag.locations)
+                                                   : luciole::DragAction::Copy;
   cancelDrag();
   if (!current) {
     return;
   }
-  if (target && previous && target->location == previous->location && target->entry == previous->entry) {
-    std::vector<luciole::Location> sources;
-    sources.reserve(drag.entries.size());
-    for (const auto& entry : drag.entries) {
-      sources.push_back(entry.location);
-    }
+  if (ontoFolder) {
     m_page.setActionMessage({});
-    const bool remoteSource =
-        std::ranges::any_of(drag.entries, [](const auto& source) { return !source.location.isNative(); });
-    const bool fromTrash = !drag.entries.empty() && drag.entries.front().location.isTrash();
-    const auto action = drag.copyOnly
-        ? luciole::DragAction::Copy
-        : resolveDropAction(
-              m_connection.keyboardModifiers(), target->location, fromTrash, remoteSource, m_page.settings().dropAction
-          );
     luciole::DropOptions options{
         .action = action,
         .canCopy = true,
@@ -941,7 +1023,9 @@ void DragDropController::finishDrag() {
         .y = m_page.pointerY(),
         .select = [](luciole::TransferAction) { return true; }
     };
-    m_transferController.receiveDrop({std::move(sources), false}, target->location, std::move(options), [](bool) {});
+    m_transferController.receiveDrop(
+        {std::move(drag.locations), false}, target->location, std::move(options), [](bool) {}
+    );
   } else if (slot) {
     m_sidebar.pinFolders(drag.bookmarks, slot->before, slot->belowSeparator);
   }

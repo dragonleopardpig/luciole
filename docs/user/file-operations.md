@@ -51,7 +51,7 @@ Drop files on a folder, or anywhere in the destination pane to use the folder sh
 | `Ctrl` | Copy |
 | `Shift` | Move |
 | `Alt` | Opens an action menu at the pointer |
-| none | Follows **Settings → General → When Dropping Files**: **Ask What to Do** (default), **Copy Here** or **Move Here** |
+| none | **Automatic** moves files within the same mount and copies them across mounts. In **Settings → General → When Dropping Files**, you can also choose **Ask What to Do**, **Copy Here** or **Move Here**. |
 
 The menu offers **Create Link Here** for native folders and within one mounted SFTP server. These are symbolic links, not copies. Cross-server links and SMB or WebDAV links are unavailable, see [network folders](network.md).
 
@@ -73,6 +73,8 @@ When names collide, the dialog offers **Replace**, **Skip** and a numbered new n
 ## Create items
 
 The folder background menu offers **New Folder** (`Ctrl+Shift+N`) and **New Document**, which has an empty file (`Ctrl+Alt+N`) and the files in your XDG Templates folder.
+
+In a local folder, Luciole creates a new folder or empty file under the first available default name, such as **New Folder 2**, and selects its name for editing in the file view. Press `Enter` to confirm the name or `Escape` to keep the default. The Save and Open file chooser uses a naming dialog for new folders.
 
 Templates can be ordinary files or symbolic links to files, including links installed by Home Manager. A linked template keeps its name in the menu and creates an ordinary file containing the target's contents. Broken links, links to folders and links to special files are omitted.
 

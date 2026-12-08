@@ -126,11 +126,11 @@ struct stat luciole::statUnlinked(int parent, int pinned, const struct stat& bef
   return after;
 }
 
-int luciole::renameNoReplace(int fromDir, const char* from, int toDir, const char* to) {
+int luciole::renameNoReplace(int fromDir, const char* from, int toDir, const char* to, bool atomicOnly) {
   if (::syscall(SYS_renameat2, fromDir, from, toDir, to, RENAME_NOREPLACE) == 0) {
     return 0;
   }
-  if (!flagsRejected(errno)) {
+  if (atomicOnly || !flagsRejected(errno)) {
     return -1;
   }
   return renameVacant(fromDir, from, toDir, to);

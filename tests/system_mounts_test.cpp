@@ -84,6 +84,21 @@ namespace {
     TEST_CHECK(luciole::networkMountType("smb3") && !luciole::networkMountType("ext4"));
   }
 
+  void testContainingMount() {
+    const std::vector<MountedFilesystem> mounts{
+        {.path = "/", .source = "/dev/root", .type = "ext4"},
+        {.path = "/mnt/share", .source = "share", .type = "nfs4"},
+        {.path = "/mnt/share/isolated", .source = "isolated", .type = "tmpfs"},
+        {.path = "/mnt/bind", .source = "/dev/root", .type = "ext4", .bind = true}
+    };
+    TEST_CHECK(luciole::mountedFilesystemContaining("/tmp/a", mounts) == &mounts[0]);
+    TEST_CHECK(luciole::mountedFilesystemContaining("/mnt/share/", mounts) == &mounts[1]);
+    TEST_CHECK(luciole::mountedFilesystemContaining("/mnt/share/isolated/a", mounts) == &mounts[2]);
+    TEST_CHECK(luciole::mountedFilesystemContaining("/mnt/share-other/a", mounts) == &mounts[0]);
+    TEST_CHECK(luciole::mountedFilesystemContaining("/mnt/bind/a", mounts) == &mounts[3]);
+    TEST_CHECK(!luciole::mountedFilesystemContaining("relative", mounts));
+  }
+
   void testRemovableMounts() {
     const luciole::GString directory(g_dir_make_tmp("luciole-block-mounts-XXXXXX", nullptr));
     TEST_CHECK(directory != nullptr);
@@ -344,7 +359,7 @@ namespace {
     );
 
     luciole::TerminalLauncher terminal;
-    terminal.setCommand("/usr/bin/true");
+    terminal.setCommand("true");
     TEST_CHECK(terminal.available());
     std::optional<std::string> terminalError;
     terminal.open(target, [&](std::string message) { terminalError = std::move(message); });
@@ -649,7 +664,7 @@ namespace {
     }
     if (mode == "--terminal-stopped") {
       luciole::TerminalLauncher terminal;
-      terminal.setCommand("/usr/bin/true");
+      terminal.setCommand("true");
       TEST_CHECK(terminal.available());
       std::optional<std::string> error;
       terminal.open(target, [&](std::string message) { error = std::move(message); });
@@ -750,6 +765,7 @@ int main(int argc, char* argv[]) {
   }
   TEST_CHECK(argc == 1);
   testMountState();
+  testContainingMount();
   testRemovableMounts();
   testTargetsAndVisibility();
   testInactiveAutomountDoesNotBrowseUnderlyingDirectory();

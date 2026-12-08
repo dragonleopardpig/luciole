@@ -94,12 +94,16 @@ private:
   };
   struct Drag {
     std::vector<EntryTarget> entries;
+    std::vector<luciole::Location> locations;
     std::vector<luciole::Bookmark> bookmarks;
     std::optional<luciole::Location> sourcePin;
     bool foldersOnly = false;
     // Files from Recent: a drop copies them, never moving or trashing the original.
     bool copyOnly = false;
   };
+  struct MountProbe;
+  luciole::DragAction
+  dropAction(const luciole::Location& destination, bool forcedMove, const std::vector<luciole::Location>& sources);
   struct DropTarget {
     luciole::Location location;
     LayoutRect rect;
@@ -147,6 +151,7 @@ private:
   float m_dragScrollDelta = 0;
   bool m_dragScrollInPlaces = false;
   std::optional<DropTarget> m_lastDropTarget;
+  std::shared_ptr<MountProbe> m_mountProbe;
   // A drag resting on a folder row opens it: the next column, an expanded tree row, or the folder itself.
   Timer m_springLoad;
   std::optional<DropTarget> m_springTarget;

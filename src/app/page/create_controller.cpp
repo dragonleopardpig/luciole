@@ -3,6 +3,7 @@
 #include "app/operation_hub.h"
 #include "app/page/active_popup.h"
 #include "app/page/page_context.h"
+#include "app/page/rename_controller.h"
 #include "app/page/submenu_controller.h"
 #include "browser/action_registry.h"
 #include "browser/browser_controller.h"
@@ -35,11 +36,49 @@ namespace {
   }
 } // namespace
 
-CreateController::CreateController(PageContext& page, luciole::TemplateCatalog& templates, SubmenuController& submenus)
-    : m_page(page), m_templates(templates), m_submenus(submenus) {}
+CreateController::CreateController(
+    PageContext& page, luciole::TemplateCatalog& templates, SubmenuController& submenus, RenameController& rename
+)
+    : m_page(page), m_templates(templates), m_submenus(submenus), m_rename(rename) {}
 
 bool CreateController::canCreateItem() const {
   return m_page.actionState(luciole::BrowserAction::CreateFolder, m_page.requestFor({})).enabled;
+}
+
+bool CreateController::openInline(const luciole::Location& parent, luciole::CreateKind kind) {
+  auto& browser = m_page.browser();
+  if ((kind != luciole::CreateKind::Folder && kind != luciole::CreateKind::EmptyFile)
+      || !parent.isNative()
+      || !m_page.active()
+      || !browser.searchQuery().empty()
+      || !m_page.canInlineRenameInCurrentFolder(nullptr)) {
+    return false;
+  }
+  if (m_rename.editingFile() || m_inlineJob) {
+    return true;
+  }
+
+  m_page.dismissPopup();
+  m_inlineNaming = InlineNaming{&browser, browser.contextSerial()};
+  m_inlineJob = m_page.jobs().create<luciole::CreateService>(JobScope::Page);
+  auto& creator = m_inlineJob->service<luciole::CreateService>();
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  auto base = i18n::tr(kind == luciole::CreateKind::Folder ? "create.menu.folder" : "create.menu.file");
+  m_inlineJob->whenIdle([this, lifetime, base = std::move(base)](OperationJob& job) {
+    if (lifetime.expired()) {
+      return;
+    }
+    auto& creator = job.service<luciole::CreateService>();
+    if (creator.snapshot().status == luciole::CreateStatus::Ready && creator.createAvailable(base)) {
+      m_page.jobs().follow(job);
+    }
+  });
+  if (!creator.prepare(parent, kind)) {
+    m_inlineJob.reset();
+    cancelInlineNaming();
+    m_page.actionError(i18n::tr("create.error.busy"));
+  }
+  return true;
 }
 
 void CreateController::showDocumentMenu(
@@ -106,6 +145,9 @@ void CreateController::openCreateItem(
 ) {
   if (!canCreateItem() || m_page.browser().model().snapshot().location != parent) {
     m_page.actionError(i18n::tr("create.error.no-writable-folder"));
+    return;
+  }
+  if (!source && openInline(parent, kind)) {
     return;
   }
   const bool document = kind == luciole::CreateKind::Document;
@@ -250,7 +292,12 @@ void CreateController::openLinkDialog(const luciole::DirectoryEntry& target) {
 }
 
 void CreateController::changed(OperationJob& job) {
-  if (&job == m_job.get()) {
+  if (&job == m_inlineJob.get()) {
+    if (!job.running() && job.takeResult()) {
+      const auto finished = std::move(m_inlineJob);
+      finishInline(*finished);
+    }
+  } else if (&job == m_job.get()) {
     m_dirty = true;
   } else if (!job.running() && job.takeResult()) {
     // A job whose dialog closed.
@@ -261,6 +308,52 @@ void CreateController::changed(OperationJob& job) {
 void CreateController::onFrame() {
   if (std::exchange(m_dirty, false) && m_job) {
     sync(*m_job);
+  }
+  renameCreatedItem();
+}
+
+void CreateController::finishInline(const OperationJob& job) {
+  const auto& snapshot = job.service<luciole::CreateService>().snapshot();
+  if ((snapshot.status != luciole::CreateStatus::Succeeded && snapshot.status != luciole::CreateStatus::Partial)
+      || m_page.browser().model().snapshot().location != snapshot.parent) {
+    cancelInlineNaming();
+    sync(job);
+    return;
+  }
+  m_page.setActionMessage(createErrorText(snapshot.error));
+  if (m_inlineNaming && snapshot.destination && snapshot.destinationIdentity) {
+    m_inlineNaming->location = snapshot.destination;
+    m_inlineNaming->identity = snapshot.destinationIdentity;
+  } else {
+    cancelInlineNaming();
+  }
+  m_page.browser().refresh();
+}
+
+void CreateController::renameCreatedItem() {
+  if (!m_inlineNaming || !m_inlineNaming->location) {
+    return;
+  }
+  auto& browser = m_page.browser();
+  if (m_inlineNaming->browser != &browser
+      || m_inlineNaming->context != browser.contextSerial()
+      || !m_page.active()
+      || m_page.overlay()
+      || m_rename.editingFile()) {
+    cancelInlineNaming();
+    return;
+  }
+  const auto& model = browser.model();
+  if (model.snapshot().status == luciole::DirectoryStatus::Loading || m_page.popupSurface()) {
+    return;
+  }
+  const auto naming = std::exchange(m_inlineNaming, std::nullopt);
+  for (const auto id : model.rows()) {
+    const auto* entry = model.entry(id);
+    if (entry && entry->location() == *naming->location && entry->identity() == naming->identity) {
+      m_rename.openFileRename(*entry);
+      break;
+    }
   }
 }
 

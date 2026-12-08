@@ -22,6 +22,7 @@ namespace luciole {
     std::optional<FileError> error;
     std::shared_ptr<const CreateReceipt> receipt;
     bool removed = false, retireHistory = false;
+    std::optional<FileIdentity> destinationIdentity = std::nullopt;
   };
 
   // One native or administrator file/folder creation. Preparation captures the destination while editing.
@@ -39,6 +40,8 @@ namespace luciole {
     bool prepareLink(const DirectoryEntry& source);
     bool createLink(const Location& parent, std::string name, CreateKind kind);
     bool create(std::string name);
+    // Publishes a native folder or empty file under the first unused name in the series.
+    bool createAvailable(std::string baseName);
     bool replay(std::shared_ptr<const CreateReceipt> receipt);
     void cancel();
     bool busy() const;
@@ -49,6 +52,7 @@ namespace luciole {
     void setChangedCallback(std::function<void()> callback);
 
   private:
+    bool createNamed(std::string name, bool findAvailable);
     bool prepareTarget(
         const Location& parent, CreateKind kind, std::optional<DocumentTemplate> source,
         std::optional<std::string> contents = std::nullopt

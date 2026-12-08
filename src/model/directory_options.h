@@ -56,7 +56,7 @@ namespace luciole {
   };
   enum class ActivationMode : std::uint8_t { SingleClick, DoubleClick };
   enum class TypingMode : std::uint8_t { Search, Typeahead, Filter };
-  enum class DropAction : std::uint8_t { Menu, Copy, Move };
+  enum class DropAction : std::uint8_t { Menu, Copy, Move, Automatic };
   // Where a file picker opens when the requesting application suggests no folder.
   enum class ChooserStartFolder : std::uint8_t { Home, Last };
   // Which colors.toml table the palette comes from; Auto follows Noctalia's current mode.

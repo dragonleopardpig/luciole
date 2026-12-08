@@ -43,7 +43,10 @@ namespace {
        {luciole::TypingMode::Filter, "filter"}}
   );
   constexpr auto kDropActions = std::to_array<Named<luciole::DropAction>>(
-      {{luciole::DropAction::Menu, "menu"}, {luciole::DropAction::Copy, "copy"}, {luciole::DropAction::Move, "move"}}
+      {{luciole::DropAction::Menu, "menu"},
+       {luciole::DropAction::Copy, "copy"},
+       {luciole::DropAction::Move, "move"},
+       {luciole::DropAction::Automatic, "automatic"}}
   );
   constexpr auto kSortFields = std::to_array<Named<luciole::SortField>>(
       {{luciole::SortField::Name, "name"},

@@ -789,6 +789,7 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
 
 void BrowserPage::deactivate() {
   m_swallowedInlineButtons.clear();
+  m_createController.cancelInlineNaming();
   m_renameController.commitOrCancelInline();
   m_sidebar.dismissDrawer();
   m_dragDrop.clearExternalDrop();
@@ -908,6 +909,9 @@ void BrowserPage::outputChanged(wl_output* output) {
 }
 
 void BrowserPage::pointer(const PointerEvent& event) {
+  if (event.type == PointerEvent::Type::Button && event.pressed) {
+    m_createController.cancelInlineNaming();
+  }
   if (m_dialogDropdown.pointer(event)) {
     return;
   }
@@ -1261,6 +1265,9 @@ void BrowserPage::dispatchPointer(InputDispatcher& input, const PointerEvent& ev
 }
 
 void BrowserPage::keyboard(const KeyboardEvent& event) {
+  if (event.pressed && !event.repeat) {
+    m_createController.cancelInlineNaming();
+  }
   if (m_scratchpad.keyboard(event) || m_previewController.editorKey(event)) {
     return;
   }

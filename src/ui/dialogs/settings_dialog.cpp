@@ -264,7 +264,8 @@ void SettingsDialog::addGeneralPage() {
   );
   addChoice(
       P::DropAction, i18n::tr("settings.drop-action.label"),
-      {{i18n::tr("settings.drop-action.ask"), luciole::DropAction::Menu},
+      {{i18n::tr("settings.option.automatic"), luciole::DropAction::Automatic},
+       {i18n::tr("settings.drop-action.ask"), luciole::DropAction::Menu},
        {i18n::tr("settings.drop-action.copy"), luciole::DropAction::Copy},
        {i18n::tr("settings.drop-action.move"), luciole::DropAction::Move}},
       i18n::tr("settings.drop-action.hint")

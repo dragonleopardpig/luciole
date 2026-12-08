@@ -78,6 +78,9 @@ namespace luciole {
       const char* fstab = "/etc/fstab"
   );
   const MountedFilesystem* mountedFilesystemAt(std::string_view path, std::span<const MountedFilesystem> mounted);
+  // The deepest lexical mount point for a native path, without accessing the filesystem at that path.
+  const MountedFilesystem*
+  mountedFilesystemContaining(std::string_view path, std::span<const MountedFilesystem> mounted);
   // Matches a configured fstab entry by path, source, or (when both are absent) unique display label.
   const ConfiguredFilesystem* configuredFilesystemFor(
       std::string_view path, std::string_view source, std::string_view label,

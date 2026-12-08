@@ -46,7 +46,7 @@ namespace luciole {
 
   // renameat2 with RENAME_NOREPLACE. Where the filesystem rejects the flag (NFS, many FUSE filesystems), checks
   // that `to` is vacant and renames, which is not atomic. Returns 0, or -1 with errno set.
-  int renameNoReplace(int fromDir, const char* from, int toDir, const char* to);
+  int renameNoReplace(int fromDir, const char* from, int toDir, const char* to, bool atomicOnly = false);
   // renameat2 with RENAME_EXCHANGE. Where the filesystem rejects the flag, swaps through a temporary name beside
   // `from` and restores both names on failure; `to` is briefly absent. Returns 0, or -1 with errno set.
   int renameExchange(int fromDir, const char* from, int toDir, const char* to);

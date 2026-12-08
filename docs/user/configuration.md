@@ -26,7 +26,7 @@ show_preview = true
 preview_width = 320
 activation_mode = "double_click"
 typing_mode = "search"
-drop_action = "menu"
+drop_action = "automatic"
 browse_archives = true
 switch_to_new_tab = true
 confirm_permanent_deletion = true
@@ -100,7 +100,7 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `corner_radius_scale` | `1.0` | `0` (square) to `2` (extra rounded), scaling every corner radius. Applies live |
 | `activation_mode` | `"double_click"` | `"single_click"`, `"double_click"` |
 | `typing_mode` | `"search"` | `"search"` searches filenames recursively; `"filter"` filters the current folder only; `"typeahead"` selects names |
-| `drop_action` | `"menu"` | Drop without a modifier: `"menu"` opens a menu at the pointer, `"copy"` copies, `"move"` moves. `Ctrl`, `Shift` and `Alt` take priority; Trash, items from Trash and non-native folders keep fixed behavior |
+| `drop_action` | `"automatic"` | `"automatic"` moves within the same mount and copies across mounts. `"menu"` opens a menu at the pointer, `"copy"` copies, and `"move"` moves. `Ctrl`, `Shift` and `Alt` take priority. |
 | `always_show_full_path` | `false` | Show the current folder's absolute path or location URI in an editable field. Applies live |
 | `single_click_location_edit` | `false` | When breadcrumbs are shown, edit the path with a single click on the current breadcrumb or unused space |
 | `browse_archives` | `true` | Open browses supported archives in Luciole; `false` opens them in the default application. **Browse Archive** stays in the context menu |

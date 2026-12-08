@@ -473,7 +473,7 @@ private:
   luciole::TemplateCatalog m_templates;
   SubmenuController m_submenus{*this, m_connection, m_renderer, m_animations};
   ProgramController m_programs{*this, m_submenus, m_connection};
-  CreateController m_createController{*this, m_templates, m_submenus};
+  CreateController m_createController{*this, m_templates, m_submenus, m_renameController};
   MountController m_mountController{*this};
   ArchiveController m_archiveController{*this, m_launcher, m_icons, m_connection};
   DiskUsageController m_diskUsageController{*this, m_icons, m_trashController};

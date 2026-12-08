@@ -13,9 +13,11 @@ class LinkDialog;
 class NameDialog;
 class OperationJob;
 class PageContext;
+class RenameController;
 class SubmenuController;
 
 namespace luciole {
+  class BrowserController;
   struct ClipboardImage;
 } // namespace luciole
 
@@ -23,7 +25,9 @@ namespace luciole {
 // link dialog.
 class CreateController {
 public:
-  CreateController(PageContext& page, luciole::TemplateCatalog& templates, SubmenuController& submenus);
+  CreateController(
+      PageContext& page, luciole::TemplateCatalog& templates, SubmenuController& submenus, RenameController& rename
+  );
 
   void openCreateItem(
       luciole::Location parent, luciole::CreateKind kind, std::optional<luciole::DocumentTemplate> source = std::nullopt
@@ -39,9 +43,14 @@ public:
   void changed(OperationJob& job);
   // Frame slot in BrowserPage::prepareFrame().
   void onFrame();
+  // An intervening interaction gives up inline focus while the requested creation finishes normally.
+  void cancelInlineNaming() { m_inlineNaming.reset(); }
 
 private:
   bool canCreateItem() const;
+  bool openInline(const luciole::Location& parent, luciole::CreateKind kind);
+  void finishInline(const OperationJob& job);
+  void renameCreatedItem();
   void showDocumentMenu(const luciole::ActionRequest& request, luciole::TemplateListing listing, bool loading = false);
   void submitCreateItem(std::string name);
   void sync(const OperationJob& job);
@@ -52,10 +61,20 @@ private:
   std::shared_ptr<OperationJob> m_job;
   luciole::TemplateCatalog& m_templates;
   SubmenuController& m_submenus;
+  RenameController& m_rename;
+  struct InlineNaming {
+    const luciole::BrowserController* browser;
+    std::uint64_t context;
+    std::optional<luciole::Location> location = std::nullopt;
+    std::optional<luciole::FileIdentity> identity = std::nullopt;
+  };
+  std::optional<InlineNaming> m_inlineNaming;
+  std::shared_ptr<OperationJob> m_inlineJob;
   NameDialog* m_createEditor = nullptr;
   LinkDialog* m_linkDialog = nullptr;
   bool m_linkPreparing = false;
   std::optional<luciole::Location> m_createParent;
   bool m_creationPreparing = false;
   bool m_dirty = false;
+  std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 };

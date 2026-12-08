@@ -489,6 +489,37 @@ namespace {
     const bool second = other.snapshot().status == luciole::CreateStatus::Succeeded;
     TEST_CHECK(first != second && fs::is_directory(fixture.root / "racing"));
   }
+  void availableNames(Pump& pump) {
+    using K = luciole::CreateKind;
+    using S = luciole::CreateStatus;
+    for (const auto kind : {K::Folder, K::EmptyFile}) {
+      Fixture fixture;
+      if (!atomicNoReplace(fixture.root)) {
+        return;
+      }
+      std::ofstream(fixture.root / "New item") << "keep this";
+      fs::create_symlink("nowhere", fixture.root / "New item 2");
+      luciole::CreateService first, second;
+      pump.prepare(first, fixture.root, kind);
+      pump.prepare(second, fixture.root, kind);
+      TEST_CHECK(first.createAvailable("New item") && second.createAvailable("New item"));
+      pump.until([&] { return !first.busy() && !second.busy(); });
+      for (const auto* service : {&first, &second}) {
+        const auto& created = service->snapshot();
+        TEST_CHECK(created.status == S::Succeeded && created.destination && created.receipt);
+        const auto path = fs::path(*created.destination->nativePath());
+        TEST_CHECK(path.filename() == "New item 3" || path.filename() == "New item 4");
+        TEST_CHECK(created.destinationIdentity && created.destinationIdentity == linkEntry(path).identity());
+        TEST_CHECK(kind == K::Folder ? fs::is_directory(path) : fs::is_regular_file(path));
+      }
+      TEST_CHECK(first.snapshot().destination != second.snapshot().destination);
+      TEST_CHECK(contents(fixture.root / "New item") == "keep this");
+      TEST_CHECK(fs::read_symlink(fixture.root / "New item 2") == "nowhere");
+      TEST_CHECK(std::distance(fs::directory_iterator(fixture.root), fs::directory_iterator{}) == 4);
+      pump.replay(first);
+      TEST_CHECK(first.snapshot().status == S::Succeeded && first.snapshot().removed);
+    }
+  }
   void staleDestinations(Pump& pump, luciole::CreateKind kind) {
     Fixture fixture;
     fs::create_directory(fixture.root / "parent");
@@ -986,6 +1017,7 @@ int main() {
     createsFolders(pump);
     createsEmptyFiles(pump);
     collisionsAndRetry(pump);
+    availableNames(pump);
     staleDestinations(pump, luciole::CreateKind::Folder);
     staleDestinations(pump, luciole::CreateKind::EmptyFile);
     validationCancellationAndPermissions(pump);

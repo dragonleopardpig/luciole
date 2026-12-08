@@ -367,7 +367,7 @@ namespace {
     const auto key = luciole::BrowserPreference::DropAction;
     Fixture fixture;
     luciole::ConfigService settings(fixture.paths());
-    TEST_CHECK(settings.reload() && settings.settings().browser.dropAction == Action::Menu);
+    TEST_CHECK(settings.reload() && settings.settings().browser.dropAction == Action::Automatic);
     fixture.write("config.toml", "[browser]\ndrop_action = 'copy'\n");
     TEST_CHECK(settings.reload() && settings.settings().browser.dropAction == Action::Copy);
     const std::array menu{luciole::OverrideEdit{key, Action::Menu}};
@@ -389,6 +389,9 @@ namespace {
     }
     fixture.write("config.toml", "[browser]\ndrop_action = 'move'\n");
     TEST_CHECK(restarted.reload() && restarted.settings().browser.dropAction == Action::Move);
+    const std::array automatic{luciole::OverrideEdit{key, Action::Automatic}};
+    TEST_CHECK(restarted.saveOverrides(automatic) == State::Durable);
+    TEST_CHECK(read(fixture.paths().overrides).contains("drop_action = \"automatic\""));
   }
 
   void testPresentationSettings() {

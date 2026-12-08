@@ -21,7 +21,7 @@ namespace luciole {
     SortOptions sort;
     ActivationMode activationMode = ActivationMode::DoubleClick;
     TypingMode typingMode = TypingMode::Search;
-    DropAction dropAction = DropAction::Menu;
+    DropAction dropAction = DropAction::Automatic;
     bool alwaysShowFullPath = false;
     bool singleClickLocationEdit = false;
     bool browseArchives = true; // Open browses archives in Luciole instead of the default application.

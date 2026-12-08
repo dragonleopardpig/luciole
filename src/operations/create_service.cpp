@@ -97,22 +97,29 @@ namespace {
     std::shared_ptr<LinkSource> linkSource;
     std::shared_ptr<const luciole::CreateReceipt> receipt;
     bool removed = false, retireHistory = false;
+    std::optional<luciole::FileIdentity> destinationIdentity = std::nullopt;
   };
   Reply publish(
       luciole::CreationStage& stage, const Target& target, const std::string& name, luciole::CreateKind kind,
-      const luciole::CancelToken& token
+      const luciole::CancelToken& token, bool findAvailable = false
   ) {
     target.requireCurrent();
     if (token.cancelled()) {
       return Reply{};
     }
-    stage.publish(name);
+    std::optional<luciole::FileIdentity> identity;
+    if (findAvailable) {
+      const auto item = luciole::statFd(stage.item());
+      identity = luciole::localFileIdentity(item.st_dev, item.st_ino);
+    }
+    stage.publish(name, -1, findAvailable);
     Reply reply{
         .target = {},
         .destination = luciole::Location::fromPath((std::filesystem::path(target.path) / name).native()),
         .error = {},
         .linkSource = {},
-        .receipt = {}
+        .receipt = {},
+        .destinationIdentity = std::move(identity)
     };
     try {
       reply.receipt = luciole::CreateReceipt::capture(kind, *reply.destination, target.directory.get(), stage.item());
@@ -162,6 +169,7 @@ struct luciole::CreateService::State {
           }
           if (result && result->destination) {
             owner->snapshot.destination = std::move(result->destination);
+            owner->snapshot.destinationIdentity = std::move(result->destinationIdentity);
             owner->snapshot.receipt = std::move(result->receipt);
             owner->snapshot.status = owner->snapshot.error ? CreateStatus::Partial : CreateStatus::Succeeded;
             owner->target.reset();
@@ -345,8 +353,16 @@ bool luciole::CreateService::prepareTarget(
   );
   return true;
 }
-bool luciole::CreateService::create(std::string name) {
+bool luciole::CreateService::create(std::string name) { return createNamed(std::move(name), false); }
+
+bool luciole::CreateService::createAvailable(std::string baseName) { return createNamed(std::move(baseName), true); }
+
+bool luciole::CreateService::createNamed(std::string name, bool findAvailable) {
   if (!canCreate() || !m_state->target) {
+    return false;
+  }
+  const auto kind = m_state->snapshot.kind;
+  if (findAvailable && (m_state->target->provider || (kind != CreateKind::Folder && kind != CreateKind::EmptyFile))) {
     return false;
   }
   if (const auto error = filenameProblem(name)) {
@@ -358,8 +374,7 @@ bool luciole::CreateService::create(std::string name) {
   m_state->snapshot.status = CreateStatus::Creating;
   m_state->snapshot.error.reset();
   State::launch(
-      m_state,
-      [target = m_state->target, kind = m_state->snapshot.kind, name = std::move(name)](const CancelToken& token) {
+      m_state, [target = m_state->target, kind, name = std::move(name), findAvailable](const CancelToken& token) {
         if (target->provider) {
           if (target->source) {
             target->source->requireCurrent();
@@ -414,7 +429,7 @@ bool luciole::CreateService::create(std::string name) {
         if (token.cancelled()) {
           return Reply{};
         }
-        if (kind == CreateKind::Folder) {
+        if (kind == CreateKind::Folder && !findAvailable) {
           if (::mkdirat(target->directory.get(), name.c_str(), 0777) != 0) {
             throwErrno(errno);
           }
@@ -436,8 +451,17 @@ bool luciole::CreateService::create(std::string name) {
           return reply;
         }
         CreationStage stage(target->directory.get());
-        const mode_t mode = kind == CreateKind::Text ? 0600 : 0666;
-        stage.adopt(checkedFd(::openat(stage.fd(), "item", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)));
+        if (kind == CreateKind::Folder) {
+          if (::mkdirat(stage.fd(), "item", 0777) != 0) {
+            throwErrno(errno);
+          }
+          stage.adopt(checkedFd(::openat(stage.fd(), "item", O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)));
+        } else {
+          const mode_t mode = kind == CreateKind::Text ? 0600 : 0666;
+          stage.adopt(
+              checkedFd(::openat(stage.fd(), "item", O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode))
+          );
+        }
         if (kind == CreateKind::Document) {
           auto& source = *target->source;
           source.requireCurrent();
@@ -446,7 +470,21 @@ bool luciole::CreateService::create(std::string name) {
         } else if (target->contents) {
           writeCreationData(*target->contents, stage.item(), token);
         }
-        return publish(stage, *target, name, kind, token);
+        if (!findAvailable) {
+          return publish(stage, *target, name, kind, token);
+        }
+        // Claim names through an atomic publish. Concurrent requests can collide without ever replacing an item.
+        for (int index = 1; index <= 4096; ++index) {
+          const auto candidate = index == 1 ? name : name + " " + std::to_string(index);
+          try {
+            return publish(stage, *target, candidate, kind, token, true);
+          } catch (const FileErrorException& failure) {
+            if (failure.error().kind != FileErrorKind::Exists) {
+              throw;
+            }
+          }
+        }
+        throwErrno(EEXIST);
       }
   );
   return true;
