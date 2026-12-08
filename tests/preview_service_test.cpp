@@ -5,8 +5,10 @@
 #include "thumbnails/thumbnail_worker.h"
 #include "ui/browser/preview_layout.h"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <limits>
@@ -51,6 +53,63 @@ namespace {
   }
   void write(const std::filesystem::path& path, const std::string& text) {
     std::ofstream(path, std::ios::binary) << text;
+  }
+  void pdfNavigationChecks(const std::filesystem::path& root) {
+    const luciole::GString renderer(g_find_program_in_path("pdftoppm"));
+    const luciole::GString inspector(g_find_program_in_path("pdfinfo"));
+    if (!renderer || !inspector) {
+      return;
+    }
+    const auto path = root / "sample.pdf";
+    std::string pdf = "%PDF-1.4\n";
+    std::vector<std::size_t> offsets{0};
+    const auto add = [&](std::string_view object) {
+      offsets.push_back(pdf.size());
+      pdf += std::format("{} 0 obj\n{}\nendobj\n", offsets.size() - 1, object);
+    };
+    add("<< /Type /Catalog /Pages 2 0 R >>");
+    add("<< /Type /Pages /Kids [3 0 R 5 0 R 7 0 R] /Count 3 >>");
+    constexpr std::array colors{"1 0 0", "0 1 0", "0 0 1"};
+    for (std::size_t i = 0; i < colors.size(); ++i) {
+      add(std::format("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 160 80] /Contents {} 0 R >>", 4 + i * 2));
+      const auto drawing = std::format("{} rg 0 0 160 80 re f\n", colors[i]);
+      add(std::format("<< /Length {} >>\nstream\n{}endstream", drawing.size(), drawing));
+    }
+    const auto xref = pdf.size();
+    pdf += std::format("xref\n0 {}\n0000000000 65535 f \n", offsets.size());
+    for (const auto offset : std::span(offsets).subspan(1)) {
+      pdf += std::format("{:010} 00000 n \n", offset);
+    }
+    pdf += std::format("trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{}\n%%EOF\n", offsets.size(), xref);
+    write(path, pdf);
+
+    const auto source = entry(path, "application/pdf");
+    luciole::ThumbnailService thumbnails;
+    luciole::PreviewService preview(thumbnails);
+    thumbnails.setChangedCallback([&] { preview.thumbnailsChanged(); });
+    const auto checkPage = [&](int number) {
+      wait([&] { return !preview.busy(); });
+      const auto& snapshot = preview.snapshot();
+      TEST_CHECK(snapshot.documentPage == number && snapshot.documentPages == 3);
+      TEST_CHECK(snapshot.status == luciole::PreviewStatus::Ready && snapshot.image && snapshot.image->pixels);
+      const auto& rgba = snapshot.image->pixels->rgba;
+      for (int channel = 0; channel < 3; ++channel) {
+        TEST_CHECK(rgba[static_cast<std::size_t>(channel)] == (channel == number - 1 ? 255 : 0));
+      }
+      return snapshot.image;
+    };
+    preview.show(source, 128);
+    const auto first = checkPage(1);
+    preview.show(source, 128, first, 2);
+    TEST_CHECK(preview.snapshot().image == nullptr);
+    const auto second = checkPage(2);
+    TEST_CHECK(first->revision != second->revision);
+    preview.show(source, 128, first, 1);
+    preview.show(source, 128, first, 3);
+    const auto third = checkPage(3);
+    TEST_CHECK(third->revision != second->revision);
+    TEST_CHECK(thumbnails.prepared(source) == first);
+    preview.clear();
   }
   void svgChecks(const std::filesystem::path& root) {
     const auto path = root / "preview.svg";
@@ -384,6 +443,7 @@ int main(int argc, char** argv) {
   try {
     checks(root);
     svgChecks(root);
+    pdfNavigationChecks(root);
     inheritedTextChecks(root);
     folderTotalsChecks(root);
     std::println("preview checks passed");

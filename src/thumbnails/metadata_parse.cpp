@@ -63,9 +63,11 @@ namespace {
     }
     return std::isfinite(result) && result >= 0 && result <= 1.0e12 ? std::optional(result) : std::nullopt;
   }
-  void add(MetadataFields& fields, std::string label, std::string_view value, bool preview = true) {
+  void
+  add(MetadataFields& fields, std::string label, std::string_view value, bool preview = true,
+      luciole::MetadataRole role = luciole::MetadataRole::Other) {
     if (!value.empty() && value != "N/A" && fields.size() < 24) {
-      fields.push_back({std::move(label), literal(value), preview});
+      fields.push_back({.label = std::move(label), .value = literal(value), .preview = preview, .role = role});
     }
   }
   std::string duration(double seconds) {
@@ -246,7 +248,10 @@ luciole::MetadataFields luciole::parsePdfMetadata(std::string_view data) {
   for (const auto& [key, labelKey] : pdfFields) {
     const auto found = values.find(std::string(key));
     if (found != values.end()) {
-      add(fields, i18n::tr(labelKey), found->second, key == "Pages" || key == "Page size"); // check-i18n:ignore-line
+      const bool pages = key == "Pages";
+      auto label = i18n::tr(labelKey); // check-i18n:ignore-line
+      add(fields, std::move(label), found->second, pages || key == "Page size",
+          pages ? MetadataRole::DocumentPages : MetadataRole::Other);
     }
   }
   return fields;

@@ -14,6 +14,7 @@ namespace luciole {
 } // namespace luciole
 
 struct KeyboardEvent;
+struct PointerEvent;
 class ApplicationChooserController;
 class FilePreviewView;
 class PageContext;
@@ -33,6 +34,7 @@ public:
   void sync();
   void showQuickPreview();
   bool selectionKey(const KeyboardEvent& event);
+  bool adjustmentWheel(const PointerEvent& event, bool quick, std::uint32_t modifiers);
   bool editorKey(const KeyboardEvent& event) { return m_sourceEditor.keyboard(event); }
   bool editorDocked() const { return m_sourceEditor.docked(); }
   bool pendingEdits() const { return m_sourceEditor.pendingChanges(); }
@@ -57,6 +59,7 @@ private:
   void openPreviewed(bool with);
   void editPreviewed(bool quick);
   void toggleQuickPreviewExpanded();
+  void showDocumentPage(bool quick, int page);
   std::unique_ptr<FilePreviewView> makeView(bool quick);
   // The quick preview's content size within the window.
   std::pair<float, float> quickPreviewSize() const;
@@ -72,6 +75,9 @@ private:
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
   bool m_expandQuickPreview = false;
+  int m_sideTextZoom = 100, m_quickTextZoom = 100;
+  int m_sideDocumentPage = 1, m_quickDocumentPage = 1;
+  std::optional<luciole::Location> m_documentLocation;
   std::optional<LayoutRect> m_bounds;
   std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 };

@@ -20,12 +20,36 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <format>
 
 namespace {
   // Type icon shown on the stage when the file has neither an image nor a text preview, also while one loads.
   constexpr float kFallbackIconSize = 128.0F;
   constexpr float kStatusPillHeight = 20.0F;
+  constexpr int kMinTextZoom = 25, kMaxTextZoom = 400, kTextZoomStep = 25;
+
+  class PreviewImageArea final : public InputArea {
+  public:
+    explicit PreviewImageArea(std::unique_ptr<luciole::FileIcon> image) : m_image(image.get()) {
+      setFocusable(true);
+      setRetainsFocusOnPointerRelease(true);
+      addChild(std::move(image));
+    }
+
+  private:
+    LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override {
+      return m_image->measure(renderer, constraints);
+    }
+
+    void doArrange(Renderer& renderer, const LayoutRect& rect) override {
+      setPosition(rect.x, rect.y);
+      setSize(rect.width, rect.height);
+      m_image->arrange(renderer, {.width = rect.width, .height = rect.height});
+    }
+
+    luciole::FileIcon* m_image;
+  };
 
   // One compact contents line for a selected folder; Properties keeps the detailed inspection notes.
   std::string folderContentsLine(const luciole::FolderTotalsSnapshot& totals) {
@@ -36,16 +60,12 @@ namespace {
   }
 } // namespace
 
-FilePreviewView::FilePreviewView(
-    luciole::FileIconCache& icons, bool quick, std::function<void()> close, std::function<void()> open,
-    std::function<void()> openWith, std::function<void()> toggleExpanded, std::function<void()> scratchpad,
-    std::function<void()> edit
-)
-    : m_quick(quick) {
+FilePreviewView::FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, Actions actions)
+    : m_quick(quick), m_textZoom(textZoom), m_showDocumentPage(std::move(actions.showDocumentPage)) {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
   std::unique_ptr<Button> editButton;
-  if (edit) {
+  if (actions.edit) {
     editButton = ui::button(
         {.out = &m_edit,
          .glyph = "pencil",
@@ -54,7 +74,7 @@ FilePreviewView::FilePreviewView(
          .tooltip = i18n::tr("preview.edit.title"),
          .visible = false,
          .participatesInLayout = false,
-         .onClick = std::move(edit)}
+         .onClick = std::move(actions.edit)}
     );
   }
   if (quick) {
@@ -67,16 +87,16 @@ FilePreviewView::FilePreviewView(
          .tooltip = i18n::tr("preview.panel.expand-text-preview"),
          .visible = false,
          .participatesInLayout = false,
-         .onClick = std::move(toggleExpanded)}
+         .onClick = std::move(actions.toggleExpanded)}
     );
     auto controls = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs});
-    if (scratchpad) {
+    if (actions.scratchpad) {
       controls->addChild(
           ui::button(
               {.glyph = "notes",
                .variant = ButtonVariant::Ghost,
                .tooltip = i18n::tr("scratchpad.editor.title"),
-               .onClick = std::move(scratchpad)}
+               .onClick = std::move(actions.scratchpad)}
           )
       );
     }
@@ -85,7 +105,9 @@ FilePreviewView::FilePreviewView(
     }
     controls->addChild(std::move(expand));
     addChild(
-        luciole::dialogHeader(i18n::tr("preview.panel.title"), "eye", std::move(close), &m_heading, std::move(controls))
+        luciole::dialogHeader(
+            i18n::tr("preview.panel.title"), "eye", std::move(actions.close), &m_heading, std::move(controls)
+        )
     );
   } else {
     // Docked, the preview is part of the flush content plane.
@@ -116,10 +138,67 @@ FilePreviewView::FilePreviewView(
              .followsCloseButtons = true,
              .padding = Style::spaceXs,
              .width = 24.0F,
-             .onClick = std::move(close)}
+             .onClick = std::move(actions.close)}
         )
     );
     addChild(std::move(heading));
+  }
+  const auto toolProps = [](Button** out, std::string glyph, std::string tooltip, std::function<void()> click) {
+    return ui::ButtonProps{
+        .out = out,
+        .glyph = std::move(glyph),
+        .controlHeight = Style::controlHeightSm,
+        .variant = ButtonVariant::Ghost,
+        .tooltip = std::move(tooltip),
+        .onClick = std::move(click),
+        .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }
+    };
+  };
+  addChild(
+      ui::row(
+          {.out = &m_documentControls,
+           .align = FlexAlign::Center,
+           .justify = FlexJustify::Center,
+           .gap = Style::spaceXs},
+          ui::button(toolProps(
+              &m_previousPage, "chevron-left", i18n::tr("preview.controls.previous-page"), [this] { stepDocument(-1); }
+          )),
+          ui::label(
+              {.out = &m_pageNumber,
+               .fontSize = Style::fontSizeCaption,
+               .minWidth = 52.0F,
+               .maxLines = 1,
+               .textAlign = TextAlign::Center}
+          ),
+          ui::button(toolProps(&m_nextPage, "chevron-right", i18n::tr("preview.controls.next-page"), [this] {
+            stepDocument(1);
+          }))
+      )
+  );
+  addChild(
+      ui::row(
+          {.out = &m_zoomControls, .align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceXs},
+          ui::button(toolProps(
+              &m_zoomOut, "minus", i18n::tr("shortcuts.command.zoom-out"),
+              [this] { setTextZoom(m_textZoom - kTextZoomStep); }
+          )),
+          ui::button(
+              {.out = &m_zoomReset,
+               .controlHeight = Style::controlHeightSm,
+               .variant = ButtonVariant::Outline,
+               .tooltip = i18n::tr("preview.controls.reset-zoom"),
+               .minWidth = 52.0F,
+               .onClick = [this] { setTextZoom(100); },
+               .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }}
+          ),
+          ui::button(toolProps(&m_zoomIn, "plus", i18n::tr("shortcuts.command.zoom-in"), [this] {
+            setTextZoom(m_textZoom + kTextZoomStep);
+          }))
+      )
+  );
+  for (auto* controls : {m_documentControls, m_zoomControls}) {
+    controls->setVisible(false);
+    controls->setParticipatesInLayout(false);
   }
   auto body = ui::scrollView({.viewportPaddingH = 0, .viewportPaddingV = 0, .fillWidth = true, .flexGrow = 1});
   m_scroll = body.get();
@@ -127,6 +206,8 @@ FilePreviewView::FilePreviewView(
   body->content()->setGap(Style::spaceMd);
   auto image = std::make_unique<luciole::FileIcon>(icons, 192);
   m_image = image.get();
+  auto document = std::make_unique<PreviewImageArea>(std::move(image));
+  m_documentFocus = document.get();
   const auto literal = [](Label& label) { label.setUseMarkup(false); };
   // Text previews read as a page on the stage, scrolling inside it so the facts below stay put.
   auto text = ui::scrollView(
@@ -138,9 +219,7 @@ FilePreviewView::FilePreviewView(
   );
   // Caption size, like the Details values: more lines fit on the page.
   text->content()->addChild(
-      ui::selectableLabel(
-          {.out = &m_text, .label = {.fontSize = Style::fontSizeCaption, .fontFamily = "monospace", .maxLines = 400}}
-      )
+      ui::selectableLabel({.out = &m_text, .label = {.fontSize = Style::fontSizeCaption, .fontFamily = "monospace"}})
   );
   text->content()->setAlign(FlexAlign::Stretch);
   m_paletteConn = paletteChanged().connect([this] {
@@ -167,7 +246,7 @@ FilePreviewView::FilePreviewView(
   // Every file shows in the same fixed stage, so stepping through files never moves the name or Details.
   body->content()->addChild(
       ui::column(
-          {.out = &m_stage, .align = FlexAlign::Center, .justify = FlexJustify::Center}, std::move(image),
+          {.out = &m_stage, .align = FlexAlign::Center, .justify = FlexJustify::Center}, std::move(document),
           std::move(page)
       )
   );
@@ -194,6 +273,7 @@ FilePreviewView::FilePreviewView(
   card->addChild(std::move(details));
   body->content()->addChild(std::move(detailsCard));
   addChild(std::move(body));
+  setTextZoom(m_textZoom);
   if (quick) {
     addChild(
         ui::row(
@@ -202,14 +282,14 @@ FilePreviewView::FilePreviewView(
                 {.out = &m_openWith,
                  .text = i18n::tr("preview.panel.open-with"),
                  .variant = ButtonVariant::Default,
-                 .onClick = std::move(openWith)}
+                 .onClick = std::move(actions.openWith)}
             ),
             ui::button(
                 {.out = &m_open,
                  .text = i18n::tr("common.open"),
                  .variant = ButtonVariant::Primary,
                  .minWidth = 88.0F,
-                 .onClick = std::move(open)}
+                 .onClick = std::move(actions.open)}
             )
         )
     );
@@ -226,7 +306,7 @@ FilePreviewView::FilePreviewView(
                .variant = ButtonVariant::Default,
                .paddingH = Style::spaceSm,
                .flexGrow = 1.0F,
-               .onClick = std::move(open)}
+               .onClick = std::move(actions.open)}
           ),
           ui::button(
               {.out = &m_openWith,
@@ -236,7 +316,7 @@ FilePreviewView::FilePreviewView(
                .tooltip = i18n::tr("preview.panel.open-with"),
                .paddingH = Style::spaceSm,
                .flexGrow = 1.0F,
-               .onClick = std::move(openWith)}
+               .onClick = std::move(actions.openWith)}
           )
       )
   );
@@ -256,7 +336,11 @@ void FilePreviewView::sync(
   m_name->setMaxWidth(budget);
   // Half the card: the "Details" heading keeps its room beside the badge.
   m_status->setMaxWidth(std::max(40.0F, budget / 2.0F - Style::spaceSm * 2));
-  const auto stage = luciole::previewStage(width, height, m_quick, expanded);
+  const auto* pixels = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
+  const bool page = !pixels && !snapshot.text.empty();
+  const bool paginate = snapshot.documentPages > 1;
+  const float controlsHeight = page || paginate ? Style::controlHeightSm + Style::spaceSm : 0.0F;
+  const auto stage = luciole::previewStage(width, height - controlsHeight, m_quick, expanded);
   // The stage holds the image box plus room for its shadow; the text page fills all of it.
   const float stageHeight = stage.height + luciole::kPreviewImageInset * 2;
   m_stage->setMinHeight(stageHeight);
@@ -279,6 +363,7 @@ void FilePreviewView::sync(
   const std::string location = entry ? entry->location().uri() : "";
   if (location != m_location) {
     m_location = location;
+    m_wheelSteps = 0;
     m_text->clearSelection();
     m_scroll->requestScrollToOffset(0);
     m_textScroll->requestScrollToOffset(0);
@@ -320,7 +405,6 @@ void FilePreviewView::sync(
     );
     m_image->bind(luciole::iconSource(entry->icon), colorSpecFromRole(ColorRole::OnSurface));
   }
-  const auto* pixels = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
   if (pixels) {
     // The image box is the whole stage; FileIcon contains the picture in it and rounds the fitted rect.
     m_image->setIconSize(stage.width);
@@ -328,11 +412,29 @@ void FilePreviewView::sync(
     m_image->setPreparedImage(snapshot.image);
   } else {
     // Shrinks with a short stage, like the image and text page, instead of overflowing it.
-    m_image->setIconSize(std::min(kFallbackIconSize, std::max(16.0F, stage.height)));
+    const float iconSize = std::min(kFallbackIconSize, std::max(16.0F, stage.height));
+    m_image->setIconSize(iconSize);
     m_image->setPreviewHeight(0);
     m_image->setPreparedImage(nullptr);
   }
-  const bool page = !pixels && !snapshot.text.empty();
+  if (m_documentPage != snapshot.documentPage) {
+    m_scroll->requestScrollToOffset(0);
+  }
+  m_documentPage = snapshot.documentPage;
+  m_documentPages = snapshot.documentPages;
+  m_pageNumber->setText(
+      i18n::tr(
+          "preview.controls.page-number", "page", std::to_string(m_documentPage), "pages",
+          std::to_string(m_documentPages)
+      )
+  );
+  m_previousPage->setEnabled(m_documentPage > 1);
+  m_nextPage->setEnabled(m_documentPage < m_documentPages);
+  m_documentControls->setVisible(paginate);
+  m_documentControls->setParticipatesInLayout(paginate);
+  m_documentFocus->setEnabled(paginate);
+  m_zoomControls->setVisible(page);
+  m_zoomControls->setParticipatesInLayout(page);
   if (m_expandPreview) {
     m_expandPreview->setVisible(page);
     m_expandPreview->setParticipatesInLayout(page);
@@ -346,8 +448,8 @@ void FilePreviewView::sync(
   }
   m_stage->setVisible(entry.has_value());
   m_stage->setParticipatesInLayout(entry.has_value());
-  m_image->setVisible(!page);
-  m_image->setParticipatesInLayout(!page);
+  m_documentFocus->setVisible(!page);
+  m_documentFocus->setParticipatesInLayout(!page);
   m_page->setVisible(page);
   m_page->setParticipatesInLayout(page);
   m_details->setVisible(entry.has_value());
@@ -377,17 +479,57 @@ void FilePreviewView::sync(
 }
 
 bool FilePreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifiers) {
-  if (!visible() || !m_page->visible()) {
+  if (!visible()) {
+    return false;
+  }
+  using Key = luciole::KeybindCommand;
+  const auto matches = [&](Key key) { return luciole::keybindMatches(key, sym, modifiers); };
+  if (m_documentControls->visible()
+      && (m_quick
+          || m_documentFocus->focused()
+          || m_previousPage->inputArea()->focused()
+          || m_nextPage->inputArea()->focused())) {
+    if (matches(Key::MoveUp) || matches(Key::MovePageUp)) {
+      stepDocument(-1);
+    } else if (matches(Key::MoveDown) || matches(Key::MovePageDown)) {
+      stepDocument(1);
+    } else if (matches(Key::MoveFirst)) {
+      m_showDocumentPage(1);
+    } else if (matches(Key::MoveLast)) {
+      m_showDocumentPage(m_documentPages);
+    } else {
+      return false;
+    }
+    return true;
+  }
+  if (!m_page->visible()) {
     return false;
   }
   if (m_text->selectionKey(sym, modifiers)) {
     return true;
   }
-  if (!m_textScroll->scrollable() || (!m_quick && !m_text->focused())) {
+  if (!m_quick
+      && !m_text->focused()
+      && !m_zoomOut->inputArea()->focused()
+      && !m_zoomReset->inputArea()->focused()
+      && !m_zoomIn->inputArea()->focused()) {
     return false;
   }
-  using Key = luciole::KeybindCommand;
-  const auto matches = [&](Key key) { return luciole::keybindMatches(key, sym, modifiers); };
+  if (matches(Key::ZoomIn)) {
+    setTextZoom(m_textZoom + kTextZoomStep);
+    return true;
+  }
+  if (matches(Key::ZoomOut)) {
+    setTextZoom(m_textZoom - kTextZoomStep);
+    return true;
+  }
+  if (matches(Key::ZoomReset)) {
+    setTextZoom(100);
+    return true;
+  }
+  if (!m_textScroll->scrollable()) {
+    return false;
+  }
   if (matches(Key::MoveFirst)) {
     m_textScroll->requestScrollToOffset(0);
   } else if (matches(Key::MoveLast)) {
@@ -402,6 +544,46 @@ bool FilePreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifiers) {
     m_textScroll->scrollBy(m_textScroll->contentViewportHeight());
   } else {
     return false;
+  }
+  return true;
+}
+
+void FilePreviewView::setTextZoom(int zoom) {
+  m_textZoom = std::clamp(zoom, kMinTextZoom, kMaxTextZoom);
+  m_text->label().setFontSize(Style::fontSizeCaption * static_cast<float>(m_textZoom) / 100.0F);
+  m_zoomReset->setText(i18n::tr("preview.controls.zoom-value", "percent", std::to_string(m_textZoom)));
+  m_zoomReset->setVariant(m_textZoom == 100 ? ButtonVariant::Outline : ButtonVariant::Primary);
+  m_zoomOut->setEnabled(m_textZoom > kMinTextZoom);
+  m_zoomIn->setEnabled(m_textZoom < kMaxTextZoom);
+}
+
+void FilePreviewView::stepDocument(int direction) {
+  if (m_documentPages > 1) {
+    const auto target =
+        std::clamp<std::int64_t>(static_cast<std::int64_t>(m_documentPage) + direction, 1, m_documentPages);
+    m_showDocumentPage(static_cast<int>(target));
+  }
+}
+
+bool FilePreviewView::adjustmentWheel(float x, float y, float steps, bool zoom) {
+  const bool handled = visible()
+      && (zoom ? m_page->visible() && m_page->containsScenePoint(x, y)
+               : m_documentControls->visible() && m_documentFocus->containsScenePoint(x, y));
+  if (!handled) {
+    m_wheelSteps = 0;
+    return false;
+  }
+  if (std::isfinite(steps)) {
+    m_wheelSteps = std::clamp(m_wheelSteps + steps, -4.0F, 4.0F);
+    const auto delta = static_cast<int>(m_wheelSteps);
+    m_wheelSteps -= static_cast<float>(delta);
+    if (delta != 0) {
+      if (zoom) {
+        setTextZoom(m_textZoom - delta * kTextZoomStep);
+      } else {
+        stepDocument(delta);
+      }
+    }
   }
   return true;
 }
@@ -439,5 +621,5 @@ void FilePreviewView::updateTextHighlights() {
   m_text->setText(markup, true);
 }
 
-bool FilePreviewView::showsImage() const { return m_stage->visible() && m_image->visible(); }
+bool FilePreviewView::showsImage() const { return m_stage->visible() && m_documentFocus->visible(); }
 void FilePreviewView::clear(Renderer& renderer) { m_image->releaseFile(renderer); }

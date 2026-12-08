@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <charconv>
 #include <fcntl.h>
 #include <format>
 #include <gdk-pixbuf/gdk-pixbuf.h>
@@ -63,9 +64,7 @@ namespace {
       if (gdk_pixbuf_format_is_disabled(decoder)) {
         continue;
       }
-      const std::unique_ptr<char*, decltype(&g_strfreev)> types(
-          gdk_pixbuf_format_get_mime_types(decoder), g_strfreev
-      );
+      const std::unique_ptr<char*, decltype(&g_strfreev)> types(gdk_pixbuf_format_get_mime_types(decoder), g_strfreev);
       if (types && g_strv_contains(types.get(), mime.c_str())) {
         return false;
       }
@@ -212,6 +211,17 @@ namespace {
   bool countsFolderTotals(const luciole::DirectoryEntry& entry) {
     return entry.type == luciole::FileType::Directory && !entry.symlink && entry.location().isNative();
   }
+
+  int pageCount(const luciole::MetadataFields& fields) {
+    const auto found = std::ranges::find(fields, luciole::MetadataRole::DocumentPages, &luciole::MetadataField::role);
+    if (found == fields.end()) {
+      return 0;
+    }
+    const auto& text = found->value;
+    int pages = 0;
+    const auto result = std::from_chars(text.data(), text.data() + text.size(), pages);
+    return result.ec == std::errc{} && result.ptr == text.data() + text.size() && pages > 0 ? pages : 0;
+  }
 } // namespace
 
 struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
@@ -229,6 +239,10 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
   std::size_t folderSizeLimit = std::numeric_limits<std::size_t>::max();
   TimeFormat timeFormat = TimeFormat::Hour24;
   bool running = false, pending = false, alive = true, folderTotals = true;
+  void updateMetadata() {
+    view.metadata = metadata.fields();
+    view.documentPages = view.documentPage > 0 ? pageCount(view.metadata) : 0;
+  }
   void resetSelection() {
     ++serial;
     pending = false;
@@ -251,12 +265,15 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
     view.status = view.image && view.image->pixels ? PreviewStatus::Ready : PreviewStatus::Unavailable;
     view.message = !pendingImage->pixels && view.image ? i18n::tr("preview.status.low-resolution") : std::string();
     pendingImage.reset();
-    if (!view.image) {
+    if (!view.image && view.documentPage > 1) {
+      view.status = PreviewStatus::Error;
+      view.message = i18n::tr("preview.status.page-unavailable");
+    } else if (!view.image) {
       tryTextFallback();
     }
   }
   void tryTextFallback() {
-    if (view.entry && view.entry->location().isNative()) {
+    if (view.entry && view.documentPage == 0 && view.entry->location().isNative()) {
       view.status = PreviewStatus::Loading;
       pending = true;
       start();
@@ -295,9 +312,9 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
               state->view.message = std::move(text->message);
             }
             state->view.highlights = std::move(text->highlights);
-            state->view.status = text->shown             ? PreviewStatus::Ready
-                : text->error && !work.inferred         ? PreviewStatus::Error
-                                                        : PreviewStatus::Unavailable;
+            state->view.status = text->shown    ? PreviewStatus::Ready
+                : text->error && !work.inferred ? PreviewStatus::Error
+                                                : PreviewStatus::Unavailable;
             state->notify();
           }
           state->start();
@@ -316,7 +333,7 @@ luciole::PreviewService::PreviewService(ThumbnailService& thumbnails) : m_state(
   const std::weak_ptr<State> weak = m_state;
   m_state->metadata.setChangedCallback([weak] {
     if (const auto state = weak.lock(); state && state->alive && state->view.entry) {
-      state->view.metadata = state->metadata.fields();
+      state->updateMetadata();
       state->notify();
     }
   });
@@ -365,7 +382,7 @@ void luciole::PreviewService::setTimeFormat(TimeFormat timeFormat) {
   m_state->timeFormat = timeFormat;
   if (m_state->view.entry) {
     m_state->metadata.show(*m_state->view.entry, m_state->options, timeFormat);
-    m_state->view.metadata = m_state->metadata.fields();
+    m_state->updateMetadata();
     m_state->notify();
   }
 }
@@ -383,7 +400,7 @@ void luciole::PreviewService::clear() {
   m_state->resetSelection();
 }
 void luciole::PreviewService::show(
-    std::optional<DirectoryEntry> entry, int pixels, std::shared_ptr<const FileIconImage> prepared
+    std::optional<DirectoryEntry> entry, int pixels, std::shared_ptr<const FileIconImage> prepared, int documentPage
 ) {
   pixels = ThumbnailService::pixelSizeClass(
       pixels,
@@ -397,9 +414,15 @@ void luciole::PreviewService::show(
     }
     return;
   }
+  const int page = entry->contentType == "application/pdf" ? std::max(1, documentPage) : 0;
+  if (page > 1) {
+    // Prepared browsing thumbnails always show the first page.
+    prepared.reset();
+  }
   const auto& options = m_state->thumbnails.options();
   const bool unchanged = m_state->view.entry && sameSource(*entry, *m_state->view.entry) && options == m_state->options;
-  if (unchanged
+  const bool samePage = unchanged && page == m_state->view.documentPage;
+  if (samePage
       && (pixels == m_state->pixels
           || (pixels < m_state->pixels && !m_state->view.imageUpgradeFailed)
           || knownText(*entry)
@@ -413,7 +436,7 @@ void luciole::PreviewService::show(
     }
     return;
   }
-  if (unchanged && m_state->view.image && m_state->view.image->pixels) {
+  if (samePage && m_state->view.image && m_state->view.image->pixels) {
     prepared = m_state->view.image;
   }
   m_state->resetSelection();
@@ -421,8 +444,9 @@ void luciole::PreviewService::show(
   state.pixels = pixels;
   state.options = options;
   state.view.entry = *entry;
+  state.view.documentPage = page;
   state.metadata.show(*entry, options, state.timeFormat);
-  state.view.metadata = state.metadata.fields();
+  state.updateMetadata();
   // Folder contents are calculated once per selection: a new selection supersedes the running walk, while the same
   // folder keeps its totals across preview size changes.
   if (state.folderTotals && countsFolderTotals(*entry)) {
@@ -448,9 +472,12 @@ void luciole::PreviewService::show(
         state.view.image = std::move(prepared);
         state.view.status = PreviewStatus::Ready;
       }
-      state.pendingImage = state.thumbnails.request(*entry, pixels, true, ThumbnailPurpose::Preview);
+      state.pendingImage = state.thumbnails.request(*entry, pixels, true, ThumbnailPurpose::Preview, std::max(1, page));
       if (!state.pendingImage && !state.view.image) {
-        state.view.status = PreviewStatus::Unavailable;
+        state.view.status = page > 1 ? PreviewStatus::Error : PreviewStatus::Unavailable;
+        if (page > 1) {
+          state.view.message = i18n::tr("preview.status.page-unavailable");
+        }
         state.tryTextFallback();
       } else {
         state.imageChanged();

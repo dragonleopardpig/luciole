@@ -7,6 +7,7 @@
 #include "browser/browser_controller.h"
 #include "config/settings.h"
 #include "core/deferred_call.h"
+#include "core/input/key_symbols.h"
 #include "fs/file_metadata.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
@@ -22,6 +23,7 @@
 
 #include <algorithm>
 #include <utility>
+#include <wayland-client-protocol.h>
 
 using Action = luciole::BrowserAction;
 
@@ -53,12 +55,26 @@ void PreviewController::sync() {
     m_preview.clear();
     return;
   }
-  const auto prepared = entry ? m_thumbnails.prepared(*entry) : nullptr;
+  const auto documentLocation =
+      entry && entry->contentType == "application/pdf" ? std::optional(entry->location()) : std::nullopt;
+  if (documentLocation != m_documentLocation) {
+    m_documentLocation = documentLocation;
+    m_sideDocumentPage = m_quickDocumentPage = 1;
+  }
+  auto& documentPage = quick ? m_quickDocumentPage : m_sideDocumentPage;
   const auto& current = m_preview.snapshot();
+  if (documentLocation
+      && current.entry
+      && current.entry->location() == *documentLocation
+      && current.documentPages > 0) {
+    documentPage = std::min(documentPage, current.documentPages);
+  }
+  const auto prepared = entry && documentPage == 1 ? m_thumbnails.prepared(*entry) : nullptr;
   const auto image = entry
           && current.entry
           && entry->id == current.entry->id
           && entry->location() == current.entry->location()
+          && (!documentLocation || documentPage == current.documentPage)
           && current.image
           && current.image->pixels
       ? current.image
@@ -69,7 +85,19 @@ void PreviewController::sync() {
   const int pixelSide = luciole::previewImagePixels(
       pixels ? pixels->width : 0, pixels ? pixels->height : 0, size.first, size.second, renderer.renderScale(), quick
   );
-  m_preview.show(entry ? std::optional(*entry) : std::nullopt, pixelSide, prepared);
+  m_preview.show(entry ? std::optional(*entry) : std::nullopt, pixelSide, prepared, documentPage);
+}
+
+void PreviewController::showDocumentPage(bool quick, int page) {
+  const auto& snapshot = m_preview.snapshot();
+  if (!m_page.active() || quick != (m_quickPreview != nullptr) || page < 1 || page > snapshot.documentPages) {
+    return;
+  }
+  auto& current = quick ? m_quickDocumentPage : m_sideDocumentPage;
+  if (page != current) {
+    current = page;
+    sync();
+  }
 }
 
 void PreviewController::openPreviewed(bool with) {
@@ -130,16 +158,23 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
     edit = [this, quick] { editPreviewed(quick); };
   }
   return std::make_unique<FilePreviewView>(
-      m_icons, quick,
-      [this, quick] {
-        if (quick) {
-          m_page.dismissPopup();
-        } else {
-          m_page.dispatchAction(Action::ShowPreview);
-        }
-      },
-      [this] { openPreviewed(false); }, [this] { openPreviewed(true); }, [this] { toggleQuickPreviewExpanded(); },
-      std::move(scratchpad), std::move(edit)
+      m_icons, quick, quick ? m_quickTextZoom : m_sideTextZoom,
+      FilePreviewView::Actions{
+          .close =
+              [this, quick] {
+                if (quick) {
+                  m_page.dismissPopup();
+                } else {
+                  m_page.dispatchAction(Action::ShowPreview);
+                }
+              },
+          .open = [this] { openPreviewed(false); },
+          .openWith = [this] { openPreviewed(true); },
+          .toggleExpanded = [this] { toggleQuickPreviewExpanded(); },
+          .scratchpad = std::move(scratchpad),
+          .edit = std::move(edit),
+          .showDocumentPage = [this, quick](int page) { showDocumentPage(quick, page); }
+      }
   );
 }
 
@@ -189,6 +224,19 @@ void PreviewController::showQuickPreview() {
 bool PreviewController::selectionKey(const KeyboardEvent& event) {
   auto* view = m_page.popupSurface() ? m_quickPreview : m_view;
   return view && event.pressed && !event.preedit && view->selectionKey(event.sym, event.modifiers);
+}
+
+bool PreviewController::adjustmentWheel(const PointerEvent& event, bool quick, std::uint32_t modifiers) {
+  auto* view = quick ? m_quickPreview : m_view;
+  if (!view || (modifiers != 0 && modifiers != KeyMod::Ctrl) || event.axis != WL_POINTER_AXIS_VERTICAL_SCROLL) {
+    return false;
+  }
+  const float steps = event.axisValue120 != 0 ? static_cast<float>(event.axisValue120) / 120.0F
+      : event.axisDiscrete != 0               ? static_cast<float>(event.axisDiscrete)
+                                              : static_cast<float>(event.axisValue) / 15.0F;
+  return view->adjustmentWheel(
+      static_cast<float>(event.sx), static_cast<float>(event.sy), steps, modifiers == KeyMod::Ctrl
+  );
 }
 
 bool PreviewController::quickPreviewKey(const KeyboardEvent& event) {

@@ -363,7 +363,7 @@ namespace {
 
 std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
     int sourceFd, const std::string& mime, int side, const ThumbnailOptions& options, GCancellable* cancellable,
-    ThumbnailPurpose purpose
+    ThumbnailPurpose purpose, int documentPage
 ) {
   const bool image = mime.starts_with("image/");
   if (side < 1 || side > (image ? kMaxPreviewImageSide : 1024)) {
@@ -401,8 +401,8 @@ std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
     );
   } else if (mime == "application/pdf") {
     success = runProviderProcess(
-        {"pdftoppm", "-f", "1", "-singlefile", "-scale-to", std::to_string(side), "-png", "-q", "/proc/self/fd/3",
-         (directory / "result").native()},
+        {"pdftoppm", "-f", std::to_string(documentPage), "-l", std::to_string(documentPage), "-singlefile", "-scale-to",
+         std::to_string(side), "-png", "-q", "/proc/self/fd/3", (directory / "result").native()},
         sourceFd, cancellable
     );
   } else if (mime.starts_with("video/")) {

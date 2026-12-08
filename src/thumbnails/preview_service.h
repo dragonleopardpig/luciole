@@ -15,6 +15,7 @@ namespace luciole {
     std::shared_ptr<const std::vector<PreviewHighlightSpan>> highlights;
     std::shared_ptr<const FileIconImage> image;
     bool imageUpgradeFailed = false;
+    int documentPage = 0, documentPages = 0;
     MetadataFields metadata;
     FolderTotalsSnapshot totals;
   };
@@ -25,7 +26,10 @@ namespace luciole {
   public:
     explicit PreviewService(ThumbnailService& thumbnails);
     ~PreviewService();
-    void show(std::optional<DirectoryEntry> entry, int pixels, std::shared_ptr<const FileIconImage> prepared = {});
+    void show(
+        std::optional<DirectoryEntry> entry, int pixels, std::shared_ptr<const FileIconImage> prepared = {},
+        int documentPage = 1
+    );
     void clear();
     void thumbnailsChanged();
     void setFolderTotals(bool enabled);

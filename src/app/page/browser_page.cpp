@@ -1234,6 +1234,10 @@ void BrowserPage::dispatchPointer(InputDispatcher& input, const PointerEvent& ev
     if (&input == &m_popupDispatcher) {
       m_submenus.menuScrolled();
     }
+    if ((page || &input == &m_popupDispatcher)
+        && m_previewController.adjustmentWheel(event, !page, m_connection.keyboardModifiers())) {
+      break;
+    }
     if (page
         && m_viewMode == luciole::ViewMode::List
         && m_filePane->containsScenePoint(x, y)

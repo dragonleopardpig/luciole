@@ -30,13 +30,14 @@ namespace {
     return revision ? revision->text() : std::string();
   }
   // Purpose is part of the identity: previews accept no smaller foreign thumbnail and take clean video frames.
-  std::string cacheKey(const luciole::DirectoryEntry& source, int side, luciole::ThumbnailPurpose purpose) {
+  std::string
+  cacheKey(const luciole::DirectoryEntry& source, int side, luciole::ThumbnailPurpose purpose, int page = 1) {
     const auto identity = source.identity();
     return std::format(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}", source.location().uri(), source.etag().value_or(""),
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}", source.location().uri(), source.etag().value_or(""),
         source.modifiedSeconds.value_or(0), source.size.value_or(0), revisionText(source.contentRevision),
         identity ? identity->filesystem : "", identity ? identity->file : "", side,
-        purpose == luciole::ThumbnailPurpose::Preview ? "preview" : "thumbnail"
+        purpose == luciole::ThumbnailPurpose::Preview ? "preview" : "thumbnail", page
     );
   }
 
@@ -78,7 +79,7 @@ namespace {
   LoadResult load(
       const luciole::DirectoryEntry& source, int side, const luciole::ThumbnailOptions& options,
       const luciole::ThumbnailService::NetworkFilesystemCheck& networkFilesystem, GCancellable* cancel, bool generate,
-      luciole::ThumbnailPurpose purpose, const luciole::InstalledThumbnailers& thumbnailers
+      luciole::ThumbnailPurpose purpose, const luciole::InstalledThumbnailers& thumbnailers, int page
   ) {
     using namespace luciole;
     LoadResult result;
@@ -91,7 +92,7 @@ namespace {
     const auto location = source.location();
     const auto native = location.nativePath();
     if (!native) {
-      if (options.policy == ThumbnailPolicy::All && source.modifiedSeconds) {
+      if (page == 1 && options.policy == ThumbnailPolicy::All && source.modifiedSeconds) {
         if (auto cached = store.read(
                 location.uri(), side, *source.modifiedSeconds, source.size, {}, purpose == ThumbnailPurpose::Thumbnail
             )) {
@@ -143,7 +144,8 @@ namespace {
     const auto relative = std::filesystem::path(*native).lexically_relative(store.root());
     const bool insideCache = !relative.empty() && *relative.begin() != "..";
     const bool videoPreview = mime.starts_with("video/") && purpose == luciole::ThumbnailPurpose::Preview;
-    if (!generate && !insideCache && side <= 1024 && !videoPreview) {
+    const bool useDiskCache = page == 1 && !insideCache && side <= 1024 && !videoPreview;
+    if (!generate && useDiskCache) {
       if (auto cached = store.read(
               location.uri(), side, static_cast<std::uint64_t>(before.st_mtim.tv_sec),
               static_cast<std::uint64_t>(before.st_size), sourceStamp, purpose == ThumbnailPurpose::Thumbnail
@@ -168,9 +170,9 @@ namespace {
     }
     std::expected<LoadedImageFile, std::string> decoded = std::unexpected("no thumbnail decoder");
     if (builtin && (mime.starts_with("image/") || !insideCache)) {
-      decoded = renderThumbnailProvider(file.get(), mime, side, options, cancel, purpose);
+      decoded = renderThumbnailProvider(file.get(), mime, side, options, cancel, purpose, page);
     }
-    if (!decoded && !insideCache && !videoPreview && !g_cancellable_is_cancelled(cancel)) {
+    if (!decoded && page == 1 && !insideCache && !videoPreview && !g_cancellable_is_cancelled(cancel)) {
       auto installed = thumbnailers.render(file.get(), mime, source.name, side, cancel);
       if (installed || !builtin) {
         decoded = std::move(installed);
@@ -191,7 +193,7 @@ namespace {
     if (::lstat(native->c_str(), &named) < 0 || stamp(named) != sourceStamp) {
       return result;
     }
-    if (!insideCache && side <= 1024 && !videoPreview) {
+    if (useDiskCache) {
       ThumbnailPng cached{
           .image = *decoded,
           .text = {
@@ -224,6 +226,7 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
     std::size_t bytes = 0;
     std::chrono::steady_clock::time_point seen;
     int side = 128;
+    int page = 1;
     ThumbnailPurpose purpose = ThumbnailPurpose::Thumbnail;
     bool visible = false, failed = false;
     Stage stage = Stage::ProbeQueued;
@@ -236,7 +239,7 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
     ThumbnailOptions options;
     std::shared_ptr<const InstalledThumbnailers> thumbnailers;
     std::uint64_t epoch, serial;
-    int side;
+    int side, page;
     bool generate;
     ThumbnailPurpose purpose;
   };
@@ -543,7 +546,8 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
                   nlohmann::json::array({"pixbuf-media-v1", source.etag().value_or(""),
                                          source.modifiedSeconds.value_or(0), source.size.value_or(0),
                                          revisionText(source.contentRevision), identity ? identity->filesystem : "",
-                                         identity ? identity->file : "", request->side, request->options.maxFileMiB})
+                                         identity ? identity->file : "", request->side, request->options.maxFileMiB,
+                                         request->page})
                       .dump();
               *item.image = std::move(loaded->loaded.image);
               const std::size_t bytes = item.image->pixels ? item.image->pixels->rgba.size() : 0;
@@ -572,7 +576,7 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
         task.get(),
         new Request{
             shared_from_this(), next->first, item.source, requestOptions, thumbnailers, epoch, item.serial, item.side,
-            generate, item.purpose
+            item.page, generate, item.purpose
         },
         [](gpointer data) { delete static_cast<Request*>(data); }
     );
@@ -582,7 +586,7 @@ struct luciole::ThumbnailService::State : std::enable_shared_from_this<State> {
       try {
         result->loaded = load(
             request.source, request.side, request.options, request.owner->networkFilesystem, cancel, request.generate,
-            request.purpose, *request.thumbnailers
+            request.purpose, *request.thumbnailers, request.page
         );
       } catch (const std::exception& error) {
         result->error = error.what();
@@ -640,8 +644,9 @@ luciole::ThumbnailService::~ThumbnailService() {
   m_state->changed = {};
   m_state->retire();
 }
-std::shared_ptr<const luciole::FileIconImage>
-luciole::ThumbnailService::request(const DirectoryEntry& source, int pixels, bool visible, ThumbnailPurpose purpose) {
+std::shared_ptr<const luciole::FileIconImage> luciole::ThumbnailService::request(
+    const DirectoryEntry& source, int pixels, bool visible, ThumbnailPurpose purpose, int documentPage
+) {
   auto& state = *m_state;
   const auto& mime = source.contentType;
   const auto location = source.location();
@@ -649,6 +654,9 @@ luciole::ThumbnailService::request(const DirectoryEntry& source, int pixels, boo
   if (policy == ThumbnailPolicy::Never
       || state.clearing
       || !mime
+      || documentPage < 1
+      || (documentPage > 1
+          && (*mime != "application/pdf" || purpose != ThumbnailPurpose::Preview || !location.isNative()))
       || (state.thumbnailers && !hasBuiltinProvider(*mime) && !state.thumbnailers->contains(*mime))
       || source.type != luciole::FileType::Regular
       || source.symlink
@@ -658,7 +666,7 @@ luciole::ThumbnailService::request(const DirectoryEntry& source, int pixels, boo
     return {};
   }
   const int side = pixelSizeClass(pixels, mime->starts_with("image/") ? purpose : ThumbnailPurpose::Thumbnail);
-  const auto key = cacheKey(source, side, purpose);
+  const auto key = cacheKey(source, side, purpose, documentPage);
   auto found = state.cache.find(key);
   if (found != state.cache.end() && found->second.failed && std::chrono::steady_clock::now() >= found->second.retry) {
     state.erase(found);
@@ -674,6 +682,7 @@ luciole::ThumbnailService::request(const DirectoryEntry& source, int pixels, boo
     item.serial = ++state.serial;
     item.bytes = bytes;
     item.side = side;
+    item.page = documentPage;
     item.purpose = purpose;
     found = state.cache.emplace(key, std::move(item)).first;
     state.leases.emplace(found->second.image.get(), &found->second);

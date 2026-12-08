@@ -1483,6 +1483,13 @@
     }
   },
   "preview": {
+    "controls": {
+      "next-page": "Next Page",
+      "page-number": "{page} / {pages}",
+      "previous-page": "Previous Page",
+      "reset-zoom": "Reset preview zoom to 100%",
+      "zoom-value": "{percent}%"
+    },
     "edit": {
       "changed": "The file changed on disk. Your edits are still in the editor.",
       "discard": "Discard edits",
@@ -1516,6 +1523,7 @@
       "low-resolution": "Low resolution",
       "no-text": "No text preview",
       "not-utf8": "Not UTF-8 text",
+      "page-unavailable": "Page unavailable",
       "read-error": "Read error",
       "remote-file": "Remote file",
       "truncated": "Truncated"
