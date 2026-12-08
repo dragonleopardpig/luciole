@@ -80,6 +80,8 @@ class WorkspaceApplication {
     float pointerX = 0, pointerY = 0;
     float resizeStart = 0.5F;
     std::optional<int> previewDragWidth;
+    int previewDragStartWidth = 0, previewWidthLimit = 0;
+    float previewDragOffset = 0.0F;
     LayoutRect browsingBounds{};
     // A FileChooser window: one tab, no workspace commands, never saved. Its footer waits in `pendingFooter` until
     // the window's scene root exists. Last member: it goes before the scene its footer pointers point into.

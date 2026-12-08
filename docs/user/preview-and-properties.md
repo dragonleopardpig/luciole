@@ -4,7 +4,7 @@ See what a file contains and inspect its details without opening it.
 
 ## Use the side preview
 
-The side preview is on by default. `F8` toggles it, and **Settings → Appearance → Show Preview** controls it too. Drag its divider to change the saved width. Small windows collapse it temporarily when there is no room.
+The side preview is on by default. `F8` toggles it, and **Settings → Appearance → Show Preview** controls it too. Drag its divider to give the preview as much room as the window allows. The preview keeps a minimum width of 208 logical pixels and leaves room for each file pane. The preferred width is saved and returns when the window has room for it again.
 
 ![The side preview of an image with its details](assets/preview-side.webp)
 

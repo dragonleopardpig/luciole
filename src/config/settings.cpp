@@ -11,6 +11,7 @@
 #include <fcntl.h>
 #include <format>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <print>
 #include <sstream>
@@ -494,7 +495,8 @@ namespace {
       ),
       describe(
           P::PreviewWidth, "preview_width", [](S& s) -> auto& { return s.previewWidth; },
-          {between<208, 800>, "expected integer preview width from 208 to 800"}
+          {between<luciole::kMinPreviewWidth, std::numeric_limits<int>::max()>,
+           "expected integer preview width of at least 208"}
       ),
       describe(
           P::MillerColumnWidth, "miller_column_width", [](S& s) -> auto& { return s.millerColumnWidth; },

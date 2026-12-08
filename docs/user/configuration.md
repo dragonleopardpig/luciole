@@ -132,7 +132,7 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `chooser_sort_by`, `chooser_sort_descending`, `chooser_directories_first`, `chooser_hidden_last` | as `sort_by` and its companions | Sorting of file picker windows, kept apart from the browser's |
 | `chooser_show_hidden` | `false` | Show hidden items in file picker windows |
 | `chooser_grid_icon_size`, `chooser_list_icon_size` | as `grid_icon_size`, `list_icon_size` | Zoom of file picker windows, kept apart from the browser's |
-| `preview_width` | `320` | Integer `208` through `800` |
+| `preview_width` | `320` | Preferred side preview width in logical pixels. At least `208`, with the shown width fitted to the window. |
 | `miller_column_width` | `260` | Preferred column width, integer `180` through `800`; individual columns can keep their own width |
 | `miller_show_parents` | `true` | Include parent folders when entering Column view |
 

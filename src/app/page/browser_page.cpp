@@ -693,7 +693,7 @@ float BrowserPage::previewAreaWidth() const {
 }
 
 void BrowserPage::savePreviewWidth(int width) {
-  m_savedSettings.previewWidth = std::clamp(width, 208, 800);
+  m_savedSettings.previewWidth = std::max(width, luciole::kMinPreviewWidth);
   m_preferences.submit({{luciole::BrowserPreference::PreviewWidth, m_savedSettings.previewWidth}});
   m_surface->requestLayout();
 }

@@ -938,15 +938,15 @@ namespace {
     TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
     fixture.write("config.toml", "[browser]\nshow_preview = 'true'\n");
     TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
-    fixture.write("config.toml", "[browser]\npreview_width = 444\nshow_preview = true\n");
-    TEST_CHECK(config.reload() && config.settings().browser.previewWidth == 444);
+    fixture.write("config.toml", "[browser]\npreview_width = 1200\nshow_preview = true\n");
+    TEST_CHECK(config.reload() && config.settings().browser.previewWidth == 1200);
     TEST_CHECK(
-        config.saveOverrides(std::array{luciole::OverrideEdit{P::PreviewWidth, 555}})
+        config.saveOverrides(std::array{luciole::OverrideEdit{P::PreviewWidth, 1600}})
         == luciole::AtomicWriteState::Durable
     );
-    TEST_CHECK(luciole::loadSettings(fixture.paths())->browser.previewWidth == 555);
+    TEST_CHECK(luciole::loadSettings(fixture.paths())->browser.previewWidth == 1600);
     const auto before = read(fixture.paths().overrides);
-    for (int width : {207, 801}) {
+    for (int width : {-1, 207}) {
       TEST_CHECK(
           config.saveOverrides(std::array{luciole::OverrideEdit{P::PreviewWidth, width}})
               == luciole::AtomicWriteState::NotCommitted
@@ -956,9 +956,9 @@ namespace {
     TEST_CHECK(
         config.saveOverrides(std::array{luciole::OverrideEdit{P::PreviewWidth, std::nullopt}})
             == luciole::AtomicWriteState::Durable
-        && config.settings().browser.previewWidth == 444
+        && config.settings().browser.previewWidth == 1200
     );
-    for (const auto* value : {"207", "801", "true", "'320'", "320.0"}) {
+    for (const auto* value : {"207", "2147483648", "true", "'320'", "320.0"}) {
       fixture.write("config.toml", std::string("[browser]\npreview_width = ") + value + "\n");
       TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
     }

@@ -18,6 +18,8 @@ namespace luciole {
   inline constexpr int kMinSidebarWidth = 160;
   inline constexpr int kMaxSidebarWidth = 400;
   inline constexpr int kDefaultSidebarWidth = 206;
+  inline constexpr int kMinPreviewWidth = 208;
+  inline constexpr int kDefaultPreviewWidth = 320;
   // Items the Size column and preview count per folder before showing a partial total; 0 counts every item.
   inline constexpr std::array<int, 5> kFolderSizeLimits{10000, 100000, 1000000, 10000000, 0};
   inline constexpr int kDefaultFolderSizeLimit = 1000000;

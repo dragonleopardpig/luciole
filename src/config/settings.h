@@ -79,7 +79,7 @@ namespace luciole {
     bool chooserShowHidden = false;
     int chooserGridIconSize = kDefaultGridIconSize;
     int chooserListIconSize = 0;
-    int previewWidth = 320;
+    int previewWidth = kDefaultPreviewWidth;
     int millerColumnWidth = 260;
     bool millerShowParents = true;
     DetailsColumnVisibility columns{};

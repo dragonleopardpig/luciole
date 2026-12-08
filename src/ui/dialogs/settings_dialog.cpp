@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <utility>
 
 namespace {
@@ -336,7 +337,8 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
   card(i18n::tr("settings.card.preview"));
   addBool(P::ShowPreview, i18n::tr("settings.show-preview.label"), i18n::tr("settings.show-preview.hint"));
   addNumber(
-      P::PreviewWidth, i18n::tr("settings.preview-width.label"), widths(208, 800), "px",
+      P::PreviewWidth, i18n::tr("settings.preview-width.label"),
+      {luciole::kMinPreviewWidth, std::numeric_limits<int>::max()}, "px",
       i18n::tr("settings.preview-width.hint")
   );
 }

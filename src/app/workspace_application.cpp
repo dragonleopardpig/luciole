@@ -772,6 +772,27 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
   }
   const auto& window = found->second;
   auto& active = *m_pages.at(window.active);
+  const auto x = static_cast<float>(event.sx), y = static_cast<float>(event.sy);
+  if (host->previewDragWidth) {
+    if (event.type == PointerEvent::Type::Motion && host->previewWidthLimit > 0) {
+      const auto width = static_cast<float>(host->surface.width()) - x + host->previewDragOffset;
+      host->previewDragWidth = std::clamp(
+          static_cast<int>(std::lround(width)), luciole::kMinPreviewWidth, host->previewWidthLimit
+      );
+      host->surface.requestLayout();
+    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
+      const int width = std::min(*host->previewDragWidth, host->previewWidthLimit);
+      host->previewDragWidth.reset();
+      if (width > 0 && width != host->previewDragStartWidth) {
+        active.savePreviewWidth(width);
+      }
+      host->surface.requestLayout();
+    } else if (event.type == PointerEvent::Type::Leave) {
+      host->previewDragWidth.reset();
+      host->surface.requestLayout();
+    }
+    return;
+  }
   // A button held on the tab strip stays with the strip.
   if (host->dispatcher.pointerCaptured() && !host->pointerPage) {
     dispatch(host->dispatcher, event);
@@ -798,25 +819,10 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
     m_pages.at(host->pointerPage)->pointer(event);
     return;
   }
-  const auto x = static_cast<float>(event.sx), y = static_cast<float>(event.sy);
   if (active.sidebarOverlays(x, y)) {
     cancelTabHoverScroll(*host);
     host->pointerPage = window.active;
     active.pointer(event);
-    return;
-  }
-  if (host->previewDragWidth) {
-    cancelTabHoverScroll(*host);
-    if (event.type == PointerEvent::Type::Motion) {
-      host->previewDragWidth = std::clamp(static_cast<int>(std::lround(host->surface.width() - x)), 208, 800);
-      host->surface.requestLayout();
-    } else if (event.type == PointerEvent::Type::Button && !event.pressed && event.button == BTN_LEFT) {
-      active.savePreviewWidth(*host->previewDragWidth);
-      host->previewDragWidth.reset();
-    } else if (event.type == PointerEvent::Type::Leave) {
-      host->previewDragWidth.reset();
-      host->surface.requestLayout();
-    }
     return;
   }
   if (host->resizing) {
@@ -883,7 +889,10 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
       && event.pressed
       && event.button == BTN_LEFT) {
     active.commitInlineRename();
-    host->previewDragWidth = active.previewWidth();
+    host->previewDragStartWidth = static_cast<int>(std::lround(active.previewAreaWidth()));
+    host->previewDragWidth = host->previewDragStartWidth;
+    host->previewDragOffset = x - (static_cast<float>(host->surface.width()) - active.previewAreaWidth());
+    host->surface.requestLayout();
     return;
   }
   if (host->divider
@@ -2166,10 +2175,16 @@ void WorkspaceApplication::prepare(Host& host) {
         return;
       }
       auto& page = *m_pages.at(m_model.windows().at(host.id).active);
-      if (KeySymbol::isLeft(key.sym) || KeySymbol::isRight(key.sym)) {
-        page.savePreviewWidth(page.previewWidth() + (KeySymbol::isLeft(key.sym) ? 16 : -16));
+      if (host.previewWidthLimit > 0 && (KeySymbol::isLeft(key.sym) || KeySymbol::isRight(key.sym))) {
+        const int shown = static_cast<int>(std::lround(page.previewAreaWidth()));
+        const int width = std::clamp(
+            shown + (KeySymbol::isLeft(key.sym) ? 16 : -16), luciole::kMinPreviewWidth, host.previewWidthLimit
+        );
+        if (width != shown) {
+          page.savePreviewWidth(width);
+        }
       } else if (key.sym == XKB_KEY_Home) {
-        page.savePreviewWidth(320);
+        page.savePreviewWidth(luciole::kDefaultPreviewWidth);
       }
     });
     preview->setOnEnter([&host](const auto&) { host.surface.requestLayout(); });
@@ -2205,6 +2220,7 @@ void WorkspaceApplication::prepare(Host& host) {
   auto& active = *m_pages.at(window.active);
   active.ensureScene();
   if (host.chromeOwner != window.active) {
+    host.previewDragWidth.reset();
     auto* previous = host.chromeOwner ? m_pages.at(host.chromeOwner).get() : nullptr;
     releaseChrome(host);
     if (previous) {
@@ -2230,6 +2246,8 @@ void WorkspaceApplication::prepare(Host& host) {
     visible.push_back(*window.secondary);
   }
   if (active.overlay()) {
+    host.previewWidthLimit = 0;
+    host.previewDragWidth.reset();
     visible = {window.active};
   }
   for (auto tab : host.mounted) {
@@ -2304,9 +2322,11 @@ void WorkspaceApplication::prepare(Host& host) {
   const float right = width;
   const bool split = visible.size() == 2;
   const float previewBudget = right - left - kMinimumPaneWidth * (split ? 2.0F : 1.0F);
-  const float previewWidth = active.previewVisible() && previewBudget >= kMinimumPreviewWidth
-      ? std::min(static_cast<float>(host.previewDragWidth.value_or(active.previewWidth())), previewBudget)
+  host.previewWidthLimit = active.previewVisible() && previewBudget >= luciole::kMinPreviewWidth
+      ? static_cast<int>(previewBudget)
       : 0;
+  const float previewWidth =
+      static_cast<float>(std::min(host.previewDragWidth.value_or(active.previewWidth()), host.previewWidthLimit));
   host.previewDivider->setVisible(previewWidth > 0);
   const auto lineRole = [](bool strong, bool hovered) {
     return colorSpecFromRole(

@@ -2121,7 +2121,7 @@
       "hint": "Kept apart from the browser's sorting"
     },
     "preview-width": {
-      "hint": "Width of the side preview",
+      "hint": "Preferred width of the side preview when the window has room",
       "label": "Preview Width"
     },
     "reduce-animations": {
