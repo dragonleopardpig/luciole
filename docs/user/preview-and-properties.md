@@ -30,6 +30,8 @@ Luciole reuses valid shared thumbnails first, then tries its built-in providers 
 
 Readable local UTF-8 text formats, including YAML and desktop-entry contents, have text previews. With `bat` on `PATH`, recognized languages use the active Luciole palette in both previews. Desktop entries also show their localized application or link name and description in the preview and in Properties.
 
+Luciole also checks unfamiliar local formats for readable UTF-8 text when it cannot render a thumbnail. This lets you inspect ASCII DXF drawings and text files with unrecognized extensions.
+
 Drag over text to select it in either preview. Press `Ctrl+A` with the text focused to select the whole excerpt and `Ctrl+C` to copy the selection.
 
 ## Check file types

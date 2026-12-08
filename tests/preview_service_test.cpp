@@ -79,6 +79,7 @@ namespace {
   void inheritedTextChecks(const std::filesystem::path& root) {
     luciole::ThumbnailService thumbnails;
     luciole::PreviewService preview(thumbnails);
+    thumbnails.setChangedCallback([&] { preview.thumbnailsChanged(); });
     for (const auto& [name, mime, text] :
          {std::tuple{"record.yaml", "application/yaml", "message: hello\n"},
           std::tuple{"record.yml", "application/x-yaml", "message: hello again\n"},
@@ -87,7 +88,9 @@ namespace {
               "[Desktop Entry]\nType=Application\nName=Mail App\nExec=false\n"
           },
           std::tuple{"data.json", "application/json", "{\"message\": \"hello\"}\n"},
-          std::tuple{"flake.nix", "application/x-nix", "{ description = \"Example\"; }\n"}}) {
+          std::tuple{"flake.nix", "application/x-nix", "{ description = \"Example\"; }\n"},
+          std::tuple{"drawing.dxf", "image/vnd.dxf", "0\nSECTION\n0\nENDSEC\n0\nEOF\n"},
+          std::tuple{"file.unfamiliar", "application/octet-stream", "Readable café\n"}}) {
       const auto path = root / name;
       write(path, text);
       preview.show(entry(path, mime), 512);
@@ -99,6 +102,11 @@ namespace {
     const auto path = root / "binary.yaml";
     write(path, std::string("binary\0text", 11));
     preview.show(entry(path, "application/yaml"), 512);
+    wait([&] { return !preview.busy(); });
+    TEST_CHECK(preview.snapshot().status == luciole::PreviewStatus::Unavailable && preview.snapshot().text.empty());
+    const auto binary = root / "file.dat";
+    write(binary, "bytes\x01payload");
+    preview.show(entry(binary, "application/octet-stream"), 512);
     wait([&] { return !preview.busy(); });
     TEST_CHECK(preview.snapshot().status == luciole::PreviewStatus::Unavailable && preview.snapshot().text.empty());
     preview.clear();
