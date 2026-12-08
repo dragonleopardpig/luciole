@@ -2577,6 +2577,9 @@
     },
     "typeahead": {
       "select": "Select: {text}"
+    },
+    "zoom": {
+      "level": "Zoom {percent}%"
     }
   },
   "transfer": {

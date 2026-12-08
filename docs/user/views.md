@@ -22,6 +22,8 @@ Your choices become defaults for new pages; existing tabs and panes keep their o
 
 `Ctrl`+wheel, `Ctrl+Plus` and `Ctrl+Minus` change the icon size in every view. `Ctrl+0` resets it. Each view keeps its own size.
 
+The status bar shows the zoom for its own pane. It appears when that pane is zoomed away from 100%.
+
 Grid filenames wrap to two lines. Tiles grow vertically with the system font so filenames and enabled captions stay inside their selection and hover highlights.
 
 ## Browse in columns

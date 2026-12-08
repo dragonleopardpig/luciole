@@ -2820,7 +2820,12 @@ void BrowserPage::syncBrowser() {
       emptyTrashState.enabled ? emptyTrashLabel : emptyTrashLabel + "\n" + i18n::tr(emptyTrashState.reasonKey)
   );
   m_sidebar.sync(snapshot.location);
-  m_statusBar.sync(m_miller.enabled());
+  const float defaultIconSize = grid ? static_cast<float>(luciole::kDefaultGridIconSize)
+      : m_viewMode == luciole::ViewMode::Miller ? luciole::millerRowIconSize(m_savedSettings.presentation, 0)
+                                              : luciole::fileRowIconSize(0);
+  const float iconSize = grid ? gridIconSize() : rowIconSize();
+  const auto zoomPercent = static_cast<int>(std::lround(100.0F * iconSize / defaultIconSize));
+  m_statusBar.sync(m_miller.enabled(), choosing() ? std::nullopt : std::optional{zoomPercent});
   const bool empty = model.rows().empty();
   if (!m_miller.enabled()) {
     m_list->setVisible(!empty);

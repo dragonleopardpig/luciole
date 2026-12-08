@@ -122,7 +122,7 @@ std::unique_ptr<Flex> StatusBarController::buildNotice() {
   );
 }
 
-void StatusBarController::sync(bool miller) {
+void StatusBarController::sync(bool miller, std::optional<int> zoomPercent) {
   const auto& browser = m_page.browser();
   const auto& model = browser.model();
   const auto& snapshot = model.snapshot();
@@ -218,6 +218,10 @@ void StatusBarController::sync(bool miller) {
   if (const auto typed = m_keys.typeaheadText(); !typed.empty()) {
     needed = true;
     status = i18n::tr("status-bar.typeahead.select", "text", typed) + (status.empty() ? "" : " · " + status);
+  }
+  if (zoomPercent && (needed || *zoomPercent != 100)) {
+    needed = true;
+    append(i18n::tr("status-bar.zoom.level", "percent", *zoomPercent));
   }
   // A hiding tab keeps its last message while it fades out.
   if (needed) {
