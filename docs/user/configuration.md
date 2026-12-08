@@ -89,7 +89,7 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `show_sort_button` | `true` | Show the sort button in the toolbar; the main menu and the folder background menu still sort |
 | `show_view_switch` | `true` | Show the Grid/List/Columns switch in the toolbar; the main menu and `Ctrl+1`/`2`/`3` still switch views |
 | `operations_button` | `"always"` | Show the File Operations button `"always"`, `"busy"` (while a job runs or a failed one is listed) or `"never"`; the main menu still opens File Operations |
-| `toolbar_order` | default order | Toolbar items left to right, from `"sidebar"`, `"back"`, `"forward"`, `"parent"`, `"location"`, `"search"`, `"new_folder"`, `"empty_trash"`, `"sort"`, `"view"`, `"operations"` and `"menu"`; omitted ones follow in that order. `empty_trash` shows only in Trash |
+| `toolbar_order` | default order | Toolbar items left to right, from `"sidebar"`, `"back"`, `"forward"`, `"parent"`, `"location"`, `"search"`, `"new_folder"`, `"empty_trash"`, `"sort"`, `"view"`, `"operations"`, `"menu"` and `"theme"`. Omitted ones follow in that order. `empty_trash` shows only in Trash. |
 | `reduce_animations` | `false` | Skip animated transitions (entries fading in, smooth scrolling, the sidebar drawer). Applies live |
 | `use_ssd` | `true` | Let the compositor draw the title bar and borders when it supports them; disable to always draw Luciole's own. Open windows switch live |
 | `show_folder_in_title` | `true` | Title each browser window after the folder its active pane shows (`Downloads - Luciole`); disable to title every window `Luciole`. File picker windows keep their own title. Open windows switch live |

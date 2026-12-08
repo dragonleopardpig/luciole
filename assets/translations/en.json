@@ -1933,7 +1933,9 @@
       "dark": "Dark",
       "hint": "Automatic follows Noctalia's theme mode",
       "label": "Color Scheme",
-      "light": "Light"
+      "light": "Light",
+      "switch-dark": "Use dark colors",
+      "switch-light": "Use light colors"
     },
     "column-order": {
       "hint": "Drag a column header to move it",

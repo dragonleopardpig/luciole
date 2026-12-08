@@ -14,6 +14,8 @@ Change the color scheme, background opacity and corner roundness in **Settings â
 
 Automatic uses the palette in `[colors]`. Dark and Light select their own variants. For a declarative setup, set [`browser.color_scheme`](configuration.md#browser-preferences) in `config.toml`.
 
+Use the sun or moon in the browsing toolbar to switch to Light or Dark. Select **Automatic** in Settings to follow Noctalia again.
+
 ## Write your own palette
 
 Luciole reads its colors from `$XDG_CONFIG_HOME/luciole/colors.toml`, normally `~/.config/luciole/colors.toml`. Create the `luciole` folder if it does not exist, then save your palette as `colors.toml` inside it. Keep this file separate from `config.toml`, which holds preferences rather than colors. If a theme generator manages your palette file, configure that generator or stop it from overwriting your manual edits.

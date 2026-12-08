@@ -3387,8 +3387,31 @@ std::unique_ptr<Flex> BrowserPage::buildToolbar() {
            .variant = ButtonVariant::Ghost,
            .visible = !choosing(),
            .onClick = [this] { m_menuController.openMenu(); }}
+      ),
+      ui::button(
+          {.out = &m_themeToggle,
+           .glyph = "sun",
+           .glyphSize = Style::baseGlyphSize,
+           .variant = ButtonVariant::Ghost,
+           .visible = !choosing(),
+           .participatesInLayout = !choosing(),
+           .onClick = [this] {
+             const auto scheme = isLightPalette() ? luciole::ColorScheme::Dark : luciole::ColorScheme::Light;
+             m_preferences.submit({{luciole::BrowserPreference::ColorScheme, scheme}});
+           }}
       )
   };
+  if (!choosing()) {
+    const auto updateThemeToggle = [this] {
+      const bool light = isLightPalette();
+      m_themeToggle->setGlyph(light ? "moon" : "sun");
+      m_themeToggle->setTooltip(
+          i18n::tr(light ? "settings.color-scheme.switch-dark" : "settings.color-scheme.switch-light")
+      );
+    };
+    updateThemeToggle();
+    m_themeTogglePalette = paletteChanged().connect(updateThemeToggle);
+  }
   for (std::size_t index = 0; index < items.size(); ++index) {
     m_toolbarItems[index] = m_toolbarContent->addChild(std::move(items[index]));
   }

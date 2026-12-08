@@ -555,6 +555,8 @@ private:
   Segmented* m_viewSwitch = nullptr;
   Button* m_menuButton = nullptr;
   Button* m_scratchpadButton = nullptr;
+  Button* m_themeToggle = nullptr;
+  Signal<>::ScopedConnection m_themeTogglePalette;
   Button* m_back = nullptr;
   Button* m_forward = nullptr;
   Button* m_up = nullptr;

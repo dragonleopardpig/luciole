@@ -1143,6 +1143,7 @@ namespace {
         && order[3] == ToolbarItem::Sidebar
         && order[4] == ToolbarItem::Forward
         && order[11] == ToolbarItem::Operations
+        && order.back() == ToolbarItem::Theme
         && luciole::validToolbarOrder(order)
     );
     auto swapped = luciole::kDefaultToolbarOrder;
@@ -1167,7 +1168,7 @@ namespace {
     const auto right = luciole::moveToolbarItem(defaults, ToolbarItem::Back, 1, all);
     TEST_CHECK(right && (*right)[1] == ToolbarItem::Forward && (*right)[2] == ToolbarItem::Back);
     TEST_CHECK(!luciole::moveToolbarItem(defaults, ToolbarItem::Sidebar, -1, all));
-    TEST_CHECK(!luciole::moveToolbarItem(defaults, ToolbarItem::Menu, 1, all));
+    TEST_CHECK(!luciole::moveToolbarItem(defaults, ToolbarItem::Theme, 1, all));
     TEST_CHECK(!luciole::moveToolbarItem(defaults, ToolbarItem::Back, 2, all));
     // Hidden items are skipped and keep their slots.
     const auto noForward = [](ToolbarItem item) { return item != ToolbarItem::Forward; };
