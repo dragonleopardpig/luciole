@@ -12,6 +12,7 @@ import time
 
 def run_case(binary, mode, names):
     with tempfile.TemporaryDirectory(prefix="luciole-launch-test-") as directory:
+        default_error = mode in ("default-error", "default-override")
         root = Path(directory)
         for name in ("home", "config", "data/applications", "cache", "state", "runtime"):
             (root / name).mkdir(parents=True)
@@ -42,7 +43,7 @@ def run_case(binary, mode, names):
             "[Desktop Entry]\nType=Application\nName=Private launch fixture\n"
             f"Exec={sys.executable} {handler} {'%F' if mode == 'native-files' else '%u' if mode == 'batch-single' else '%U'}\n"
             + ("StartupNotify=true\n" if mode == "tokens" else "") +
-            "MimeType=text/plain;\n" + ("NoDisplay=false\n" if mode in ("with", "other", "default", "default-error", "catalog", "batch", "batch-single", "grouped-open", "tokens", "activation-destroy", "mixed-catalog") else "NoDisplay=true\n")
+            "MimeType=text/plain;\n" + ("NoDisplay=false\n" if default_error or mode in ("with", "other", "default", "catalog", "batch", "batch-single", "grouped-open", "tokens", "activation-destroy", "mixed-catalog") else "NoDisplay=true\n")
         )
         # A file manager may own file:// without being the MIME handler for documents (#21).
         manager = root / "data/applications/file-manager.desktop"
@@ -92,7 +93,7 @@ def run_case(binary, mode, names):
             desktop.unlink()
             (root / "config/mimeapps.list").write_text(associations.replace("text/plain=fixture.desktop;\n", ""))
             (root / "data/applications/mimeinfo.cache").write_text(mime_cache.replace("text/plain=fixture.desktop;\n", ""))
-        if mode in ("other", "default", "default-error", "catalog", "batch", "batch-single", "grouped-open", "tokens", "activation-destroy", "mixed-catalog"):
+        if default_error or mode in ("other", "default", "catalog", "batch", "batch-single", "grouped-open", "tokens", "activation-destroy", "mixed-catalog"):
             for filename, title, arguments, extra in (
                 ("other.desktop", "Noctalia launch fixture Café", "%U", "MimeType=image/png;"),
                 ("hidden.desktop", "Hidden Café", "%U", "NoDisplay=true"),
@@ -122,6 +123,8 @@ def run_case(binary, mode, names):
                                + "DBusActivatable=true\nStartupNotify=true\n")
             for filename in (root / "config/mimeapps.list", root / "data/applications/mimeinfo.cache"):
                 filename.write_text(filename.read_text().replace("fixture.desktop", "org.example.Fixture.desktop"))
+        if mode == "default-override":
+            (root / "config/luciole-test-mimeapps.list").write_text(associations)
         if mode == "default-error":
             (root / "config/mimeapps.list").unlink()
             (root / "config").rmdir()
@@ -179,7 +182,7 @@ def run_case(binary, mode, names):
             XDG_CACHE_HOME=str(root / "cache"),
             XDG_STATE_HOME=str(root / "state"),
             XDG_RUNTIME_DIR=str(root / "runtime"),
-            XDG_CURRENT_DESKTOP="",
+            XDG_CURRENT_DESKTOP="Luciole-Test" if mode == "default-override" else "",
             DBUS_SESSION_BUS_ADDRESS="unix:path=" + str(root / "no-session-bus"),
             DBUS_SYSTEM_BUS_ADDRESS="unix:path=" + str(root / "no-system-bus"),
             GIO_LAUNCH_DESKTOP=str(guard),
@@ -243,12 +246,12 @@ def run_case(binary, mode, names):
                     raise AssertionError(("incorrect fresh token handoff", values))
             elif any(token or startup for _, token, startup in values):
                 raise AssertionError("inherited token escaped into a child")
-        if mode in ("catalog", "default-error", "mixed-catalog", "activation-destroy", "dbus") and log.exists():
+        if (default_error or mode in ("catalog", "mixed-catalog", "activation-destroy", "dbus")) and log.exists():
             raise AssertionError("application discovery/default change launched a handler")
-        if mode in ("default", "other"):
+        if mode in ("default", "default-override", "other"):
             associations = configparser.ConfigParser(interpolation=None)
             associations.read(root / "config/mimeapps.list")
-            expected_default = "other.desktop" if mode == "default" else "fixture.desktop"
+            expected_default = "fixture.desktop" if mode == "other" else "other.desktop"
             if associations["Default Applications"].get("text/plain", "").rstrip(";") != expected_default:
                 raise AssertionError("unexpected persisted default application")
         if mode in ("error", "no-handler") and log.exists():
@@ -257,7 +260,7 @@ def run_case(binary, mode, names):
             raise AssertionError("desktop dispatch escaped its fixture")
         # Debug diagnostics identify stages and requests, without recording file payloads.
         diagnostics = result.stderr.decode(errors="replace")
-        if mode not in ("catalog", "default-error", "mixed-catalog", "activation-destroy", "dbus", "terminal-missing") and "GIO completion" not in diagnostics:
+        if not default_error and mode not in ("catalog", "mixed-catalog", "activation-destroy", "dbus", "terminal-missing") and "GIO completion" not in diagnostics:
             raise AssertionError("missing launch timing diagnostics")
         if mode in ("open", "sequential") and ("handler=fixture.desktop" not in diagnostics or "desktop handoff" not in diagnostics):
             raise AssertionError("missing desktop handoff timing")
@@ -282,6 +285,7 @@ def main():
     run_case(binary, "other", ["other space café.txt".encode(), b"other-raw-\xff.txt"])
     run_case(binary, "default", [b"new-default.txt"])
     run_case(binary, "default-error", [b"never-launched.txt"])
+    run_case(binary, "default-override", [b"never-launched.txt"])
     run_case(binary, "catalog", [b"unused.txt"])
     run_case(binary, "batch", [b"grouped.txt", "space ' $() café\n.txt".encode(), b"raw-\xff.txt"])
     run_case(binary, "batch-single", [b"individual1.txt", b"individual2.txt"])

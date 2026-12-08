@@ -281,6 +281,13 @@ void luciole::FileLauncher::setDefault(
       }
       return;
     }
+    const GioPtr<GAppInfo> effective(g_app_info_get_default_for_type(change.mime.c_str(), false));
+    if (!effective || !g_app_info_equal(effective.get(), change.application.app.get())) {
+      g_task_return_new_error(
+          task, G_IO_ERROR, G_IO_ERROR_FAILED, "%s", i18n::tr("launch.file.default-differs").c_str()
+      );
+      return;
+    }
     g_task_return_boolean(task, true);
   });
 }

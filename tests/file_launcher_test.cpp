@@ -1,6 +1,7 @@
 #include "core/log.h"
 #include "event_loop/glib_poll_source.h"
 #include "fs/gio_interop.h"
+#include "i18n/i18n.h"
 #include "platform/file_launcher.h"
 #include "test_check.h"
 
@@ -174,7 +175,7 @@ namespace {
     return mixed.choices.front();
   }
 
-  void testDefault(luciole::FileLauncher& launcher, const luciole::ApplicationChoice& app, bool failure) {
+  void testDefault(luciole::FileLauncher& launcher, const luciole::ApplicationChoice& app, std::string_view mode) {
     const auto set = [&](const std::string& mime) {
       std::optional<std::string> error;
       launcher.setDefault(mime, app, [&](std::string value) { error = std::move(value); });
@@ -189,8 +190,11 @@ namespace {
     };
     TEST_CHECK(!set("").empty());
     const auto error = set("text/plain");
-    TEST_CHECK(error.empty() != failure);
-    if (!failure) {
+    TEST_CHECK(error.empty() == (mode == "default"));
+    if (mode == "default-override") {
+      TEST_CHECK(error == i18n::tr("launch.file.default-differs"));
+    }
+    if (mode == "default") {
       const luciole::GioPtr<GAppInfo> current(g_app_info_get_default_for_type("text/plain", false));
       TEST_CHECK(current && std::string_view(g_app_info_get_id(current.get())) == app.id);
       const auto listed = query(launcher, false);
@@ -211,7 +215,8 @@ int main(int argc, char** argv) {
     const bool expectError = std::string_view(argv[1]) == "error" || std::string_view(argv[1]) == "no-handler";
     const bool sequential = std::string_view(argv[1]) == "sequential";
     const std::string_view mode(argv[1]);
-    const bool catalog = mode == "catalog", changeDefault = mode == "default", defaultError = mode == "default-error";
+    const bool catalog = mode == "catalog", changeDefault = mode == "default";
+    const bool defaultError = mode == "default-error" || mode == "default-override";
     const bool other = mode == "other";
     const bool with = mode == "with" || other;
     const bool batch = mode == "batch" || mode == "batch-single";
@@ -350,7 +355,7 @@ int main(int argc, char** argv) {
     if (other || catalog || changeDefault || defaultError) {
       choice = testCatalog(*launcher, catalog);
       if (changeDefault || defaultError) {
-        testDefault(*launcher, *choice, defaultError);
+        testDefault(*launcher, *choice, mode);
       }
       if (catalog || defaultError) {
         TEST_CHECK(callbacks == 0);
