@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <mutex>
 #include <sched.h>
+#include <string_view>
 #include <sys/prctl.h>
 #include <sys/resource.h>
 #include <thread>
@@ -83,6 +84,55 @@ namespace {
     }
   }
 } // namespace
+
+std::vector<std::string> luciole::sandboxProviderCommand(
+    const std::string& sandbox, const std::vector<std::string>& command, const std::string& input,
+    std::vector<std::string> mounts
+) {
+  constexpr std::string_view runtimePaths[]{"/usr",
+                                            "/bin",
+                                            "/sbin",
+                                            "/lib",
+                                            "/lib32",
+                                            "/lib64",
+                                            "/nix/store",
+                                            "/run/current-system/sw",
+                                            "/etc/ld.so.cache",
+                                            "/etc/fonts"};
+  std::vector<std::string> args{
+      sandbox,
+      "--unshare-all",
+      "--die-with-parent",
+      "--clearenv",
+      "--dev",
+      "/dev",
+      "--proc",
+      "/proc",
+      "--tmpfs",
+      "/tmp",
+      "--setenv",
+      "HOME",
+      "/tmp",
+      "--setenv",
+      "PATH",
+      g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin"
+  };
+  for (const auto path : runtimePaths) {
+    args.insert(args.end(), {"--ro-bind-try", std::string(path), std::string(path)});
+  }
+  const auto& program = command.front();
+  const bool inRuntime = std::ranges::any_of(runtimePaths, [&](auto path) {
+    return std::string_view(program).starts_with(path) && program.size() > path.size() && program[path.size()] == '/';
+  });
+  if (!inRuntime) {
+    args.insert(args.end(), {"--ro-bind", program, program});
+  }
+  args.insert(args.end(), {"--ro-bind", "/proc/self/fd/3", input});
+  args.append_range(std::move(mounts));
+  args.emplace_back("--");
+  args.append_range(command);
+  return args;
+}
 
 std::expected<void, std::string> luciole::runProviderProcess(
     std::vector<std::string> args, int input, GCancellable* cancellable, std::uint64_t fileBytes, unsigned maxCpus,

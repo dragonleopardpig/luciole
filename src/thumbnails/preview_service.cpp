@@ -3,6 +3,7 @@
 #include "fs/entry_access.h"
 #include "fs/gio_interop.h"
 #include "i18n/i18n.h"
+#include "thumbnails/document_provider.h"
 
 #include <algorithm>
 #include <array>
@@ -45,15 +46,20 @@ namespace {
     std::shared_ptr<const std::vector<luciole::PreviewHighlightSpan>> highlights = nullptr;
   };
   bool knownText(const luciole::DirectoryEntry& entry) {
-    return entry.contentType && luciole::contentTypeIsText(*entry.contentType);
+    return entry.contentType
+        && luciole::previewDocumentFormat(*entry.contentType, entry.name) == luciole::DocumentFormat::None
+        && luciole::contentTypeIsText(*entry.contentType);
   }
   bool supportsTextFallback(const luciole::DirectoryEntry& entry) {
     if (!entry.contentType) {
       return true;
     }
     const auto& mime = *entry.contentType;
+    if (luciole::previewDocumentFormat(mime, entry.name) != luciole::DocumentFormat::None) {
+      return false;
+    }
     if (!mime.starts_with("image/")) {
-      return mime != "application/pdf" && !mime.starts_with("video/") && !mime.starts_with("audio/");
+      return !mime.starts_with("video/") && !mime.starts_with("audio/");
     }
     if (mime == "image/svg+xml") {
       return false;
@@ -402,11 +408,11 @@ void luciole::PreviewService::clear() {
 void luciole::PreviewService::show(
     std::optional<DirectoryEntry> entry, int pixels, std::shared_ptr<const FileIconImage> prepared, int documentPage
 ) {
+  const bool document =
+      entry && entry->contentType && previewDocumentFormat(*entry->contentType, entry->name) != DocumentFormat::None;
   pixels = ThumbnailService::pixelSizeClass(
       pixels,
-      entry
-              && entry->contentType
-              && (entry->contentType->starts_with("image/") || *entry->contentType == "application/pdf")
+      entry && entry->contentType && (entry->contentType->starts_with("image/") || document)
           ? ThumbnailPurpose::Preview
           : ThumbnailPurpose::Thumbnail
   );
@@ -417,7 +423,7 @@ void luciole::PreviewService::show(
     }
     return;
   }
-  const int page = entry->contentType == "application/pdf" ? std::max(1, documentPage) : 0;
+  const int page = document ? std::max(1, documentPage) : 0;
   if (page > 1) {
     // Prepared browsing thumbnails always show the first page.
     prepared.reset();

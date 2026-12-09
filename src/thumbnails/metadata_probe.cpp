@@ -230,7 +230,10 @@ luciole::MetadataFields luciole::probePreviewMetadata(
   const auto location = entry.location();
   const auto path = location.nativePath();
   const std::string mime(entry.contentType.value_or(""));
-  const bool image = mime.starts_with("image/"), media = mime.starts_with("video/") || mime.starts_with("audio/");
+  const auto document = previewDocumentFormat(mime, entry.name);
+  const bool book = document != DocumentFormat::None && document != DocumentFormat::Pdf;
+  const bool image = !book && mime.starts_with("image/");
+  const bool media = !book && (mime.starts_with("video/") || mime.starts_with("audio/"));
   const bool launcher = g_content_type_is_a(mime.c_str(), "application/x-desktop");
   if (!path || g_cancellable_is_cancelled(cancel)) {
     return {};
@@ -261,7 +264,7 @@ luciole::MetadataFields luciole::probePreviewMetadata(
   if (entry.type != FileType::Regular
       || entry.symlink
       || entryAccess(entry).read == false
-      || (!image && !media && !launcher && mime != "application/pdf")) {
+      || (!image && !media && !launcher && document == DocumentFormat::None)) {
     return fields;
   }
   const GioPtr<GFileInfo> filesystem(
@@ -349,10 +352,16 @@ luciole::MetadataFields luciole::probePreviewMetadata(
         "bits_per_sample,bit_rate:stream_disposition=attached_pic:stream_side_data=rotation",
         "/proc/self/fd/3"
     };
-  } else {
+  } else if (document == DocumentFormat::Pdf) {
     args = {"pdfinfo", "-enc", "UTF-8", "/proc/self/fd/3"};
+  } else if (
+      static_cast<std::uint64_t>(before.st_size)
+      > static_cast<std::uint64_t>(std::max(1, options.maxFileMiB)) * 1024U * 1024U
+  ) {
+    return fields;
   }
-  const auto success = runProviderProcess(std::move(args), input.get(), cancel, fileLimit, 2, capture.get());
+  const auto success = book ? probeDocumentProvider(document, input.get(), cleanup.path, capture.get(), cancel)
+                            : runProviderProcess(std::move(args), input.get(), cancel, fileLimit, 2, capture.get());
   struct stat after{}, named{};
   if (g_cancellable_is_cancelled(cancel)
       || ::fstat(input.get(), &after) < 0
@@ -369,7 +378,7 @@ luciole::MetadataFields luciole::probePreviewMetadata(
     return fields;
   }
   const std::string_view data(reinterpret_cast<const char*>(bytes->data()), bytes->size());
-  auto extra = image ? imageFields(data) : media ? parseMediaMetadata(data) : parsePdfMetadata(data);
+  auto extra = image ? imageFields(data) : media ? parseMediaMetadata(data) : parseDocumentMetadata(document, data);
   extra.insert(extra.end(), std::make_move_iterator(fields.begin()), std::make_move_iterator(fields.end()));
   return extra;
 }

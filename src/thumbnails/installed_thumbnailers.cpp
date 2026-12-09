@@ -104,53 +104,6 @@ namespace {
     return hasInput && hasOutput ? std::optional(std::move(args)) : std::nullopt;
   }
 
-  constexpr std::string_view kRuntimePaths[]{"/usr",
-                                             "/bin",
-                                             "/sbin",
-                                             "/lib",
-                                             "/lib32",
-                                             "/lib64",
-                                             "/nix/store",
-                                             "/run/current-system/sw",
-                                             "/etc/ld.so.cache",
-                                             "/etc/fonts"};
-
-  std::vector<std::string> sandboxCommand(
-      const std::string& sandbox, const std::vector<std::string>& command, const std::string& input,
-      const fs::path& output
-  ) {
-    std::vector<std::string> args{
-        sandbox,
-        "--unshare-all",
-        "--die-with-parent",
-        "--clearenv",
-        "--dev",
-        "/dev",
-        "--proc",
-        "/proc",
-        "--tmpfs",
-        "/tmp",
-        "--setenv",
-        "HOME",
-        "/tmp",
-        "--setenv",
-        "PATH",
-        g_getenv("PATH") ? g_getenv("PATH") : "/usr/bin:/bin"
-    };
-    for (const auto path : kRuntimePaths) {
-      args.insert(args.end(), {"--ro-bind-try", std::string(path), std::string(path)});
-    }
-    const auto& program = command.front();
-    const bool inRuntime = std::ranges::any_of(kRuntimePaths, [&](auto path) {
-      return std::string_view(program).starts_with(path) && program.size() > path.size() && program[path.size()] == '/';
-    });
-    if (!inRuntime) {
-      args.insert(args.end(), {"--ro-bind", program, program});
-    }
-    args.insert(args.end(), {"--ro-bind", "/proc/self/fd/3", input, "--bind", output.native(), "/output", "--"});
-    args.insert(args.end(), command.begin(), command.end());
-    return args;
-  }
 } // namespace
 
 luciole::InstalledThumbnailers luciole::InstalledThumbnailers::discover() {
@@ -233,8 +186,10 @@ std::expected<LoadedImageFile, std::string> luciole::InstalledThumbnailers::rend
       fs::remove_all(path, error);
     }
   } cleanup{directory};
-  if (auto result =
-          runProviderProcess(sandboxCommand(m_sandbox, *command, input, directory), sourceFd, cancel, kOutputLimit, 1);
+  if (auto result = runProviderProcess(
+          sandboxProviderCommand(m_sandbox, *command, input, {"--bind", directory.native(), "/output"}), sourceFd,
+          cancel, kOutputLimit, 1
+      );
       !result) {
     return std::unexpected(result.error());
   }

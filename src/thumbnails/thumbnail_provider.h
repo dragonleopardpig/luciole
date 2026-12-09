@@ -2,6 +2,7 @@
 
 #include "model/thumbnail_options.h"
 #include "render/core/image_decoder.h"
+#include "thumbnails/document_provider.h"
 
 #include <gio/gio.h>
 #include <string_view>
@@ -12,6 +13,6 @@ namespace luciole {
   // system filmstrip helper; previews retain clean pictures.
   std::expected<LoadedImageFile, std::string> renderThumbnailProvider(
       int sourceFd, const std::string& mime, int side, const ThumbnailOptions& options, GCancellable* cancellable,
-      ThumbnailPurpose purpose = ThumbnailPurpose::Preview, int documentPage = 1
+      ThumbnailPurpose purpose = ThumbnailPurpose::Preview, int documentPage = 1, std::string_view name = {}
   );
 } // namespace luciole

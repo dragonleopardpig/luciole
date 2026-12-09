@@ -95,6 +95,22 @@ namespace {
     const auto pdf =
         luciole::parsePdfMetadata("Title: <literal> café\nPages: 3\nPDF version: 1.7\nPage size: 612 x 792 pts\n");
     TEST_CHECK(value(pdf, "Pages") == "3" && value(pdf, "Title") == "<literal> café");
+
+    using enum luciole::DocumentFormat;
+    TEST_CHECK(luciole::previewDocumentFormat("application/zip", "Story.FB2.ZIP") == CompressedFictionBook);
+    TEST_CHECK(luciole::previewDocumentFormat("application/zip", "Comic.CBZ") == ComicZip);
+    TEST_CHECK(luciole::previewDocumentFormat("application/zip", "Plain.zip") == None);
+    TEST_CHECK(luciole::previewDocumentFormat("image/vnd.djvu+multipage", "scan") == DjVu);
+    TEST_CHECK(luciole::previewDocumentFormat("application/epub+zip", "book") == Epub);
+    const auto book = luciole::parseDocumentMetadata(
+        Epub, R"({"pages":5,"width":450,"height":640,"title":"Sample <book>","author":"Ana Reader"})"
+    );
+    TEST_CHECK(value(book, "Pages") == "5" && book.front().role == luciole::MetadataRole::DocumentPages);
+    TEST_CHECK(value(book, "Page size") == "450 × 640 pts");
+    TEST_CHECK(value(book, "Title") == "Sample <book>" && value(book, "Author") == "Ana Reader");
+    TEST_CHECK(luciole::parseDocumentMetadata(Epub, R"({"pages":4.5})").empty());
+    const auto scan = luciole::parseDocumentMetadata(DjVu, "2\ntitle\t\"A scan\"\n");
+    TEST_CHECK(value(scan, "Pages") == "2" && value(scan, "Title") == "A scan");
   }
   void writePdf(const fs::path& path) {
     std::string pdf = "%PDF-1.4\n";
@@ -385,6 +401,59 @@ namespace {
     fields = inspect(rotated, "video/mp4");
     TEST_CHECK(value(fields, "Frame size") == "160 × 90 px" && !value(fields, "Rotation").empty());
   }
+  void bookChecks(const fs::path& root) {
+    const luciole::GString sandbox(g_find_program_in_path("bwrap")), mutool(g_find_program_in_path("mutool"));
+    const GioPtr<GSubprocess> probe(
+        sandbox && mutool
+            ? g_subprocess_new(
+                  static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDERR_SILENCE | G_SUBPROCESS_FLAGS_STDOUT_SILENCE),
+                  nullptr, sandbox.get(), "--unshare-all", "--ro-bind", "/", "/", "--", mutool.get(), "-v", nullptr
+              )
+            : nullptr
+    );
+    // Some CI containers prohibit sandbox namespaces. Parsing and type checks above still run there.
+    if (!probe || !g_subprocess_wait_check(probe.get(), nullptr, nullptr)) {
+      std::println("skipping book rendering: sandboxed MuPDF is unavailable");
+      return;
+    }
+    const auto book = root / "original café.FB2";
+    {
+      std::ofstream out(book);
+      out << R"(<?xml version="1.0" encoding="utf-8"?>
+<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">
+<description><title-info><author><first-name>Ana</first-name><last-name>Reader</last-name></author>
+<book-title>Native book preview</book-title></title-info></description>
+<body><section><title><p>Fixture chapter</p></title>)";
+      for (int i = 0; i < 240; ++i) {
+        out << "<p>Sample paragraph " << i << " for the reflowable preview.</p>";
+      }
+      out << "</section></body></FictionBook>";
+    }
+
+    luciole::ThumbnailService thumbnails;
+    luciole::PreviewService preview(thumbnails);
+    thumbnails.setChangedCallback([&] { preview.thumbnailsChanged(); });
+    const auto item = entry(book, "application/xml");
+    preview.show(item, 128);
+    wait([&] { return !preview.busy(); });
+    const auto pixels = preview.snapshot().image;
+    const int pages = preview.snapshot().documentPages;
+    TEST_CHECK(pixels && pixels->pixels && pages > 1);
+    TEST_CHECK(value(preview.snapshot().metadata, "Title") == "Native book preview");
+    TEST_CHECK(value(preview.snapshot().metadata, "Author") == "Ana Reader");
+    TEST_CHECK(preview.snapshot().text.empty());
+
+    preview.show(item, 128, pixels, 2);
+    wait([&] { return !preview.busy(); });
+    TEST_CHECK(preview.snapshot().documentPage == 2 && preview.snapshot().documentPages == pages);
+    TEST_CHECK(preview.snapshot().image && preview.snapshot().image->pixels);
+    TEST_CHECK(preview.snapshot().image->pixels->rgba != pixels->pixels->rgba);
+
+    preview.show(item, 128);
+    wait([&] { return !preview.busy(); });
+    TEST_CHECK(preview.snapshot().documentPage == 1 && preview.snapshot().image && preview.snapshot().image->pixels);
+    TEST_CHECK(preview.snapshot().image->pixels->rgba == pixels->pixels->rgba);
+  }
   struct PathOverride {
     std::string original = std::getenv("PATH");
     ~PathOverride() { ::setenv("PATH", original.c_str(), 1); }
@@ -482,6 +551,7 @@ int main(int argc, char** argv) {
   nativeFactsChecks(root);
   symbolicLinkChecks(root);
   mediaChecks(root);
+  bookChecks(root);
   lifecycleChecks(root);
   fs::remove_all(root);
   std::println("preview metadata checks passed");

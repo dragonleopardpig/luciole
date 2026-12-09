@@ -1,6 +1,7 @@
 #pragma once
 
 #include "model/directory_options.h"
+#include "thumbnails/document_provider.h"
 #include "thumbnails/preview_metadata.h"
 
 #include <gio/gio.h>
@@ -13,4 +14,5 @@ namespace luciole {
   );
   MetadataFields parseMediaMetadata(std::string_view data);
   MetadataFields parsePdfMetadata(std::string_view data);
+  MetadataFields parseDocumentMetadata(DocumentFormat format, std::string_view data);
 } // namespace luciole

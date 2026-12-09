@@ -339,6 +339,8 @@ Missing helpers leave ordinary local browsing available. [PACKAGING.md](../../PA
 | Image formats                                                                         | Installed GdkPixbuf image loaders (Glycin loaders when GdkPixbuf is built with Glycin) |
 | Video and audio thumbnails and metadata                                               | FFmpeg                                                                                 |
 | PDF thumbnails and metadata                                                           | Poppler utilities                                                                      |
+| E-book, comic and XPS previews                                                        | MuPDF (`mutool`) and Bubblewrap (`bwrap`)                                                |
+| DjVu previews                                                                        | DjVuLibre (`djvused` and `ddjvu`) and Bubblewrap (`bwrap`)                                |
 | Syntax highlighting in text previews                                                  | `bat`                                                                                  |
 | [Installed `.thumbnailer` helpers](preview-and-properties.md#use-custom-thumbnailers) | Bubblewrap (`bwrap`) and the helper for each format                                    |
 | Encrypted 7z archives                                                                 | A system 7-Zip executable                                                              |

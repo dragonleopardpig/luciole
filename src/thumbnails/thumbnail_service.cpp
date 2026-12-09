@@ -70,11 +70,11 @@ namespace {
     std::optional<luciole::ThumbnailCacheWrite> write;
     bool decodeNeeded = false;
   };
-  bool hasBuiltinProvider(std::string_view mime) {
+  bool hasBuiltinProvider(std::string_view mime, luciole::DocumentFormat document) {
     return mime.starts_with("image/")
         || mime.starts_with("video/")
         || mime.starts_with("audio/")
-        || mime == "application/pdf";
+        || document != luciole::DocumentFormat::None;
   }
   LoadResult load(
       const luciole::DirectoryEntry& source, int side, const luciole::ThumbnailOptions& options,
@@ -84,7 +84,8 @@ namespace {
     using namespace luciole;
     LoadResult result;
     const auto& mime = *source.contentType;
-    const bool builtin = hasBuiltinProvider(mime);
+    const auto document = previewDocumentFormat(mime, source.name);
+    const bool builtin = hasBuiltinProvider(mime, document);
     if (!builtin && !thumbnailers.contains(mime)) {
       return result;
     }
@@ -107,7 +108,7 @@ namespace {
     if (options.policy == ThumbnailPolicy::Local && networkFilesystem(*native)) {
       return result;
     }
-    const bool media = mime.starts_with("video/") || mime.starts_with("audio/");
+    const bool media = document == DocumentFormat::None && (mime.starts_with("video/") || mime.starts_with("audio/"));
     const luciole::Fd file(::open(native->c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     struct stat before{};
     if (!file.valid()
@@ -169,8 +170,8 @@ namespace {
       return result;
     }
     std::expected<LoadedImageFile, std::string> decoded = std::unexpected("no thumbnail decoder");
-    if (builtin && (mime.starts_with("image/") || !insideCache)) {
-      decoded = renderThumbnailProvider(file.get(), mime, side, options, cancel, purpose, page);
+    if (builtin && ((document == DocumentFormat::None && mime.starts_with("image/")) || !insideCache)) {
+      decoded = renderThumbnailProvider(file.get(), mime, side, options, cancel, purpose, page, source.name);
     }
     if (!decoded && page == 1 && !insideCache && !videoPreview && !g_cancellable_is_cancelled(cancel)) {
       auto installed = thumbnailers.render(file.get(), mime, source.name, side, cancel);
@@ -651,13 +652,14 @@ std::shared_ptr<const luciole::FileIconImage> luciole::ThumbnailService::request
   const auto& mime = source.contentType;
   const auto location = source.location();
   const auto policy = purpose == ThumbnailPurpose::Preview ? ThumbnailPolicy::All : state.options.policy;
+  const auto document = mime ? previewDocumentFormat(*mime, source.name) : DocumentFormat::None;
   if (policy == ThumbnailPolicy::Never
       || state.clearing
       || !mime
       || documentPage < 1
       || (documentPage > 1
-          && (*mime != "application/pdf" || purpose != ThumbnailPurpose::Preview || !location.isNative()))
-      || (state.thumbnailers && !hasBuiltinProvider(*mime) && !state.thumbnailers->contains(*mime))
+          && (document == DocumentFormat::None || purpose != ThumbnailPurpose::Preview || !location.isNative()))
+      || (state.thumbnailers && !hasBuiltinProvider(*mime, document) && !state.thumbnailers->contains(*mime))
       || source.type != luciole::FileType::Regular
       || source.symlink
       || !source.modifiedSeconds
@@ -666,7 +668,7 @@ std::shared_ptr<const luciole::FileIconImage> luciole::ThumbnailService::request
     return {};
   }
   const auto sizePurpose =
-      mime->starts_with("image/") || *mime == "application/pdf" ? purpose : ThumbnailPurpose::Thumbnail;
+      mime->starts_with("image/") || document != DocumentFormat::None ? purpose : ThumbnailPurpose::Thumbnail;
   const int side = pixelSizeClass(pixels, sizePurpose);
   const auto key = cacheKey(source, side, purpose, documentPage);
   auto found = state.cache.find(key);

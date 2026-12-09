@@ -14,19 +14,21 @@ It shows essential facts such as size, dimensions, format and duration when avai
 
 Select one item and press `Space`. Press `Space` or `Escape` to close it.
 
-In Quick Preview, `Left` and `Right` step one item. When the preview has no scrollable text or PDF pages, `Up` and `Down` step through the files using the current layout.
+In Quick Preview, `Left` and `Right` step one item. When the preview has no scrollable text or document pages, `Up` and `Down` step through the files using the current layout.
 
 When a text preview is long enough to scroll, `Up`, `Down`, `Page Up`, `Page Down`, `Home` and `End` scroll its contents. Click the text first to use these keys in the side preview.
 
-Use the zoom buttons or hold `Ctrl` while scrolling over text, an image or a PDF page. `Ctrl+Plus` and `Ctrl+Minus` also adjust the zoom. Click the percentage to reset it to 100%. Each pane keeps separate text and image zoom levels for the side preview and Quick Preview. Drag an enlarged image or PDF page to see the area outside the preview.
+Use the zoom buttons or hold `Ctrl` while scrolling over text, an image or a document page. `Ctrl+Plus` and `Ctrl+Minus` also adjust the zoom. Click the percentage to reset it to 100%. Each pane keeps separate text and image zoom levels for the side preview and Quick Preview. Drag an enlarged image or document page to see the area outside the preview.
 
 For text files, use **Expand text preview** in the header to give the text more room. Use the same button to collapse it.
 
-Images, video stills or embedded video covers, PDF pages and embedded audio artwork depend on available decoders and helpers. Video previews show a still image. See [optional features](installation.md#optional-features).
+Images, video stills or embedded video covers, document pages and embedded audio artwork depend on available decoders and helpers. Video previews show a still image. See [optional features](installation.md#optional-features).
 
-## Turn PDF pages
+## Turn document pages
 
-Multi-page PDFs show a page counter and arrows. Scroll over the page or use `Up`, `Down`, `Page Up` and `Page Down` to turn pages. `Home` and `End` jump to the first and last page. Click the page first to use these keys in the side preview. The side preview and Quick Preview keep their own page positions while you view the same file.
+Multi-page PDFs, e-books, comics and scans show a page counter and arrows. Scroll over the page or use `Up`, `Down`, `Page Up` and `Page Down` to turn pages. `Home` and `End` jump to the first and last page. Click the page first to use these keys in the side preview. The side preview and Quick Preview keep their own page positions while you view the same file.
+
+Local previews cover PDF, EPUB, MOBI, PRC, AZW, AZW3, FB2, FB2.ZIP, CBZ, CBT, XPS, OpenXPS and DjVu. Luciole gives reflowable books a fixed page layout so resizing or zooming keeps your place. MuPDF and DjVuLibre run inside Bubblewrap for their document formats. Encrypted books that require a password or DRM unlock may be unavailable.
 
 ## Use custom thumbnailers
 

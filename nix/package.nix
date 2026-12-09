@@ -40,6 +40,8 @@
   bat,
   bubblewrap,
   poppler-utils,
+  mupdf-headless,
+  djvulibre,
   _7zz,
   nlohmann_json,
   tomlplusplus,
@@ -182,14 +184,16 @@ stdenv.mkDerivation (finalAttrs: {
   mesonBuildType = "release";
   postFixup = ''
     wrapProgram "$out/bin/luciole" \
+      --prefix PATH : "${lib.makeBinPath [ bubblewrap ]}" \
       --suffix PATH : "${
         lib.makeBinPath [
           xdg-terminal-exec
           ffmpeg
           ffmpegthumbnailer
           bat
-          bubblewrap
           poppler-utils
+          mupdf-headless
+          djvulibre
           _7zz
         ]
       }" \

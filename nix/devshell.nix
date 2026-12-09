@@ -23,6 +23,8 @@ pkgs.mkShell {
     bat
     bubblewrap
     poppler-utils
+    mupdf-headless
+    djvulibre
     _7zz
   ];
 

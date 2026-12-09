@@ -12,6 +12,7 @@
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "render/render_context.h"
+#include "thumbnails/document_provider.h"
 #include "thumbnails/preview_service.h"
 #include "thumbnails/thumbnail_service.h"
 #include "ui/browser/action_shortcuts.h"
@@ -55,8 +56,11 @@ void PreviewController::sync() {
     m_preview.clear();
     return;
   }
-  const auto documentLocation =
-      entry && entry->contentType == "application/pdf" ? std::optional(entry->location()) : std::nullopt;
+  const auto documentLocation = entry
+          && entry->contentType
+          && luciole::previewDocumentFormat(*entry->contentType, entry->name) != luciole::DocumentFormat::None
+      ? std::optional(entry->location())
+      : std::nullopt;
   if (documentLocation != m_documentLocation) {
     m_documentLocation = documentLocation;
     m_sideDocumentPage = m_quickDocumentPage = 1;

@@ -8,6 +8,11 @@
 #include <vector>
 
 namespace luciole {
+  // Isolate helpers with a read-only view of descriptor 3 and their runtime. Extra mounts are chosen by the caller.
+  std::vector<std::string> sandboxProviderCommand(
+      const std::string& sandbox, const std::vector<std::string>& command, const std::string& input,
+      std::vector<std::string> mounts = {}
+  );
   // Private writable memory per helper. This, not a pixel count, bounds how large a source image can be decoded.
   inline constexpr std::uint64_t kProviderMemoryBytes = 768U * 1024U * 1024U;
   // Worker-only execution with descriptor 3 as input and CPU, memory, time and file limits.

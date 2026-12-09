@@ -256,3 +256,54 @@ luciole::MetadataFields luciole::parsePdfMetadata(std::string_view data) {
   }
   return fields;
 }
+
+luciole::MetadataFields luciole::parseDocumentMetadata(DocumentFormat format, std::string_view data) {
+  if (format == DocumentFormat::Pdf) {
+    return parsePdfMetadata(data);
+  }
+  MetadataFields fields;
+  if (format == DocumentFormat::DjVu) {
+    const auto newline = data.find('\n');
+    const auto count = data.substr(0, newline);
+    int pages = 0;
+    const auto parsed = std::from_chars(count.data(), count.data() + count.size(), pages);
+    if (parsed.ec == std::errc{} && parsed.ptr == count.data() + count.size() && pages > 0) {
+      add(fields, i18n::tr("properties.document.pages"), count, true, MetadataRole::DocumentPages);
+    }
+    if (newline != std::string_view::npos) {
+      data.remove_prefix(newline + 1);
+      while (!data.empty()) {
+        const auto end = data.find('\n');
+        const auto line = data.substr(0, end);
+        const auto tab = line.find('\t');
+        const auto key = line.substr(0, tab);
+        if (tab != std::string_view::npos && (key == "title" || key == "author")) {
+          const auto value = Json::parse(line.substr(tab + 1), nullptr, false);
+          if (value.is_string()) {
+            add(fields, key == "title" ? i18n::tr("properties.media.title") : i18n::tr("properties.document.author"),
+                value.get_ref<const std::string&>(), false);
+          }
+        }
+        if (end == std::string_view::npos) {
+          break;
+        }
+        data.remove_prefix(end + 1);
+      }
+    }
+    return fields;
+  }
+  const auto info = Json::parse(data, nullptr, false);
+  if (const auto pages = number(info, "pages");
+      pages && *pages >= 1 && *pages <= INT32_MAX && std::floor(*pages) == *pages) {
+    add(fields, i18n::tr("properties.document.pages"), std::format("{:.0f}", *pages), true,
+        MetadataRole::DocumentPages);
+  }
+  const auto width = number(info, "width");
+  const auto height = number(info, "height");
+  if (width && height && *width > 0 && *height > 0) {
+    add(fields, i18n::tr("properties.document.page-size"), std::format("{:.0f} × {:.0f} pts", *width, *height));
+  }
+  add(fields, i18n::tr("properties.media.title"), text(info, "title"), false);
+  add(fields, i18n::tr("properties.document.author"), text(info, "author"), false);
+  return fields;
+}

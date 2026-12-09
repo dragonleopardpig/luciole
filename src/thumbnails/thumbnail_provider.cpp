@@ -363,11 +363,14 @@ namespace {
 
 std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
     int sourceFd, const std::string& mime, int side, const ThumbnailOptions& options, GCancellable* cancellable,
-    ThumbnailPurpose purpose, int documentPage
+    ThumbnailPurpose purpose, int documentPage, std::string_view name
 ) {
-  const bool image = mime.starts_with("image/");
-  const bool pdf = mime == "application/pdf";
-  if (side < 1 || side > (image || (pdf && purpose == ThumbnailPurpose::Preview) ? kMaxPreviewImageSide : 1024)) {
+  const auto document = previewDocumentFormat(mime, name);
+  const bool image = document == DocumentFormat::None && mime.starts_with("image/");
+  if (side < 1
+      || side
+          > (image || (document != DocumentFormat::None && purpose == ThumbnailPurpose::Preview) ? kMaxPreviewImageSide
+                                                                                                 : 1024)) {
     return std::unexpected("invalid preview size");
   }
   const std::size_t outputLimit = image
@@ -385,9 +388,12 @@ std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
       std::filesystem::remove_all(path, error);
     }
   } cleanup{directory};
-  const auto output = directory / (mime.starts_with("image/") ? "result.rgba" : "result.png");
+  if (document != DocumentFormat::None && document != DocumentFormat::Pdf) {
+    return renderDocumentProvider(document, sourceFd, directory, side, documentPage, outputLimit, cancellable);
+  }
+  const auto output = directory / (image ? "result.rgba" : "result.png");
   std::expected<void, std::string> success = std::unexpected("no supported thumbnail provider");
-  if (mime.starts_with("image/")) {
+  if (image) {
     // Glycin transfers source pixels through a memfd before scaling. RLIMIT_FSIZE applies there too, so it allows
     // any frame that fits the helper memory limit. The private result remains separately validated against
     // outputLimit and the requested dimensions.
@@ -400,7 +406,7 @@ std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
          std::to_string(static_cast<std::uint64_t>(options.maxFileMiB) * 1024U * 1024U), mime, output.native()},
         sourceFd, cancellable, fileLimit, 2
     );
-  } else if (pdf) {
+  } else if (document == DocumentFormat::Pdf) {
     success = runProviderProcess(
         {"pdftoppm", "-f", std::to_string(documentPage), "-l", std::to_string(documentPage), "-singlefile", "-scale-to",
          std::to_string(side), "-png", "-q", "/proc/self/fd/3", (directory / "result").native()},
@@ -445,7 +451,7 @@ std::expected<LoadedImageFile, std::string> luciole::renderThumbnailProvider(
   if (!encoded) {
     return std::unexpected("thumbnail provider exceeded output limits");
   }
-  if (mime.starts_with("image/")) {
+  if (image) {
     return readThumbnailWorkerResult(std::move(*encoded), side);
   }
   auto decoded = readThumbnailPng(*encoded, side);
