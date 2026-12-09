@@ -21,6 +21,7 @@ public:
   explicit TrashController(PageContext& page);
 
   void trashItems(const std::vector<luciole::DirectoryEntry>& targets);
+  void trashByExtension(const luciole::DirectoryEntry& target);
   // Moves arbitrary native locations to Trash without requiring browser-model selection identity (e.g. Disk Usage).
   // Returns the started job's id, or nullopt if validation failed or the job could not start.
   std::optional<luciole::JobId> trashLocations(std::vector<luciole::Location> sources);
@@ -44,10 +45,14 @@ private:
   bool canTrashItems(const std::vector<luciole::DirectoryEntry>& targets) const;
   void confirmEmptyTrash();
   void syncEmptyTrash();
+  void confirmExtensionTrash();
+  void syncExtensionTrash();
 
   PageContext& m_page;
   // The deletion the confirmation dialog shows, until it is confirmed or the dialog closes.
   std::shared_ptr<OperationJob> m_emptyTrash;
+  std::shared_ptr<OperationJob> m_extensionTrash;
+  bool m_extensionTrashDirty = false;
   bool m_emptyTrashDirty = false;
   bool m_trashUnavailable = false;
   // Only the originating page offers a fallback, and navigation retires a deferred offer.
@@ -58,4 +63,7 @@ private:
   Label* m_emptyTrashSize = nullptr;
   Button* m_emptyTrashConfirm = nullptr;
   Flex* m_emptyTrashButtonRow = nullptr;
+  Label* m_extensionTrashMessage = nullptr;
+  Button* m_extensionTrashConfirm = nullptr;
+  Flex* m_extensionTrashButtonRow = nullptr;
 };

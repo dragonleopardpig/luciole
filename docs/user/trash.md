@@ -6,6 +6,8 @@ Move files to Trash, restore them, or delete them permanently.
 
 Press `Delete` or choose **Move to Trash** to send the selected native items to Trash when Trash is available. This also works on search results from different folders: only the selected items move, and the search stays active.
 
+Right-click one native file and choose **Move All .ext Files to Trash…** to find regular files and links with the same final extension in its folder. The match ignores case and includes hidden files with that extension. Check the folder and match count before confirming. The operation keeps the list it prepared for that confirmation. Subfolders and files added while the confirmation is open stay in place.
+
 To find what takes up space before cleaning up, use [Disk Usage](disk-usage.md).
 
 You can also drag native files and folders onto **Trash** in Places, including from another Luciole window. Copy-only drags, `Ctrl` copy, `Alt` action choices, remote files and archive extractions are rejected.

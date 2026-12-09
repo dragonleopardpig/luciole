@@ -1810,6 +1810,8 @@ void BrowserPage::runAction(
       {Action::CreateLink,
        [](BrowserPage& page, const Call& call) { page.m_createController.openLinkDialog(call.targets.front()); }},
       {Action::Trash, [](BrowserPage& page, const Call& call) { page.m_trashController.trashItems(call.targets); }},
+      {Action::TrashExtension,
+       [](BrowserPage& page, const Call& call) { page.m_trashController.trashByExtension(call.targets.front()); }},
       {Action::Restore, [](BrowserPage& page, const Call& call) { page.m_trashController.restore(call.targets); }},
       {Action::DeletePermanently,
        [](BrowserPage& page, const Call& call) { page.m_trashController.deleteItems(call.targets); }},

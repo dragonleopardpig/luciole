@@ -65,6 +65,7 @@ namespace luciole {
     Rename,
     CreateLink,
     Trash,
+    TrashExtension,
     Restore,
     DeletePermanently,
     Properties,

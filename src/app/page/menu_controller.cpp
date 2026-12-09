@@ -22,6 +22,8 @@
 #include "core/deferred_call.h"
 #include "fs/archive_type.h"
 #include "fs/entry_access.h"
+#include "fs/filename.h"
+#include "fs/name_matching.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "platform/terminal_launcher.h"
@@ -350,6 +352,13 @@ std::vector<ContextMenuControlEntry> MenuController::itemMenuEntries(const lucio
   );
   for (const auto action : deletion) {
     add(action);
+    if (action == Action::Trash && single && m_page.actionState(Action::TrashExtension, request).enabled) {
+      add(Action::TrashExtension);
+      entries.back().label = i18n::tr(
+          luciole::ActionRegistry::definition(Action::TrashExtension).labelKey, "extension",
+          luciole::foldedDisplayText(std::string(luciole::filenameExtension(single->name)))
+      );
+    }
   }
   addSeparator(entries);
   add(Action::Properties);

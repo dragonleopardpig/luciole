@@ -1437,6 +1437,25 @@ namespace {
     }
     TEST_CHECK(completions == 3 && fs::exists(fixture.root / "keep"));
   }
+  void pageTrashWaitsForConfirmation(Pump& pump) {
+    Fixture fixture;
+    fixture.write("file.txt");
+    Workspace workspace;
+    const auto job = workspace.hub.create<luciole::TrashService>(workspace.page, JobScope::Page);
+    auto& service = job->service<luciole::TrashService>();
+    TEST_CHECK(service.prepareExtension(fixture.at("file.txt")));
+    pump.until([&] { return !service.busy(); });
+    workspace.hub.update(workspace.window);
+    TEST_CHECK(service.canTrash() && fs::exists(fixture.root / "file.txt"));
+    fs::remove(fixture.root / "file.txt");
+    workspace.hub.follow(*job);
+    workspace.hub.update(workspace.window);
+    TEST_CHECK(service.snapshot().status == luciole::TrashStatus::Trashing);
+    pump.until([&] { return !service.busy(); });
+    TEST_CHECK(service.snapshot().status == luciole::TrashStatus::Finished);
+    TEST_CHECK(service.snapshot().results.size() == 1);
+    TEST_CHECK(service.snapshot().results.front().outcome == luciole::TrashOutcome::Failed);
+  }
   void batchArchiveActivity(Pump& pump) {
     Fixture fixture;
     fixture.write("alpha");
@@ -1668,6 +1687,7 @@ int main(int argc, char** argv) {
   meteredArchiveActivity(pump);
   batchArchiveActivity(pump);
   preparedJobCompletion(pump);
+  pageTrashWaitsForConfirmation(pump);
   boundedReports(pump);
   batchRenameHistory(pump);
   renameHistoryReplacement(pump);

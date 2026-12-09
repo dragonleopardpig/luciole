@@ -99,6 +99,43 @@ namespace {
   private:
     GlibPollSource m_source;
   };
+  void extensionBatch(const Fixture& fixture, Pump& pump) {
+    const auto parent = fixture.folder("extension-batch");
+    write(parent / "first.TXT", "first");
+    write(parent / ".hidden.txt", "hidden");
+    fs::create_symlink("different.bin", parent / "linked.tXt");
+    write(parent / "different.bin", "other extension");
+    write(parent / ".txt", "no extension");
+    fs::create_directory(parent / "directory.txt");
+    write(parent / "directory.txt/inside.txt", "nested");
+    TEST_CHECK(::mkfifo((parent / "pipe.txt").c_str(), 0600) == 0);
+
+    luciole::TrashService service;
+    TEST_CHECK(!service.prepareExtension(location(parent / ".txt")));
+    TEST_CHECK(service.prepareExtension(location(parent / "first.TXT")));
+    pump.until([&] { return !service.busy(); });
+    TEST_CHECK(service.canTrash() && service.snapshot().results.size() == 3);
+    service.cancel();
+    TEST_CHECK(!service.trash() && read(parent / "first.TXT") == "first");
+
+    TEST_CHECK(service.prepareExtension(location(parent / "first.TXT")));
+    pump.until([&] { return !service.busy(); });
+    TEST_CHECK(service.canTrash() && service.snapshot().results.size() == 3);
+    write(parent / "later.txt", "appeared after confirmation was prepared");
+    pump.trash(service);
+    TEST_CHECK(!fs::exists(parent / "first.TXT") && !fs::exists(parent / ".hidden.txt"));
+    TEST_CHECK(!fs::is_symlink(parent / "linked.tXt"));
+    TEST_CHECK(fs::exists(parent / "later.txt") && fs::exists(parent / "pipe.txt") && fs::exists(parent / ".txt"));
+    TEST_CHECK(read(parent / "different.bin") == "other extension");
+    TEST_CHECK(read(parent / "directory.txt/inside.txt") == "nested");
+
+    const auto receipt = service.takeReceipt();
+    TEST_CHECK(receipt && receipt->records().size() == 3);
+    TEST_CHECK(service.replay(receipt));
+    pump.until([&] { return !service.busy(); });
+    TEST_CHECK(read(parent / "first.TXT") == "first" && read(parent / ".hidden.txt") == "hidden");
+    TEST_CHECK(fs::is_symlink(parent / "linked.tXt"));
+  }
   void preservesRecoverableContent(const Fixture& fixture, Pump& pump) {
     const auto parent = fixture.folder("content");
     const auto file = parent / "résumé 文 #%.txt";
@@ -643,6 +680,7 @@ int main() {
   try {
     Fixture fixture;
     Pump pump;
+    extensionBatch(fixture, pump);
     preservesRecoverableContent(fixture, pump);
     multipleParents(fixture, pump);
     recursiveSearchSelection(fixture, pump);

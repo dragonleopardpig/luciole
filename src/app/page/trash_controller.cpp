@@ -8,7 +8,9 @@
 #include "core/input/key_symbols.h"
 #include "core/ui_phase.h"
 #include "fs/entry_access.h"
+#include "fs/filename.h"
 #include "fs/gio_ptr.h"
+#include "fs/name_matching.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "render/scene/input_dispatcher.h"
@@ -46,6 +48,99 @@ void TrashController::trashItems(const std::vector<luciole::DirectoryEntry>& tar
     sources.push_back(target.location());
   }
   (void)trashLocations(std::move(sources));
+}
+
+void TrashController::trashByExtension(const luciole::DirectoryEntry& target) {
+  const auto source = target.location();
+  const auto parent = source.parent();
+  const auto path = parent ? parent->nativePath() : std::nullopt;
+  if (!path || !m_page.targetsCurrent({target})) {
+    m_page.actionError(i18n::tr("trash.error.not-trashable"));
+    return;
+  }
+  m_page.cancelDrag();
+  const auto extension = luciole::foldedDisplayText(std::string(luciole::filenameExtension(target.name)));
+  const auto title = i18n::tr("actions.trash.move-extension", "extension", extension);
+  const float width = m_page.dialogWidth(DialogWidth::Small);
+  Label* message = nullptr;
+  Button* confirm = nullptr;
+  Flex* buttonRow = nullptr;
+  auto root = ui::column(
+      {.align = FlexAlign::Stretch}, luciole::dialogHeader(title, "trash", [this] { m_page.dismissPopup(); }),
+      ui::label(
+          {.text = luciole::filenameDisplayText(*path),
+           .maxWidth = width - 24.0F,
+           .maxLines = 2,
+           .configure = [](Label& label) { label.setUseMarkup(false); }}
+      ),
+      ui::label(
+          {.out = &message,
+           .text = i18n::tr("trash.extension.scanning"),
+           .maxWidth = width - 24.0F,
+           .maxLines = 4,
+           .configure = [](Label& label) { label.setUseMarkup(false); }}
+      ),
+      ui::row(
+          {.out = &buttonRow, .align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceSm},
+          ui::button({.text = i18n::tr("common.cancel"), .onClick = [this] { m_page.dismissPopup(); }}),
+          ui::button(
+              {.out = &confirm,
+               .text = i18n::tr("actions.trash.move"),
+               .enabled = false,
+               .variant = ButtonVariant::Destructive,
+               .onClick = [this] { confirmExtensionTrash(); }}
+          )
+      )
+  );
+  luciole::applyDialogStyle(*root);
+  m_page.showDialog(std::move(root), DialogWidth::Small);
+  if (!m_page.popupSurface()) {
+    return;
+  }
+  m_extensionTrashMessage = message;
+  m_extensionTrashConfirm = confirm;
+  m_extensionTrashButtonRow = buttonRow;
+  m_page.activePopup().bind(ActivePopup::Kind::TrashExtension, [this] {
+    if (const auto job = std::exchange(m_extensionTrash, nullptr)) {
+      job->cancel();
+    }
+    m_extensionTrashMessage = nullptr;
+    m_extensionTrashConfirm = nullptr;
+    m_extensionTrashButtonRow = nullptr;
+  });
+  m_extensionTrash = m_page.jobs().create<luciole::TrashService>(JobScope::Page);
+  if (!m_extensionTrash->service<luciole::TrashService>().prepareExtension(source)) {
+    message->setText(i18n::tr("trash.error.not-trashable"));
+  }
+}
+
+void TrashController::confirmExtensionTrash() {
+  if (!m_extensionTrash || !m_extensionTrash->service<luciole::TrashService>().canTrash()) {
+    return;
+  }
+  const auto job = std::exchange(m_extensionTrash, nullptr);
+  m_page.jobs().follow(*job);
+  m_extensionTrashConfirm->setEnabled(false);
+  m_page.dismissPopup();
+}
+
+void TrashController::syncExtensionTrash() {
+  if (!m_extensionTrash || !m_extensionTrashConfirm) {
+    return;
+  }
+  const auto& service = m_extensionTrash->service<luciole::TrashService>();
+  const auto& snapshot = service.snapshot();
+  if (snapshot.status == luciole::TrashStatus::Ready) {
+    m_extensionTrashMessage->setText(i18n::trp("trash.extension.matches", static_cast<long>(snapshot.results.size())));
+  } else if (snapshot.status == luciole::TrashStatus::Error) {
+    m_extensionTrashMessage->setText(
+        i18n::tr("trash.extension.scan-failed", "error", luciole::fileErrorText(snapshot.error))
+    );
+  } else if (snapshot.status == luciole::TrashStatus::Cancelled) {
+    m_page.dismissPopup();
+  }
+  m_extensionTrashConfirm->setEnabled(service.canTrash());
+  m_page.popupSurface()->requestLayout();
 }
 
 std::optional<luciole::JobId> TrashController::trashLocations(std::vector<luciole::Location> sources) {
@@ -216,21 +311,20 @@ TrashController::openEmptyTrash(std::optional<std::vector<luciole::DirectoryEntr
 }
 
 bool TrashController::key(const KeyboardEvent& event) {
-  if (m_page.activePopup().kind() == ActivePopup::Kind::EmptyTrash
-      && !m_page.popupDispatcher().focusedArea()
-      && event.pressed
-      && !event.preedit
-      && event.modifiers == 0
-      && KeySymbol::isEnter(event.sym)) {
+  const auto kind = m_page.activePopup().kind();
+  if ((kind != ActivePopup::Kind::EmptyTrash && kind != ActivePopup::Kind::TrashExtension)
+      || !event.pressed
+      || event.preedit
+      || event.modifiers != 0) {
+    return false;
+  }
+  if (!m_page.popupDispatcher().focusedArea() && KeySymbol::isEnter(event.sym)) {
     m_page.dismissPopup();
     return true;
   }
-  if (m_page.activePopup().kind() == ActivePopup::Kind::EmptyTrash
-      && event.pressed
-      && !event.preedit
-      && event.modifiers == 0
-      && (KeySymbol::isLeft(event.sym) || KeySymbol::isRight(event.sym))) {
-    m_page.popupDispatcher().cycleTabFocusInSubtree(m_emptyTrashButtonRow, KeySymbol::isLeft(event.sym));
+  if (KeySymbol::isLeft(event.sym) || KeySymbol::isRight(event.sym)) {
+    auto* row = kind == ActivePopup::Kind::EmptyTrash ? m_emptyTrashButtonRow : m_extensionTrashButtonRow;
+    m_page.popupDispatcher().cycleTabFocusInSubtree(row, KeySymbol::isLeft(event.sym));
     return true;
   }
   return false;
@@ -247,6 +341,9 @@ void TrashController::confirmEmptyTrash() {
 }
 
 void TrashController::onFrame() {
+  if (std::exchange(m_extensionTrashDirty, false)) {
+    syncExtensionTrash();
+  }
   if (std::exchange(m_emptyTrashDirty, false)) {
     syncEmptyTrash();
   }
@@ -348,6 +445,10 @@ void TrashController::syncEmptyTrash() {
 }
 
 void TrashController::trashChanged(OperationJob& job) {
+  if (&job == m_extensionTrash.get()) {
+    m_extensionTrashDirty = true;
+    return;
+  }
   const auto& trash = job.service<luciole::TrashService>();
   const auto& snapshot = trash.snapshot();
   // OperationHub::update() starts a prepared move.

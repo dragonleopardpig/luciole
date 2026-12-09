@@ -1,7 +1,9 @@
 #include "operations/trash_service.h"
 
 #include "fs/background_job.h"
+#include "fs/filename.h"
 #include "fs/gio_interop.h"
+#include "fs/name_matching.h"
 #include "fs/posix_fd.h"
 #include "fs/system_mounts.h"
 #include "i18n/i18n.h"
@@ -12,6 +14,7 @@
 #include <atomic>
 #include <cerrno>
 #include <climits>
+#include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
 #include <map>
@@ -85,6 +88,9 @@ namespace {
     bool finished = false;
     std::shared_ptr<const luciole::TrashReceipt> receipt = nullptr;
   };
+  struct CloseDirectory {
+    void operator()(DIR* entries) const { ::closedir(entries); }
+  };
 } // namespace
 
 struct luciole::TrashService::State {
@@ -130,6 +136,9 @@ struct luciole::TrashService::State {
             owner->prepared.reset();
           } else {
             owner->prepared = std::move(result->prepared);
+            if (!result->results.empty()) {
+              owner->snapshot.results = std::move(result->results);
+            }
             owner->snapshot.status = TrashStatus::Ready;
           }
           owner->notify();
@@ -259,6 +268,82 @@ bool luciole::TrashService::prepare(const Location& parent, std::vector<Location
 }
 bool luciole::TrashService::prepare(std::vector<Location> sources) {
   return prepareSources(std::nullopt, std::move(sources));
+}
+bool luciole::TrashService::prepareExtension(const Location& source) {
+  const auto path = source.nativePath();
+  const auto folder = source.parent();
+  if (busy() || !path || !folder || !folder->isNative()) {
+    return false;
+  }
+  const auto selected = std::filesystem::path(*path).filename().native();
+  const auto extension = filenameExtension(selected);
+  if (extension.empty() || !g_utf8_validate(extension.data(), static_cast<gssize>(extension.size()), nullptr)) {
+    return false;
+  }
+
+  m_state->begin(TrashStatus::Preparing, {});
+  State::launch(
+      m_state,
+      [folder = *folder, selected, suffix = foldedDisplayText(std::string(extension))](const CancelToken& token) {
+        const auto mount = openSystemMount(folder, token, true);
+        const auto parent = std::make_shared<Parent>(*folder.nativePath());
+        // Open the enumeration relative to the pinned parent so a renamed folder cannot change the batch.
+        const int fd = ::openat(parent->directory.get(), ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (fd < 0) {
+          throwErrno(errno);
+        }
+        const std::unique_ptr<DIR, CloseDirectory> entries(::fdopendir(fd));
+        if (!entries) {
+          const int error = errno;
+          ::close(fd);
+          throwErrno(error);
+        }
+
+        auto prepared = std::make_shared<Prepared>();
+        prepared->parents.emplace(parent->path, parent);
+        auto referenceFound = false;
+        std::vector<TrashResult> results;
+        while (!token.cancelled()) {
+          errno = 0;
+          const auto* entry = ::readdir(entries.get());
+          if (entry == nullptr) {
+            if (errno != 0) {
+              throwErrno(errno);
+            }
+            break;
+          }
+          const std::string name(entry->d_name);
+          const auto ext = filenameExtension(name);
+          if (ext.empty()
+              || !g_utf8_validate(ext.data(), static_cast<gssize>(ext.size()), nullptr)
+              || foldedDisplayText(std::string(ext)) != suffix) {
+            continue;
+          }
+          if (entry->d_type != DT_UNKNOWN && entry->d_type != DT_REG && entry->d_type != DT_LNK) {
+            continue;
+          }
+          auto target = std::make_unique<Target>(folder.child(name), name, parent);
+          const auto mode = statFd(target->item.get()).st_mode;
+          if (!S_ISREG(mode) && !S_ISLNK(mode)) {
+            continue;
+          }
+          if (prepared->targets.size() == 4096) {
+            throwFileError(FileErrorKind::InvalidArgument, i18n::tr("trash.extension.too-many"));
+          }
+          referenceFound = referenceFound || name == selected;
+          results.push_back({target->location, TrashOutcome::Cancelled, {}});
+          prepared->targets.push_back(std::move(target));
+        }
+        if (token.cancelled()) {
+          return Reply{};
+        }
+        if (!referenceFound) {
+          throwFileError(FileErrorKind::Changed, i18n::tr("trash.move.item-replaced"));
+        }
+        return Reply{.prepared = std::move(prepared), .results = std::move(results)};
+      }
+  );
+  return true;
 }
 bool luciole::TrashService::prepareSources(const std::optional<Location>& parent, std::vector<Location> sources) {
   if (busy() || sources.empty() || sources.size() > 4096) {

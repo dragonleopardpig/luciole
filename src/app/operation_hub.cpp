@@ -307,8 +307,7 @@ void OperationHub::update(std::optional<luciole::WindowId> preferred) {
   }
   std::vector<std::shared_ptr<OperationJob>> prepared;
   for (const auto& [id, job] : m_jobs) {
-    (void)id;
-    if (job->kind() == JobKind::Trash && job->service<luciole::TrashService>().canTrash()) {
+    if (job->kind() == JobKind::Trash && m_routing.following(id) && job->service<luciole::TrashService>().canTrash()) {
       prepared.push_back(job);
     }
   }

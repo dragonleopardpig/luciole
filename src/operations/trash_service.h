@@ -37,6 +37,8 @@ namespace luciole {
     bool prepare(const Location& parent, std::vector<Location> sources);
     // Native drag payloads can span containing folders; preparation pins each one before any move.
     bool prepare(std::vector<Location> sources);
+    // Snapshots case-insensitive extension matches alongside a native file, ready for confirmation.
+    bool prepareExtension(const Location& source);
     bool trash();
     // Undo restores the items still in Trash; once all are restored, Redo moves them back to Trash. Every item is
     // checked before the first one moves.

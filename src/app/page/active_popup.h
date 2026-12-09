@@ -16,6 +16,7 @@ public:
     Settings,
     PatternSelection,
     EmptyTrash,
+    TrashExtension,
     ClearRecent,
     CreateItem,
     Link,

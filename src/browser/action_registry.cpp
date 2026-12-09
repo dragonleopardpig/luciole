@@ -2,10 +2,12 @@
 
 #include "fs/archive_type.h"
 #include "fs/entry_access.h"
+#include "fs/filename.h"
 #include "fs/transfer_types.h"
 
 #include <algorithm>
 #include <array>
+#include <glib.h>
 
 namespace {
   using A = luciole::BrowserAction;
@@ -693,6 +695,22 @@ namespace {
        .keybind = K::Trash,
        .scope = S::Targets,
        .rule = [](const C& c, const R& r) { return renameOrTrash(c, r, false); }},
+      {.action = A::TrashExtension,
+       .labelKey = "actions.trash.move-extension",
+       .glyph = "trash",
+       .scope = S::Targets,
+       .destructive = true,
+       .rule = [](const C& c, const R& r) {
+         if (!single(r) || !all(c, r, [](const DirectoryEntry& entry) {
+               const auto extension = luciole::filenameExtension(entry.name);
+               return (entry.type == FileType::Regular || entry.symlink) && !entry.isFolderLink()
+                   && !extension.empty()
+                   && g_utf8_validate(extension.data(), static_cast<gssize>(extension.size()), nullptr);
+             })) {
+           return unavailable("actions.trash.needs-extension");
+         }
+         return renameOrTrash(c, r, false);
+       }},
       {.action = A::Restore,
        .labelKey = "actions.trash.restore",
        .glyph = "restore",
@@ -1083,6 +1101,7 @@ bool luciole::chooserAction(BrowserAction action) {
   case A::Rename:
   case A::CreateLink:
   case A::Trash:
+  case A::TrashExtension:
   case A::Restore:
   case A::DeletePermanently:
   case A::Properties:
@@ -1203,6 +1222,7 @@ bool luciole::recentAction(BrowserAction action) {
   case A::Rename:
   case A::CreateLink:
   case A::Trash:
+  case A::TrashExtension:
   case A::Restore:
   case A::DeletePermanently:
   case A::CreateFolder:

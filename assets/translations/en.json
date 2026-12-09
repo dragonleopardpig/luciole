@@ -240,7 +240,9 @@
       "empty": "Empty Trash…",
       "loading": "Wait until Trash has finished loading.",
       "move": "Move to Trash",
+      "move-extension": "Move All .{extension} Files to Trash…",
       "needs-deletable": "Select deletable native items outside Trash.",
+      "needs-extension": "Select one native file with an extension.",
       "needs-trashed": "Select items directly in Trash first.",
       "origin-unavailable": "The original location is unavailable.",
       "origin-unavailable-some": "The original location is unavailable for one or more selected items.",
@@ -3136,6 +3138,13 @@
       "read-failed": "Could not read Trash: {error}",
       "restore-failed": "Could not restore from Trash: {error}",
       "restore-start-failed": "Could not start restoring the selection."
+    },
+    "extension": {
+      "matches": "Move {count} matching item from this folder to Trash?",
+      "matches-plural": "Move {count} matching items from this folder to Trash?",
+      "scan-failed": "Could not read the matching files: {error}",
+      "scanning": "Finding matching files in this folder…",
+      "too-many": "More than 4096 files match. Select a smaller batch to move to Trash."
     },
     "history": {
       "item-changed": "An item or its folder changed. This action can no longer be undone or redone.",

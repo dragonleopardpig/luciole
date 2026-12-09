@@ -24,6 +24,10 @@ std::size_t luciole::filenameStemLength(const std::string& name, bool directory)
   const auto dot = name.rfind('.');
   return !directory && dot != std::string::npos && dot != 0 && dot + 1 < name.size() ? dot : name.size();
 }
+std::string_view luciole::filenameExtension(const std::string& name) {
+  const auto stem = filenameStemLength(name, false);
+  return stem == name.size() ? std::string_view{} : std::string_view(name).substr(stem + 1);
+}
 std::size_t luciole::nextRenameSelectionEnd(
     const std::string& name, bool directory, std::size_t selectionStart, std::size_t selectionEnd
 ) {
