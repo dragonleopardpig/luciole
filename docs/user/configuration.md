@@ -55,6 +55,8 @@ Luciole picks the theme's drawing for the displayed size, including display scal
 
 Themes that declare `FollowsColorScheme=true` in their `index.theme` (Breeze, Tela, Colloid and others) draw recolorable parts with the `colors.toml` palette: folders take the primary color and monochrome icons the text color. Other themes keep their own colors.
 
+Choose **Settings → Appearance → Icon Pack → Strata** to use Strata icons in the file browser and file chooser. Strata uses Catppuccin Latte file type colors in light mode and Mocha in dark mode. Turn off **Strata File Type Colors** to use the active palette's accent instead. Custom folder artwork, application icons and thumbnails keep their own artwork.
+
 ## Browser preferences
 
 All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorting and grouping keys set the defaults for new pages; existing pages keep their state. Other keys apply to the whole application.
@@ -98,6 +100,8 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `color_scheme` | `"auto"` | `"auto"` uses Noctalia's current palette from `colors.toml` (built-in dark without one); `"dark"` and `"light"` use that variant, or the built-in dark or light palette when the file has none. Applies live |
 | `light_palette` | `""` | Strata palette for light mode, such as `"strata-catppuccin-latte"`. Empty follows the desktop palette. |
 | `dark_palette` | `""` | Strata palette for dark mode, such as `"strata-tokyo-night"`. Empty follows the desktop palette. |
+| `icon_pack` | `"desktop"` | `"desktop"` or `"strata"`. Applies to the browser and file chooser. |
+| `strata_brand_colors` | `true` | Use Strata file type colors. Set to `false` to use the palette accent for Strata file icons. |
 | `background_opacity` | `1.0` | `0` (clear) to `1` (opaque) for the window background; menus and dialogs stay opaque |
 | `corner_radius_scale` | `1.0` | `0` (square) to `2` (extra rounded), scaling every corner radius. Applies live |
 | `activation_mode` | `"double_click"` | `"single_click"`, `"double_click"` |

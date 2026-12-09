@@ -51,6 +51,10 @@ public:
   // the context current. Used to recover from GPU memory loss across
   // suspend/resume.
   void invalidateGlyphTexturesNextFrame() noexcept { m_glyphTexturesDirty = true; }
+  void setGlyphArtwork(CairoGlyphRenderer::Artwork artwork) {
+    m_glyphRenderer.setArtwork(std::move(artwork));
+    invalidateGlyphTexturesNextFrame();
+  }
   void invalidateGpuResourcesNextFrame() noexcept;
 
   RenderBackend& backend() noexcept { return *m_backend; }

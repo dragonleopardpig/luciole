@@ -199,6 +199,9 @@ CairoGlyphRenderer::measureGlyph(float contentScale, char32_t codepoint, float f
 
 CairoGlyphRenderer::CacheEntry*
 CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, float fontSize) {
+  if (m_textureManager == nullptr) {
+    return nullptr;
+  }
   CacheKey key;
   key.codepoint = codepoint;
   key.sizeQ = quantizeSize(fontSize);
@@ -233,6 +236,41 @@ CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, fl
 
   cairo_text_extents_t extents;
   cairo_scaled_font_glyph_extents(scaledFont, &glyph, 1, &extents);
+
+  const auto upload = [&](CacheEntry entry, const std::vector<unsigned char>& alpha) -> CacheEntry* {
+    entry.texture = m_textureManager->loadFromPixels(
+        alpha.data(), entry.pixelWidth, entry.pixelHeight, TextureDataFormat::Alpha, TextureFilter::Linear
+    );
+    if (entry.texture.id == 0) {
+      return nullptr;
+    }
+    entry.bytes = alpha.size();
+    entry.metrics = metrics_from_extents(extents, 1.0F / contentScale);
+    auto [ins, inserted] = m_cache.emplace(key, entry);
+    m_lru.push_front(ins->first);
+    ins->second.lruIt = m_lru.begin();
+    m_cacheBytes += ins->second.bytes;
+    evictIfNeeded();
+    return &ins->second;
+  };
+
+  if (m_artwork) {
+    if (const auto artwork = m_artwork(codepoint, static_cast<int>(std::ceil(rasterSize)))) {
+      cairo_scaled_font_destroy(scaledFont);
+      CacheEntry entry{};
+      entry.pixelWidth = artwork->width;
+      entry.pixelHeight = artwork->height;
+      // Keep the font's layout metrics and center the replacement on its ink rectangle.
+      entry.baselineXPx = static_cast<float>((artwork->width - extents.width) * 0.5 - extents.x_bearing);
+      entry.baselinePx = static_cast<float>((artwork->height - extents.height) * 0.5 - extents.y_bearing);
+      std::vector<unsigned char> alpha;
+      alpha.reserve(artwork->rgba.size() / 4);
+      for (std::size_t i = 3; i < artwork->rgba.size(); i += 4) {
+        alpha.push_back(artwork->rgba[i]);
+      }
+      return upload(entry, alpha);
+    }
+  }
 
   // Surface size: ceil the ink rect and add a 1px margin to protect antialiased
   // edges from clipping.
@@ -283,28 +321,7 @@ CairoGlyphRenderer::lookupOrRasterize(float contentScale, char32_t codepoint, fl
   cairo_surface_destroy(surface);
   cairo_scaled_font_destroy(scaledFont);
 
-  if (m_textureManager == nullptr) {
-    return nullptr;
-  }
-
-  entry.texture = m_textureManager->loadFromPixels(
-      tight.data(), pxWidth, pxHeight, TextureDataFormat::Alpha, TextureFilter::Linear
-  );
-  if (entry.texture.id == 0) {
-    return nullptr;
-  }
-  entry.bytes = static_cast<std::size_t>(pxWidth) * static_cast<std::size_t>(pxHeight);
-
-  const float invScale = 1.0F / contentScale;
-  entry.metrics = metrics_from_extents(extents, invScale);
-
-  auto [ins, inserted] = m_cache.emplace(key, entry);
-  m_lru.push_front(ins->first);
-  ins->second.lruIt = m_lru.begin();
-  m_cacheBytes += ins->second.bytes;
-
-  evictIfNeeded();
-  return &ins->second;
+  return upload(entry, tight);
 }
 
 void CairoGlyphRenderer::drawGlyph(

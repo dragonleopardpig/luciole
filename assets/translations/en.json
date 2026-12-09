@@ -2085,6 +2085,13 @@
       "hint": "Hidden items after visible ones",
       "label": "Hidden Last"
     },
+    "icon-pack": {
+      "brand-colors": "Strata File Type Colors",
+      "brand-hint": "Turn off to use the theme's accent color for file icons",
+      "desktop": "Desktop Icon Theme",
+      "label": "Icon Pack",
+      "strata": "Strata"
+    },
     "icon-picker": {
       "all-icons": "All Icons",
       "confirm": "Use Icon",

@@ -54,6 +54,8 @@ namespace luciole {
     ColorScheme colorScheme = ColorScheme::Auto;
     std::string lightPalette;
     std::string darkPalette;
+    IconPack iconPack = IconPack::Desktop;
+    bool strataBrandColors = true;
     double backgroundOpacity = 1.0; // 0 (clear) to 1 (opaque) for the window background.
     double cornerRadiusScale = 1.0; // 0 (square) to 2; 1 is the default rounding.
     BrowsePresentation presentation;
@@ -143,6 +145,8 @@ namespace luciole {
     ColorScheme,
     LightPalette,
     DarkPalette,
+    IconPack,
+    StrataBrandColors,
     BackgroundOpacity,
     CornerRadiusScale,
     SortBy,
@@ -276,6 +280,8 @@ namespace luciole {
     static constexpr PreferenceKey<luciole::ColorScheme> ColorScheme{Id::ColorScheme};
     static constexpr PreferenceKey<std::string> LightPalette{Id::LightPalette};
     static constexpr PreferenceKey<std::string> DarkPalette{Id::DarkPalette};
+    static constexpr PreferenceKey<luciole::IconPack> IconPack{Id::IconPack};
+    static constexpr PreferenceKey<bool> StrataBrandColors{Id::StrataBrandColors};
     static constexpr PreferenceKey<double> BackgroundOpacity{Id::BackgroundOpacity};
     static constexpr PreferenceKey<double> CornerRadiusScale{Id::CornerRadiusScale};
     static constexpr PreferenceKey<luciole::SortField> SortBy{Id::SortBy};
@@ -377,7 +383,7 @@ namespace luciole {
     std::variant<
         std::monostate, bool, int, double, SortField, Grouping, ViewMode, ViewDensity, FilenameTruncation, DateFormat,
         TimeFormat, DetailsColumnOrder, ToolbarOrder, ActivationMode, TypingMode, DropAction, ThumbnailPolicy,
-        ChooserStartFolder, ColorScheme, OperationsButton, std::string, KeybindConfig>
+        ChooserStartFolder, ColorScheme, IconPack, OperationsButton, std::string, KeybindConfig>
         m_value;
   };
 

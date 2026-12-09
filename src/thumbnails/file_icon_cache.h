@@ -3,6 +3,7 @@
 #include "fs/file_icon_source.h"
 #include "render/core/image_decoder.h"
 #include "render/core/shared_texture_cache.h"
+#include "thumbnails/strata_icons.h"
 
 #include <functional>
 #include <memory>
@@ -29,6 +30,7 @@ namespace luciole {
     FileIconCache& operator=(const FileIconCache&) = delete;
 
     std::shared_ptr<const FileIconImage> request(const FileIconSource& source, int pixels);
+    std::shared_ptr<const FileIconImage> request(const DirectoryEntry& entry, int pixels, int logicalSize, bool grid);
     SharedTextureCache& textures() { return m_textures; }
     void imageChanged();
     void invalidate();
@@ -36,8 +38,11 @@ namespace luciole {
     // SVG icons under one of `roots` (a theme that follows the color scheme) render with `stylesheet` from later
     // requests on; no roots turns it off. invalidate() drops the icons drawn before.
     void setColorScheme(std::vector<std::string> roots, std::string stylesheet);
+    bool setStrataStyle(std::optional<StrataIconStyle> style);
 
   private:
+    std::shared_ptr<const FileIconImage>
+    request(const FileIconSource& source, int pixels, std::string_view strata, int logicalSize, bool grid);
     SharedTextureCache m_textures;
     struct State;
     std::shared_ptr<State> m_state;

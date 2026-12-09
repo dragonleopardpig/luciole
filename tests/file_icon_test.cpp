@@ -1,6 +1,8 @@
 #include "event_loop/glib_poll_source.h"
+#include "fs/directory_entries.h"
 #include "fs/gio_interop.h"
 #include "imaging/pixbuf_image_decoder.h"
+#include "render/text/glyph_registry.h"
 #include "system/icon_resolver.h"
 #include "test_check.h"
 #include "thumbnails/file_icon_cache.h"
@@ -120,6 +122,76 @@ namespace {
   private:
     GlibPollSource m_source;
   };
+
+  bool hasColor(const LoadedImageFile& image, std::array<std::uint8_t, 3> rgb) {
+    for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+      if (image.rgba[i + 3] == 255 && std::equal(rgb.begin(), rgb.end(), image.rgba.begin() + i)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  void testStrata(luciole::FileIconCache& cache, Pump& pump, const luciole::FileIconSource& launcher) {
+    using namespace luciole;
+    DirectoryEntry file;
+    file.type = FileType::Regular;
+    file.name = "DOCKERFILE";
+    TEST_CHECK(strataFileIcon(file) == "strata-ctp-docker");
+    file.name = "Dockerfile.stage";
+    TEST_CHECK(strataFileIcon(file) == "strata-ctp-docker");
+    file.name = "app.D.TS";
+    TEST_CHECK(strataFileIcon(file) == "strata-ctp-typescript-def");
+    file.name = "opaque";
+    file.contentType = "application/zip";
+    TEST_CHECK(strataFileIcon(file) == "strata-file-archive");
+
+    StrataIconStyle style{.accent = rgbHex(0xe0457b)};
+    TEST_CHECK(cache.setStrataStyle(style));
+    cache.invalidate();
+    file.name = "file.py";
+    const auto dark = cache.request(file, 96, 96, false);
+    file.name = "test.PY";
+    TEST_CHECK(cache.request(file, 96, 96, false) == dark);
+    const auto grid = cache.request(file, 96, 96, true);
+    DirectoryEntry folder;
+    folder.type = FileType::Directory;
+    const auto plain = cache.request(folder, 96, 96, false);
+    folder.icon = std::make_shared<const FileIconSource>(
+        FileIconSource{.names = {"inherited", "folder"}, .filePath = {}, .desktopFile = {}, .custom = true}
+    );
+    const auto custom = cache.request(folder, 96, 96, false);
+    file.name = "launcher.desktop";
+    file.icon = std::make_shared<const FileIconSource>(launcher);
+    const auto app = cache.request(file, 96, 96, false);
+    pump.until([&] { return dark->ready && grid->ready && plain->ready && custom->ready && app->ready; });
+    TEST_CHECK(dark->pixels && hasColor(*dark->pixels, {0x89, 0xb4, 0xfa}));
+    TEST_CHECK(grid->pixels && grid->pixels->rgba != dark->pixels->rgba);
+    TEST_CHECK(plain->pixels && hasColor(*plain->pixels, {0xe0, 0x45, 0x7b}));
+    TEST_CHECK(custom->pixels && custom->path.ends_with("inherited.svg"));
+    TEST_CHECK(app->pixels && app->path.ends_with("custom-app.svg"));
+
+    style.light = true;
+    TEST_CHECK(cache.setStrataStyle(style));
+    cache.invalidate();
+    file.name = "sample.py";
+    file.icon.reset();
+    const auto light = cache.request(file, 96, 96, false);
+    pump.until([&] { return light->ready; });
+    TEST_CHECK(light->pixels && hasColor(*light->pixels, {0x1e, 0x66, 0xf5}));
+    style.brandColors = false;
+    TEST_CHECK(cache.setStrataStyle(style));
+    cache.invalidate();
+    const auto accent = cache.request(file, 96, 96, false);
+    pump.until([&] { return accent->ready; });
+    TEST_CHECK(accent->pixels && hasColor(*accent->pixels, {0xe0, 0x45, 0x7b}));
+    TEST_CHECK(!hasColor(*accent->pixels, {0x1e, 0x66, 0xf5}));
+    const auto glyph = strataGlyphArtwork();
+    const auto home = glyph(GlyphRegistry::lookup("home"), 24);
+    TEST_CHECK(home && home->width == 24 && std::ranges::any_of(home->rgba, [](auto value) { return value != 0; }));
+    TEST_CHECK(!glyph(0, 24));
+  }
+
   void testIcons() {
     Fixture fixture;
     Pump pump;
@@ -203,6 +275,7 @@ namespace {
     const auto abandoned = dying->request(source, 32);
     pump.until([&] { return destroyed; });
     TEST_CHECK(abandoned->ready);
+    testStrata(cache, pump, launcher);
   }
 } // namespace
 

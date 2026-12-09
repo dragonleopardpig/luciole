@@ -15,7 +15,7 @@ class TextureManager;
 namespace luciole {
   class FileIcon final : public Node {
   public:
-    FileIcon(FileIconCache& cache, float size, ThumbnailService* thumbnails = nullptr);
+    FileIcon(FileIconCache& cache, float size, ThumbnailService* thumbnails = nullptr, bool grid = false);
     void bindFile(const DirectoryEntry& entry, ColorSpec foreground);
     void setEmblems(bool link, bool readOnly);
     void setThumbnailVisible(bool visible);
@@ -38,6 +38,7 @@ namespace luciole {
     std::shared_ptr<const FileIconImage> m_thumbnail;
     int m_thumbnailPixels = 0;
     bool m_thumbnailVisible = true;
+    bool m_grid = false;
     float m_size;
     float m_previewHeight = 0;
     FileIconSource m_source;

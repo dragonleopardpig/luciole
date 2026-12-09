@@ -464,7 +464,7 @@ void FilePreviewView::sync(
          .value = luciole::locationEditText(entry->location()),
          .singleLine = true}
     );
-    m_image->bind(luciole::iconSource(entry->icon), colorSpecFromRole(ColorRole::OnSurface));
+    m_image->bindFile(*entry, colorSpecFromRole(ColorRole::OnSurface));
   }
   if (pixels) {
     // The image box is the whole stage; FileIcon contains the picture in it and rounds the fitted rect.

@@ -89,7 +89,7 @@ namespace {
     std::string caption;
     if (targets.size() == 1) {
       const auto& entry = targets.front();
-      icon->bind(luciole::iconSource(entry.icon), colorSpecFromRole(ColorRole::OnSurface));
+      icon->bindFile(entry, colorSpecFromRole(ColorRole::OnSurface));
       title = entry.displayName();
       caption = luciole::fileTypeDescription(entry.type, entry.symlink, entry.contentType);
     } else {
@@ -830,12 +830,15 @@ void PropertiesController::show(
   // Entries without an icon, such as Places rows, get it from GIO.
   if (!multiple && !targets.front().icon) {
     m_iconQuery = luciole::CancelToken{};
-    luciole::queryFileIcon(targets.front().location(), m_iconQuery, [this, identity](auto reply) {
-      if (reply && identity == m_identityIcon) {
-        identity->bind(*reply, colorSpecFromRole(ColorRole::OnSurface));
-        m_page.popupSurface()->requestLayout();
-      }
-    });
+    luciole::queryFileIcon(
+        targets.front().location(), m_iconQuery, [this, identity, entry = targets.front()](auto reply) mutable {
+          if (reply && identity == m_identityIcon) {
+            entry.icon = std::make_shared<const luciole::FileIconSource>(std::move(*reply));
+            identity->bindFile(entry, colorSpecFromRole(ColorRole::OnSurface));
+            m_page.popupSurface()->requestLayout();
+          }
+        }
+    );
   }
   if (m_driveRoot) {
     queryDriveFilesystem(*m_driveRoot);

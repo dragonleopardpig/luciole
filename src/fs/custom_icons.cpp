@@ -26,7 +26,7 @@ namespace {
 
   // A themed name falls back to the plain folder icon when the theme lacks it.
   luciole::FileIconSource themedFolderIcon(std::string name) {
-    return {.names = {std::move(name), "folder"}, .filePath = {}, .desktopFile = {}};
+    return {.names = {std::move(name), "folder"}, .filePath = {}, .desktopFile = {}, .custom = true};
   }
 
   // Icon= is a themed name or an absolute path; relative paths are refused rather than resolved against the folder.

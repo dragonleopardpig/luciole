@@ -13,8 +13,8 @@
 #include <tuple>
 #include <utility>
 
-luciole::FileIcon::FileIcon(FileIconCache& cache, float size, ThumbnailService* thumbnails)
-    : m_cache(cache), m_thumbnails(thumbnails), m_size(size) {
+luciole::FileIcon::FileIcon(FileIconCache& cache, float size, ThumbnailService* thumbnails, bool grid)
+    : m_cache(cache), m_thumbnails(thumbnails), m_grid(grid), m_size(size) {
   m_shadow = static_cast<RectNode*>(addChild(std::make_unique<RectNode>()));
   m_shadow->setVisible(false);
   m_image = static_cast<ImageNode*>(addChild(std::make_unique<ImageNode>()));
@@ -69,6 +69,7 @@ void luciole::FileIcon::bindFile(const DirectoryEntry& entry, ColorSpec foregrou
       || entry.identity() != m_thumbnailSource->identity()
       || entry.type != m_thumbnailSource->type
       || entry.symlink != m_thumbnailSource->symlink
+      || entry.linksToDirectory != m_thumbnailSource->linksToDirectory
       || entry.contentType != m_thumbnailSource->contentType;
   const bool sameHandle = entry.icon && entry.icon == m_sourceHandle;
   if (!changed && (sameHandle || iconSource(entry.icon) == m_source) && foreground == m_foreground) {
@@ -78,8 +79,8 @@ void luciole::FileIcon::bindFile(const DirectoryEntry& entry, ColorSpec foregrou
     m_thumbnail.reset();
     m_thumbnailPixels = 0;
     m_newItem = m_newItem || !m_thumbnailSource || entry.location() != m_thumbnailSource->location();
-    m_thumbnailSource = entry;
   }
+  m_thumbnailSource = entry;
   if (!sameHandle) {
     m_source = iconSource(entry.icon);
   }
@@ -160,9 +161,11 @@ void luciole::FileIcon::doLayout(Renderer& renderer) {
       m_thumbnailPixels = pixels;
     }
   }
-  const auto asset = m_prepared && m_prepared->pixels            ? m_prepared
-      : m_thumbnailVisible && m_thumbnail && m_thumbnail->pixels ? m_thumbnail
-                                                                 : m_cache.request(m_source, pixels);
+  auto asset = m_prepared && m_prepared->pixels ? m_prepared : m_thumbnail;
+  if (!asset || !asset->pixels) {
+    asset = m_thumbnailSource ? m_cache.request(*m_thumbnailSource, pixels, static_cast<int>(std::ceil(m_size)), m_grid)
+                              : m_cache.request(m_source, pixels);
+  }
   m_asset = asset;
   // While the cell still shows the same item, its current artwork stays up until the replacement can be drawn.
   const bool sameItem = !std::exchange(m_newItem, false);

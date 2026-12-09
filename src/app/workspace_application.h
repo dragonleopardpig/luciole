@@ -205,6 +205,7 @@ private:
   // What updateIconColorScheme() last applied.
   std::vector<std::string> m_iconColorSchemeRoots;
   Palette m_iconColorSchemePalette;
+  bool m_strataGlyphs = false;
   Signal<>::ScopedConnection m_paletteConnection;
   // One thumbnail pipeline for every page.
   luciole::ThumbnailService m_thumbnails;

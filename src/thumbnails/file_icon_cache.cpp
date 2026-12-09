@@ -1,5 +1,6 @@
 #include "thumbnails/file_icon_cache.h"
 
+#include "fs/directory_entries.h"
 #include "fs/gio_interop.h"
 #include "fs/gio_ptr.h"
 #include "imaging/svg_rasterizer.h"
@@ -113,12 +114,18 @@ struct luciole::FileIconCache::State : std::enable_shared_from_this<State> {
     int pixels = 0;
     std::uint64_t generation = 0;
     std::shared_ptr<const IconColorScheme> colorScheme;
+    std::string key;
+    std::string_view strata;
+    std::optional<StrataIconStyle> strataStyle;
+    int logicalSize = 0;
+    bool grid = false;
   };
   std::unordered_map<std::string, Item> cache;
   std::deque<Request> pending;
   std::function<void()> changed;
   std::uint64_t generation = 0;
   std::shared_ptr<const IconColorScheme> colorScheme;
+  std::optional<StrataIconStyle> strataStyle;
   std::uint64_t clock = 0;
   std::size_t active = 0;
   bool alive = true;
@@ -162,7 +169,7 @@ struct luciole::FileIconCache::State : std::enable_shared_from_this<State> {
             );
             --owner->active;
             if (owner->alive && owner->generation == request->generation && image) {
-              image->sourceKey = "icon:" + keyFor(request->source, request->pixels);
+              image->sourceKey = "icon:" + request->key;
               image->revision = "artwork-v1:" + std::to_string(request->generation);
               *request->image = std::move(*image);
               owner->trim(false);
@@ -180,7 +187,17 @@ struct luciole::FileIconCache::State : std::enable_shared_from_this<State> {
         const auto& request = *static_cast<Request*>(data);
         auto image = std::make_unique<FileIconImage>();
         try {
-          *image = load(request.source, request.pixels, request.colorScheme.get());
+          if (request.strataStyle && !request.strata.empty()) {
+            if (auto pixels = renderStrataIcon(
+                    request.strata, request.pixels, request.logicalSize, request.grid, *request.strataStyle
+                )) {
+              image->pixels = std::make_shared<const LoadedImageFile>(std::move(*pixels));
+              image->ready = true;
+            }
+          }
+          if (!image->ready) {
+            *image = load(request.source, request.pixels, request.colorScheme.get());
+          }
         } catch (const std::exception&) {
           image->ready = true;
         }
@@ -211,11 +228,33 @@ void luciole::FileIconCache::invalidate() {
   m_state->pending.clear();
   m_state->cache.clear();
 }
+bool luciole::FileIconCache::setStrataStyle(std::optional<StrataIconStyle> style) {
+  if (m_state->strataStyle == style) {
+    return false;
+  }
+  m_state->strataStyle = style;
+  return true;
+}
 std::shared_ptr<const luciole::FileIconImage>
 luciole::FileIconCache::request(const FileIconSource& source, int pixels) {
+  return request(source, pixels, m_state->strataStyle ? strataPlaceIcon(source) : std::string_view{}, pixels, false);
+}
+std::shared_ptr<const luciole::FileIconImage>
+luciole::FileIconCache::request(const DirectoryEntry& entry, int pixels, int logicalSize, bool grid) {
+  return request(
+      iconSource(entry.icon), pixels, m_state->strataStyle ? strataFileIcon(entry) : std::string_view{}, logicalSize,
+      grid
+  );
+}
+std::shared_ptr<const luciole::FileIconImage> luciole::FileIconCache::request(
+    const FileIconSource& source, int pixels, std::string_view strata, int logicalSize, bool grid
+) {
   m_state->trim(false);
   pixels = std::clamp(pixels, 1, 512);
-  const auto key = keyFor(source, pixels);
+  logicalSize = std::max(64, logicalSize);
+  const auto key = strata.empty()
+      ? keyFor(source, pixels)
+      : std::string(strata) + ':' + std::to_string(pixels) + ':' + std::to_string(logicalSize) + (grid ? ":grid" : "");
   if (const auto found = m_state->cache.find(key); found != m_state->cache.end()) {
     found->second.used = ++m_state->clock;
     return found->second.image;
@@ -223,7 +262,10 @@ luciole::FileIconCache::request(const FileIconSource& source, int pixels) {
   m_state->trim(true);
   auto image = std::make_shared<FileIconImage>();
   m_state->cache.emplace(key, State::Item{image, ++m_state->clock});
-  m_state->pending.push_back({m_state, source, image, pixels, m_state->generation, m_state->colorScheme});
+  m_state->pending.push_back(
+      {m_state, source, image, pixels, m_state->generation, m_state->colorScheme, key, strata, m_state->strataStyle,
+       logicalSize, grid}
+  );
   m_state->pump();
   return image;
 }

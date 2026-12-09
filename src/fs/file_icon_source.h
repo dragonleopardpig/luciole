@@ -11,6 +11,7 @@ namespace luciole {
     std::vector<std::string> names;
     std::string filePath;
     std::string desktopFile;
+    bool custom = false;
     bool operator==(const FileIconSource&) const = default;
   };
 

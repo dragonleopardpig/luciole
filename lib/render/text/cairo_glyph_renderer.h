@@ -1,11 +1,15 @@
 #pragma once
 
+#include "render/core/image_decoder.h"
 #include "render/core/texture_handle.h"
 
 #include <cstdint>
+#include <functional>
 #include <list>
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 
 // FreeType forwards
 using FT_Library = struct FT_LibraryRec_*;
@@ -47,6 +51,8 @@ public:
   // render context to be current.
   void invalidateGlyphTextures();
   void abandonGlyphTextures() noexcept;
+  using Artwork = std::function<std::optional<LoadedImageFile>(char32_t, int)>;
+  void setArtwork(Artwork artwork) { m_artwork = std::move(artwork); }
 
   TextMetrics measureGlyph(float contentScale, char32_t codepoint, float fontSize);
 
@@ -95,6 +101,7 @@ private:
   cairo_font_options_t* m_fontOptions = nullptr;
   RenderBackend* m_backend = nullptr;
   TextureManager* m_textureManager = nullptr;
+  Artwork m_artwork;
 
   CacheMap m_cache;
   LruList m_lru;

@@ -341,6 +341,7 @@ thumbnails_lib = static_library('luciole-thumbnails',
   files(
     'src/thumbnails/document_provider.cpp',
     'src/thumbnails/file_icon_cache.cpp',
+    'src/thumbnails/strata_icons.cpp',
     'src/thumbnails/installed_thumbnailers.cpp',
     'src/thumbnails/preview_highlight.cpp',
     'src/thumbnails/preview_service.cpp',
@@ -545,6 +546,7 @@ install_data('LICENSE', install_dir: get_option('datadir') / 'licenses/luciole')
 install_subdir(noctalia_ui_assets_dir / 'fonts', install_dir: get_option('datadir') / 'luciole/assets')
 install_subdir('assets/translations', install_dir: get_option('datadir') / 'luciole/assets')
 install_subdir('assets/palettes', install_dir: get_option('datadir') / 'luciole/assets')
+install_subdir('assets/icons/strata', install_dir: get_option('datadir') / 'luciole/assets/icons')
 install_data('assets/completions/luciole.bash',
   install_dir: get_option('datadir') / 'bash-completion/completions',
   rename: 'luciole',

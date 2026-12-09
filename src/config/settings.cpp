@@ -78,6 +78,9 @@ namespace {
        {luciole::ColorScheme::Dark, "dark"},
        {luciole::ColorScheme::Light, "light"}}
   );
+  constexpr auto kIconPacks = std::to_array<Named<luciole::IconPack>>(
+      {{luciole::IconPack::Desktop, "desktop"}, {luciole::IconPack::Strata, "strata"}}
+  );
   constexpr auto kOperationsButtons = std::to_array<Named<luciole::OperationsButton>>(
       {{luciole::OperationsButton::Always, "always"},
        {luciole::OperationsButton::Busy, "busy"},
@@ -414,6 +417,8 @@ namespace {
       describe(P::ColorScheme, "color_scheme", [](S& s) -> auto& { return s.colorScheme; }, {kColorSchemes}),
       describe(P::LightPalette, "light_palette", [](S& s) -> auto& { return s.lightPalette; }),
       describe(P::DarkPalette, "dark_palette", [](S& s) -> auto& { return s.darkPalette; }),
+      describe(P::IconPack, "icon_pack", [](S& s) -> auto& { return s.iconPack; }, {kIconPacks}),
+      describe(P::StrataBrandColors, "strata_brand_colors", [](S& s) -> auto& { return s.strataBrandColors; }),
       describe(
           P::BackgroundOpacity, "background_opacity", [](S& s) -> auto& { return s.backgroundOpacity; },
           {0.0, 1.0, "expected a number from 0 to 1"}
@@ -853,6 +858,7 @@ template luciole::ToolbarOrder& luciole::preferenceValue(BrowserSettings&, Prefe
 template luciole::ThumbnailPolicy& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ThumbnailPolicy>);
 template luciole::ChooserStartFolder& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ChooserStartFolder>);
 template luciole::ColorScheme& luciole::preferenceValue(BrowserSettings&, PreferenceKey<ColorScheme>);
+template luciole::IconPack& luciole::preferenceValue(BrowserSettings&, PreferenceKey<IconPack>);
 template luciole::OperationsButton& luciole::preferenceValue(BrowserSettings&, PreferenceKey<OperationsButton>);
 template const bool& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<bool>);
 template const int& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<int>);
@@ -876,6 +882,7 @@ luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ThumbnailPolicy>)
 template const luciole::ChooserStartFolder&
 luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ChooserStartFolder>);
 template const luciole::ColorScheme& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<ColorScheme>);
+template const luciole::IconPack& luciole::preferenceValue(const BrowserSettings&, PreferenceKey<IconPack>);
 template const luciole::OperationsButton&
 luciole::preferenceValue(const BrowserSettings&, PreferenceKey<OperationsButton>);
 

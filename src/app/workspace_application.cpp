@@ -20,6 +20,7 @@
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "system/icon_resolver.h"
+#include "thumbnails/strata_icons.h"
 #include "ui/browser/action_shortcuts.h"
 #include "ui/builders.h"
 #include "ui/controls/acl_editor.h"
@@ -100,6 +101,9 @@ WorkspaceApplication::WorkspaceApplication(
       Style::setCloseButtonsEnabled(m_defaults.showCloseButtons);
       MotionService::instance().setEnabled(!m_defaults.reduceAnimations);
       m_palette.setScheme(m_defaults.colorScheme, m_defaults.lightPalette, m_defaults.darkPalette);
+      if (updateIconColorScheme()) {
+        iconsChanged();
+      }
       m_folderViews.setEnabled(m_defaults.rememberFolderViews);
     }
     for (auto& [id, page] : m_pages) {
@@ -444,9 +448,23 @@ void WorkspaceApplication::fontChanged() {
 }
 
 bool WorkspaceApplication::updateIconColorScheme() {
+  const bool strata = m_defaults.iconPack == luciole::IconPack::Strata;
+  const auto style = strata ? std::optional(
+                                  luciole::StrataIconStyle{
+                                      .accent = palette.primary,
+                                      .light = relativeLuminance(palette.surface) > 0.179F,
+                                      .brandColors = m_defaults.strataBrandColors,
+                                  }
+                              )
+                            : std::nullopt;
+  const bool strataChanged = m_icons.setStrataStyle(style);
+  if (strata != m_strataGlyphs) {
+    m_renderer.setGlyphArtwork(strata ? luciole::strataGlyphArtwork() : nullptr);
+    m_strataGlyphs = strata;
+  }
   auto roots = IconResolver::colorSchemeThemeRoots();
   if (roots == m_iconColorSchemeRoots && (roots.empty() || palette == m_iconColorSchemePalette)) {
-    return false;
+    return strataChanged;
   }
   m_icons.setColorScheme(roots, iconColorSchemeStylesheet(palette));
   m_iconColorSchemeRoots = std::move(roots);

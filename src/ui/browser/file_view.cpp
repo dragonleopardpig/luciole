@@ -274,8 +274,9 @@ namespace {
     FileTile(luciole::FileIconCache& icons, luciole::ThumbnailService& thumbnails) {
       setHitTestVisible(false);
       addChild(ui::box({.out = &m_background, .styleRadius = SelectionContour::kBaseCornerRadius}));
-      m_icon =
-          static_cast<luciole::FileIcon*>(addChild(std::make_unique<luciole::FileIcon>(icons, 48.0F, &thumbnails)));
+      m_icon = static_cast<luciole::FileIcon*>(
+          addChild(std::make_unique<luciole::FileIcon>(icons, 48.0F, &thumbnails, true))
+      );
       addChild(
           ui::label(
               {.out = &m_name,

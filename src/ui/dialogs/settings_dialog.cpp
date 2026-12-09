@@ -311,6 +311,12 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
   }
   addChoice(P::LightPalette, i18n::tr("settings.color-scheme.light-palette"), light);
   addChoice(P::DarkPalette, i18n::tr("settings.color-scheme.dark-palette"), dark);
+  addChoice(
+      P::IconPack, i18n::tr("settings.icon-pack.label"),
+      {{i18n::tr("settings.icon-pack.desktop"), luciole::IconPack::Desktop},
+       {i18n::tr("settings.icon-pack.strata"), luciole::IconPack::Strata}}
+  );
+  addBool(P::StrataBrandColors, i18n::tr("settings.icon-pack.brand-colors"), i18n::tr("settings.icon-pack.brand-hint"));
   addFraction(P::BackgroundOpacity, i18n::tr("settings.opacity.label"), 1.0, 0.01, i18n::tr("settings.opacity.hint"));
   addFraction(
       P::CornerRadiusScale, i18n::tr("settings.corner-radius.label"), 2.0, 0.05,

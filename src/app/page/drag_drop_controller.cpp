@@ -751,12 +751,11 @@ void DragDropController::startFileDrag(const std::vector<luciole::EntryId>& ids)
   if (entry) {
     m_dragArtwork = m_thumbnails.prepared(*entry);
     if (!m_dragArtwork || !m_dragArtwork->pixels) {
+      const bool grid = m_page.viewMode() == luciole::ViewMode::Grid;
+      const auto size = grid ? m_page.gridIconSize() : m_page.rowIconSize();
       m_dragArtwork = m_icons.request(
-          luciole::iconSource(entry->icon),
-          static_cast<int>(std::ceil(
-              (m_page.viewMode() == luciole::ViewMode::Grid ? m_page.gridIconSize() : m_page.rowIconSize())
-              * m_page.surface().effectiveBufferScale()
-          ))
+          *entry, static_cast<int>(std::ceil(size * m_page.surface().effectiveBufferScale())),
+          static_cast<int>(std::ceil(size)), grid
       );
     }
   }
@@ -964,12 +963,12 @@ void DragDropController::layout(Renderer& renderer) {
   if (m_drag->sourcePin == luciole::Location::trash()) {
     icon.names = {"user-trash"};
   }
-  if (!m_drag->entries.empty()) {
-    if (const auto* entry = m_page.browser().model().entry(m_drag->entries.front().id)) {
-      icon = luciole::iconSource(entry->icon);
-    }
+  const auto* entry = m_drag->entries.empty() ? nullptr : m_page.browser().model().entry(m_drag->entries.front().id);
+  if (entry) {
+    m_dragIcon->bindFile(*entry, colorSpecFromRole(ColorRole::OnSurface));
+  } else {
+    m_dragIcon->bind(icon, colorSpecFromRole(ColorRole::OnSurface));
   }
-  m_dragIcon->bind(icon, colorSpecFromRole(ColorRole::OnSurface));
   const float x = std::clamp(m_page.pointerX() + 12, 0.0F, static_cast<float>(m_page.surface().width()) - 48.0F);
   const float y = std::clamp(m_page.pointerY() + 12, 0.0F, static_cast<float>(m_page.surface().height()) - 48.0F);
   m_dragIcon->arrange(renderer, {x, y, 40, 40});
