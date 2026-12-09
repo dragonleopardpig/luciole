@@ -1,5 +1,6 @@
 #include "app/operation_hub.h"
 #include "fs/gio_interop.h"
+#include "operations/conflict_gate.h"
 #include "operations/copy_receipt.h"
 #include "test_check.h"
 
@@ -19,6 +20,19 @@ namespace {
   std::optional<Location> providerRoot;
   bool crossFilesystem = false;
   bool upload = false, download = false;
+  void answeredConflictIsNoLongerPending() {
+    struct Conflict {
+      std::uint64_t id = 0;
+    };
+    ConflictGate<Conflict, TransferConflictChoice> gate;
+    const auto answer = gate.ask({}, CancelToken{}, [&] {
+      const auto conflict = gate.pending();
+      TEST_CHECK(conflict);
+      TEST_CHECK(gate.resolve(conflict->id, TransferConflictChoice::Replace, [](const auto&) { return true; }));
+      TEST_CHECK(!gate.pending());
+    });
+    TEST_CHECK(answer == TransferConflictChoice::Replace);
+  }
   std::vector<TransferAction> actions() {
     return upload || download ? std::vector{TransferAction::Copy}
                               : std::vector{TransferAction::Copy, TransferAction::Move};
@@ -411,6 +425,7 @@ int main(int argc, char** argv) {
     } else {
       TEST_CHECK(argc == 1);
     }
+    answeredConflictIsNoLongerPending();
     newNames();
     copyReadsCurrentSource();
     if (!upload && !download) {
