@@ -127,7 +127,7 @@ namespace {
   }
 
   std::string svgSource(std::string_view name) {
-    const auto folder = name.starts_with(kBrandPrefix) ? "catppuccin/" : "actions/";
+    const char* const folder = name.starts_with(kBrandPrefix) ? "catppuccin/" : "actions/";
     std::ifstream file(paths::assetPath(std::string(kAssets) + folder + std::string(name) + ".svg"), std::ios::binary);
     return {std::istreambuf_iterator<char>(file), {}};
   }
@@ -247,7 +247,7 @@ luciole::renderStrataIcon(std::string_view name, int pixels, int logicalSize, bo
   const double weight = (grid ? 0.5 : 1.0) * std::pow(64.0 / std::max(64, logicalSize), 0.35);
   scaleStrokeWidths(source, weight * (brand && grid ? 4.0 / 3.0 : 1.0));
   if ((!brand || !style.brandColors) && style.accent.a < 1.0F && source.starts_with("<svg ")) {
-    source.insert(5, std::format("opacity=\"{:.4f}\" ", style.accent.a));
+    source.insert(5, std::format(R"(opacity="{:.4f}" )", style.accent.a));
   }
   return rasterize(source, pixels);
 }

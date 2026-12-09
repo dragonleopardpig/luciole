@@ -60,6 +60,8 @@ Phones, players and cameras over MTP or PTP take their icon from udev's `ID_MEDI
 
 Mounted external disks appear under **Removable** even at custom mount points such as `/mnt/backup`. You do not need to change fstab or mount the disk through Luciole. If the desktop does not provide a removal action for that mount, use your usual system tool to unmount it.
 
+FUSE mounts inside your home folder also appear in the sidebar while mounted, including rclone and SSHFS. Luciole queries their capacity in the background. Its unmount action uses `fusermount3` or `fusermount`.
+
 For internal partitions and network shares mounted through fstab, the usual visible locations are your home folder, directly in `/media`, and under `/media/<user>` or `/run/media/<user>`. Add `x-gvfs-show` to list one elsewhere, or `x-gvfs-hide` to leave a mount out, including an external disk. `x-gvfs-name=Data%20Disk` sets its sidebar name.
 
 If your user folders are bind mounts from a drive mounted elsewhere, add `x-gvfs-show` to that drive's base mount to show the drive itself. On NixOS, add it to the base mount's `fileSystems."/mnt/data".options`; the bind-mounted user folders remain hidden as duplicate drive rows.

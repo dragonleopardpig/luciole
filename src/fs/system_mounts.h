@@ -39,6 +39,7 @@ namespace luciole {
     bool bind = false;
     bool removable = false;
     bool removableFallback = false;
+    bool homeFuse = false;
     bool operator==(const MountedFilesystem&) const = default;
   };
 
@@ -72,10 +73,10 @@ namespace luciole {
   mergeMountConfiguration(std::vector<MountConfiguration> result, std::span<const MountConfiguration> native);
   std::vector<ConfiguredFilesystem> readConfiguredFilesystems();
   std::vector<MountedFilesystem> readMountedFilesystems();
-  // Worker-only. Probe block sources in /dev, never the mount targets.
-  void annotateRemovableMounts(
-      std::span<MountedFilesystem> mounted, const std::function<bool(const std::string&)>& probe = {},
-      const char* fstab = "/etc/fstab"
+  // Worker-only. Mark visible user FUSE mounts and probe block sources in /dev, without accessing mount targets.
+  void annotateMountedDevices(
+      std::span<MountedFilesystem> mounted, std::string_view home,
+      const std::function<bool(const std::string&)>& probe = {}, const char* fstab = "/etc/fstab"
   );
   const MountedFilesystem* mountedFilesystemAt(std::string_view path, std::span<const MountedFilesystem> mounted);
   // The deepest lexical mount point for a native path, without accessing the filesystem at that path.

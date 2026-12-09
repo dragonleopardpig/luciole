@@ -106,7 +106,8 @@ namespace {
     std::ofstream(fstab)
         << "/source /mnt/bound none bind 0 0\n"
         << "/source /mnt/recursive none rw,rbind 0 0\n"
-        << "UUID=abc /mnt/Hidden\\040disk/ auto defaults,x-gvfs-hide 0 0\n";
+        << "UUID=abc /mnt/Hidden\\040disk/ auto defaults,x-gvfs-hide 0 0\n"
+        << "cloud: /home/test/hidden fuse.rclone x-gvfs-hide 0 0\n";
     std::vector<MountedFilesystem> mounts{
         {.path = "/", .source = "/dev/root", .type = "ext4"},
         {.path = "/boot", .source = "/dev/boot", .type = "vfat"},
@@ -124,10 +125,20 @@ namespace {
         {.path = "/mnt/network", .source = "/dev/remote", .type = "fuse.sshfs"},
         {.path = "/mnt/other", .source = "file", .type = "ext4"},
         {.path = "/mnt/root-alias", .source = "/dev/root", .type = "ext4"},
+        {.path = "/home/test", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test/Cloud Drive", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test/plain", .source = "encrypted", .type = "fuse"},
+        {.path = "/home/test-other/Cloud", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test/hidden", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test/doc", .source = "portal", .type = "fuse.portal"},
+        {.path = "/home/test/gvfs", .source = "gvfsd", .type = "fuse.gvfsd-fuse"},
+        {.path = "/home/test/overmounted", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test/overmounted", .source = "overlay", .type = "tmpfs"},
+        {.path = "/home/test/alias", .source = "cloud:", .type = "fuse.rclone", .bind = true},
     };
     std::vector<std::string> probed;
-    luciole::annotateRemovableMounts(
-        mounts,
+    luciole::annotateMountedDevices(
+        mounts, "/home/test/",
         [&](const std::string& source) {
           probed.push_back(source);
           return source != "/dev/fixed";
@@ -138,13 +149,16 @@ namespace {
     TEST_CHECK(std::ranges::count(mounts, true, &MountedFilesystem::removableFallback) == 1);
     TEST_CHECK(luciole::mountedFilesystemAt("/mnt/T7_Shield", mounts)->removableFallback);
     TEST_CHECK(luciole::mountedFilesystemAt("/mnt/Hidden disk", mounts)->removable);
+    TEST_CHECK(std::ranges::count(mounts, true, &MountedFilesystem::homeFuse) == 2);
+    TEST_CHECK(luciole::mountedFilesystemAt("/home/test/Cloud Drive", mounts)->homeFuse);
+    TEST_CHECK(luciole::mountedFilesystemAt("/home/test/plain", mounts)->homeFuse);
     TEST_CHECK(luciole::bindMount("/", "bind,rw"));
     TEST_CHECK(luciole::bindMount("", "rbind"));
     TEST_CHECK(!luciole::bindMount("", "rw"));
 
     // A real /dev path is not necessarily a block source.
     mounts = {{.path = "/mnt/character", .source = "/dev/null", .type = "ext4"}};
-    luciole::annotateRemovableMounts(mounts, {}, fstab.c_str());
+    luciole::annotateMountedDevices(mounts, "/", {}, fstab.c_str());
     TEST_CHECK(!mounts.front().removable && !mounts.front().removableFallback);
     std::filesystem::remove_all(directory.get());
   }

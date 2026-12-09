@@ -1187,6 +1187,8 @@
       "unlock-title": "Unlock Drive"
     },
     "drive": {
+      "fuse-failed": "Could not unmount the FUSE filesystem.",
+      "fuse-missing": "Install fusermount3 or fusermount to unmount this filesystem.",
       "in-use": "The drive is in use.",
       "mount": "Mount",
       "not-removable": "This drive can no longer be removed.",

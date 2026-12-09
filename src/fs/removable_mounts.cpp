@@ -50,10 +50,24 @@ namespace {
         && S_ISBLK(block.st_mode)
         && luciole::removableBlockDevice(block.st_rdev);
   }
+
+  bool homeFuseMount(const luciole::MountedFilesystem& entry, std::string_view home) {
+    while (home.ends_with('/')) {
+      home.remove_suffix(1);
+    }
+    return !home.empty()
+        && entry.path.size() > home.size() + 1
+        && entry.path.starts_with(home)
+        && entry.path[home.size()] == '/'
+        && (entry.type == "fuse" || entry.type.starts_with("fuse."))
+        && entry.type != "fuse.portal"
+        && entry.type != "fuse.gvfsd-fuse";
+  }
 } // namespace
 
-void luciole::annotateRemovableMounts(
-    std::span<MountedFilesystem> mounted, const std::function<bool(const std::string&)>& probe, const char* fstab
+void luciole::annotateMountedDevices(
+    std::span<MountedFilesystem> mounted, std::string_view home, const std::function<bool(const std::string&)>& probe,
+    const char* fstab
 ) {
   const auto excluded = excludedTargets(fstab);
   std::map<std::string_view, std::size_t> lastMount;
@@ -66,13 +80,15 @@ void luciole::annotateRemovableMounts(
     auto& entry = mounted[i];
     entry.removable = false;
     entry.removableFallback = false;
-    if (!entry.path.starts_with('/')
-        || !entry.source.starts_with("/dev/")
-        || entry.bind
+    entry.homeFuse = false;
+    if (!entry.path.starts_with('/') || entry.bind || shadowed(entry.path, i, lastMount)) {
+      continue;
+    }
+    entry.homeFuse = !excluded.contains(entry.path) && homeFuseMount(entry, home);
+    if (!entry.source.starts_with("/dev/")
         || entry.type.empty()
         || networkFilesystemType(entry.type)
-        || g_unix_is_system_fs_type(entry.type.c_str())
-        || shadowed(entry.path, i, lastMount)) {
+        || g_unix_is_system_fs_type(entry.type.c_str())) {
       continue;
     }
     if (g_unix_is_mount_path_system_internal(entry.path.c_str())) {

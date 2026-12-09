@@ -79,7 +79,7 @@ namespace luciole {
   // Classifies a volume or mount into Drives, Removable, or Remote.
   DriveKind classifyDrive(const DriveClassification& input);
 
-  // Fill in mounted external filesystems the desktop volume monitor did not report.
+  // Add external disks and user FUSE mounts the desktop volume monitor did not report.
   void mergeRemovableMounts(
       std::vector<Drive>& drives, std::span<const MountedFilesystem> mounted,
       std::span<const ConfiguredFilesystem> configured
@@ -113,8 +113,8 @@ namespace luciole {
     void
     mount(const std::string& key, LocationMount& request, std::function<void(std::expected<Location, FileError>)> done);
     // Removes the drive as its `removal` says, without forcing: when files on it are open, nothing is unmounted
-    // and the result lists the processes GIO found. When an unprivileged local unmount requires elevated
-    // permissions, falls back to UDisks2 or pkexec so Polkit can prompt for authentication.
+    // and the result lists the processes GIO found. Use fusermount for user FUSE mounts. When another local unmount
+    // requires elevated permissions, falls back to UDisks2 or pkexec so Polkit can prompt for authentication.
     void remove(const std::string& key, std::function<void(DriveRemoveResult)> done);
 
   private:

@@ -431,6 +431,20 @@ namespace {
     std::erase(mounted, usb);
     mergeRemovableMounts(drives, mounted, configured);
     TEST_CHECK(drives.empty());
+
+    const MountedFilesystem cloud{
+        .path = "/home/test/Cloud Drive", .source = "cloud:", .type = "fuse.rclone", .homeFuse = true
+    };
+    mounted.push_back(cloud);
+    mergeRemovableMounts(drives, mounted, configured);
+    TEST_CHECK(drives.size() == 1 && drives.front().kind == DriveKind::Network);
+    TEST_CHECK(drives.front().root == Location::fromPath(cloud.path));
+    TEST_CHECK(drives.front().removal == DriveRemoval::Unmount);
+    drives.front().label = "Existing GIO label";
+    drives.front().removal = DriveRemoval::None;
+    mergeRemovableMounts(drives, mounted, configured);
+    TEST_CHECK(drives.size() == 1 && drives.front().label == "Existing GIO label");
+    TEST_CHECK(drives.front().removal == DriveRemoval::Unmount);
   }
 
   void testSectionsHotplugAndTree(const Fixture& fixture) {

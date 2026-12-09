@@ -945,6 +945,54 @@ struct luciole::DriveMonitor::State::RemoveRequest {
     g_subprocess_communicate_async(process.get(), nullptr, cancellable, onLocaleProbeFinished, request.release());
   }
 
+  static void onFuseUnmountFinished(GObject* source, GAsyncResult* result, gpointer data) {
+    const std::unique_ptr<RemoveRequest> request(static_cast<RemoveRequest*>(data));
+    GBytes* rawStderr = nullptr;
+    GError* error = nullptr;
+    const bool received = g_subprocess_communicate_finish(G_SUBPROCESS(source), result, nullptr, &rawStderr, &error);
+    const Bytes stderrBytes(rawStderr, g_bytes_unref);
+    const GErrorPtr owned(error);
+    if (request->isCancelled(owned.get())) {
+      request->cancel();
+    } else if (received && g_subprocess_get_successful(G_SUBPROCESS(source))) {
+      request->complete();
+    } else {
+      auto message = bytesToTrimmedUtf8(stderrBytes.get());
+      if (isBusyUnmountMessage(diagnosticTail(message, request->mountPath))) {
+        request->failBusy();
+        return;
+      }
+      if (message.empty()) {
+        message = owned ? owned->message : i18n::tr("mounts.drive.fuse-failed");
+      }
+      request->result.error = std::move(message);
+      request->complete();
+    }
+  }
+
+  static void unmountFuse(std::unique_ptr<RemoveRequest> request) {
+    const char* wrapper = "/run/wrappers/bin/fusermount3";
+    const GString tool(::access(wrapper, X_OK) == 0 ? g_strdup(wrapper) : g_find_program_in_path("fusermount3"));
+    const GString legacy(tool ? nullptr : g_find_program_in_path("fusermount"));
+    const char* executable = tool ? tool.get() : legacy.get();
+    if (!executable) {
+      request->result.error = i18n::tr("mounts.drive.fuse-missing");
+      request->complete();
+      return;
+    }
+    const std::array<const char*, 5> argv{executable, "-u", "--", request->mountPath.c_str(), nullptr};
+    GError* error = nullptr;
+    auto* cancellable = request->cancellable.get();
+    const auto process = spawnWithCLocale(argv.data(), cancellable, &error);
+    const GErrorPtr owned(error);
+    if (!process) {
+      request->result.error = owned ? owned->message : i18n::tr("mounts.drive.fuse-failed");
+      request->complete();
+      return;
+    }
+    g_subprocess_communicate_async(process.get(), nullptr, cancellable, onFuseUnmountFinished, request.release());
+  }
+
   static void onGioFinished(GObject* source, GAsyncResult* result, gpointer data) {
     std::unique_ptr<RemoveRequest> request(static_cast<RemoveRequest*>(data));
     g_signal_handlers_disconnect_by_data(request->operation.get(), request.get());
@@ -1012,36 +1060,43 @@ struct luciole::DriveMonitor::State::RemoveRequest {
 void luciole::DriveMonitor::remove(const std::string& key, std::function<void(DriveRemoveResult)> done) {
   const auto* drive = find(key);
   const auto handle = m_state->handles.find(key);
+  const auto nativePath = drive && drive->root ? drive->root->nativePath() : std::nullopt;
+  const auto* mounted =
+      nativePath ? mountedFilesystemAt(*nativePath, m_state->systemMounts.mountedFilesystems()) : nullptr;
+  const bool fuse = drive && drive->removal == DriveRemoval::Unmount && mounted && mounted->homeFuse;
   if (drive == nullptr
-      || handle == m_state->handles.end()
-      || !handle->second.mount
       || drive->removal == DriveRemoval::None
-      || (drive->removal == DriveRemoval::PowerOff && !handle->second.device)) {
+      || (!fuse
+          && (handle == m_state->handles.end()
+              || !handle->second.mount
+              || (drive->removal == DriveRemoval::PowerOff && !handle->second.device)))) {
     done({.error = i18n::tr("mounts.drive.not-removable"), .busy = false, .cancelled = false, .blockers = {}});
     return;
   }
-  const auto nativePath = drive->root && drive->root->isNative() ? drive->root->nativePath() : std::nullopt;
-  const GString unixDevice(
-      handle->second.volume ? g_volume_get_identifier(handle->second.volume.get(), G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE)
-                            : nullptr
-  );
-  const std::string_view mountType = G_OBJECT_TYPE_NAME(handle->second.mount.get());
-  const bool hasBlockVolume = handle->second.volume
-      && !handle->second.systemMount
-      && unixDevice
-      && mountType != "GUnixMount"; // check-i18n:ignore-line
-
   auto request = std::make_unique<State::RemoveRequest>(State::RemoveRequest{
       .state = m_state,
       .done = std::move(done),
       .removal = drive->removal,
       .mountPath = nativePath.value_or(std::string{}),
-      .hasBlockVolume = hasBlockVolume,
-      .operation = GioPtr<GMountOperation>(g_mount_operation_new()),
+      .operation = {},
       .cancellable = GioPtr<GCancellable>(G_CANCELLABLE(g_object_ref(m_state->cancellable.get()))),
       .initialError = {},
       .result = {}
   });
+  if (fuse) {
+    State::RemoveRequest::unmountFuse(std::move(request));
+    return;
+  }
+  const GString unixDevice(
+      handle->second.volume ? g_volume_get_identifier(handle->second.volume.get(), G_VOLUME_IDENTIFIER_KIND_UNIX_DEVICE)
+                            : nullptr
+  );
+  const std::string_view mountType = G_OBJECT_TYPE_NAME(handle->second.mount.get());
+  request->hasBlockVolume = handle->second.volume
+      && !handle->second.systemMount
+      && unixDevice
+      && mountType != "GUnixMount"; // check-i18n:ignore-line
+  request->operation.reset(g_mount_operation_new());
   // Files are open on the drive: record who holds them and give up rather than wait or force.
   const auto busy = +[](GMountOperation* operation, const char*, GArray* processes, const char**, gpointer data) {
     auto& result = static_cast<State::RemoveRequest*>(data)->result;
@@ -1084,15 +1139,19 @@ void luciole::mergeRemovableMounts(
     std::span<const ConfiguredFilesystem> configured
 ) {
   for (const auto& entry : mounted) {
-    if (!entry.removableFallback) {
+    if (!entry.removableFallback && !entry.homeFuse) {
       continue;
     }
     const auto root = Location::fromPath(entry.path);
-    if (std::ranges::contains(drives, root, &Drive::root)) {
+    if (const auto existing = std::ranges::find(drives, root, &Drive::root); existing != drives.end()) {
+      if (entry.homeFuse) {
+        existing->removal = DriveRemoval::Unmount;
+      }
       continue;
     }
     // Some volume monitors expose the block volume without attaching its system-managed mount.
-    if (const auto volume = std::ranges::find(drives, "volume:" + entry.source, &Drive::key); volume != drives.end()) {
+    if (const auto volume = std::ranges::find(drives, "volume:" + entry.source, &Drive::key);
+        !entry.homeFuse && volume != drives.end()) {
       if (!volume->root) {
         volume->root = root;
         volume->kind = DriveKind::Removable;
@@ -1101,14 +1160,18 @@ void luciole::mergeRemovableMounts(
       continue;
     }
     const auto* config = configuredFilesystemFor(entry.path, {}, {}, configured);
+    const bool network = entry.homeFuse && networkFilesystemType(entry.type);
     drives.push_back({
         .key = "mount:" + root.uri(),
         .label = config ? config->label : root.displayName().value_or(entry.path),
-        .glyph = "device-usb",
+        .glyph = network     ? "server"
+            : entry.homeFuse ? "folder"
+                             : "device-usb",
         .root = root,
+        .removal = entry.homeFuse ? DriveRemoval::Unmount : DriveRemoval::None,
         .usage = std::nullopt,
         .iconName = {},
-        .kind = DriveKind::Removable,
+        .kind = network ? DriveKind::Network : DriveKind::Removable,
     });
   }
 }
