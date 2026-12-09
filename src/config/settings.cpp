@@ -412,6 +412,8 @@ namespace {
       describe(P::UseSSD, "use_ssd", [](S& s) -> auto& { return s.useSSD; }),
       describe(P::ShowFolderInTitle, "show_folder_in_title", [](S& s) -> auto& { return s.showFolderInTitle; }),
       describe(P::ColorScheme, "color_scheme", [](S& s) -> auto& { return s.colorScheme; }, {kColorSchemes}),
+      describe(P::LightPalette, "light_palette", [](S& s) -> auto& { return s.lightPalette; }),
+      describe(P::DarkPalette, "dark_palette", [](S& s) -> auto& { return s.darkPalette; }),
       describe(
           P::BackgroundOpacity, "background_opacity", [](S& s) -> auto& { return s.backgroundOpacity; },
           {0.0, 1.0, "expected a number from 0 to 1"}

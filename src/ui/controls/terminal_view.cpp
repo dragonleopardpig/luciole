@@ -9,6 +9,7 @@
 #include "render/scene/rect_node.h"
 #include "render/scene/text_node.h"
 #include "ui/palette.h"
+#include "ui/strata_palettes.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
@@ -231,6 +232,13 @@ struct luciole::TerminalView::State {
     const auto backgroundColor = color(colorForRole(ColorRole::SurfaceContainerLow));
     ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &foreground);
     ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &backgroundColor);
+    ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, nullptr);
+    if (const auto* theme = luciole::activeStrataPalette()) {
+      std::array<GhosttyColorRgb, 256> colors{};
+      ghostty_terminal_get(terminal.get(), GHOSTTY_TERMINAL_DATA_COLOR_PALETTE_DEFAULT, colors.data());
+      std::ranges::transform(theme->ansi, colors.begin(), [](Color value) { return color(value); });
+      ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, colors.data());
+    }
     repaint();
   }
 

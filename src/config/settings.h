@@ -52,6 +52,8 @@ namespace luciole {
     bool useSSD = true;
     bool showFolderInTitle = true; // Browser windows title themselves after the shown folder.
     ColorScheme colorScheme = ColorScheme::Auto;
+    std::string lightPalette;
+    std::string darkPalette;
     double backgroundOpacity = 1.0; // 0 (clear) to 1 (opaque) for the window background.
     double cornerRadiusScale = 1.0; // 0 (square) to 2; 1 is the default rounding.
     BrowsePresentation presentation;
@@ -139,6 +141,8 @@ namespace luciole {
     UseSSD,
     ShowFolderInTitle,
     ColorScheme,
+    LightPalette,
+    DarkPalette,
     BackgroundOpacity,
     CornerRadiusScale,
     SortBy,
@@ -270,6 +274,8 @@ namespace luciole {
     static constexpr PreferenceKey<bool> UseSSD{Id::UseSSD};
     static constexpr PreferenceKey<bool> ShowFolderInTitle{Id::ShowFolderInTitle};
     static constexpr PreferenceKey<luciole::ColorScheme> ColorScheme{Id::ColorScheme};
+    static constexpr PreferenceKey<std::string> LightPalette{Id::LightPalette};
+    static constexpr PreferenceKey<std::string> DarkPalette{Id::DarkPalette};
     static constexpr PreferenceKey<double> BackgroundOpacity{Id::BackgroundOpacity};
     static constexpr PreferenceKey<double> CornerRadiusScale{Id::CornerRadiusScale};
     static constexpr PreferenceKey<luciole::SortField> SortBy{Id::SortBy};

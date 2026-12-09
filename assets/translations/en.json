@@ -1943,9 +1943,12 @@
     },
     "color-scheme": {
       "dark": "Dark",
+      "dark-palette": "Dark Palette",
+      "desktop-palette": "Desktop Palette",
       "hint": "Automatic follows Noctalia's theme mode",
       "label": "Color Scheme",
       "light": "Light",
+      "light-palette": "Light Palette",
       "switch-dark": "Use dark colors",
       "switch-light": "Use light colors"
     },

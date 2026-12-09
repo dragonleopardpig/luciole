@@ -437,6 +437,7 @@ ui_lib = static_library('luciole-ui',
     'src/ui/dialogs/mount_dialog.cpp',
     'src/ui/dialogs/settings_dialog.cpp',
     'src/ui/palette_file.cpp',
+    'src/ui/strata_palettes.cpp',
   ),
   include_directories: src_inc,
   cpp_args: terminal_args,
@@ -543,6 +544,7 @@ endif
 install_data('LICENSE', install_dir: get_option('datadir') / 'licenses/luciole')
 install_subdir(noctalia_ui_assets_dir / 'fonts', install_dir: get_option('datadir') / 'luciole/assets')
 install_subdir('assets/translations', install_dir: get_option('datadir') / 'luciole/assets')
+install_subdir('assets/palettes', install_dir: get_option('datadir') / 'luciole/assets')
 install_data('assets/completions/luciole.bash',
   install_dir: get_option('datadir') / 'bash-completion/completions',
   rename: 'luciole',

@@ -10,6 +10,7 @@
 #include "ui/controls/slider.h"
 #include "ui/controls/stepper.h"
 #include "ui/dialogs/dialog_chrome.h"
+#include "ui/strata_palettes.h"
 #include "util/string_utils.h"
 
 #include <algorithm>
@@ -302,6 +303,14 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
        {i18n::tr("settings.color-scheme.light"), luciole::ColorScheme::Light}},
       i18n::tr("settings.color-scheme.hint")
   );
+  Choices<std::string> light{{i18n::tr("settings.color-scheme.desktop-palette"), {}}};
+  auto dark = light;
+  for (const auto& palette : luciole::strataPalettes()) {
+    auto& choices = palette.mode == luciole::ColorScheme::Light ? light : dark;
+    choices.emplace_back(palette.name, palette.id);
+  }
+  addChoice(P::LightPalette, i18n::tr("settings.color-scheme.light-palette"), light);
+  addChoice(P::DarkPalette, i18n::tr("settings.color-scheme.dark-palette"), dark);
   addFraction(P::BackgroundOpacity, i18n::tr("settings.opacity.label"), 1.0, 0.01, i18n::tr("settings.opacity.hint"));
   addFraction(
       P::CornerRadiusScale, i18n::tr("settings.corner-radius.label"), 2.0, 0.05,
@@ -697,7 +706,8 @@ Select* SettingsDialog::addChoice(
   });
   const auto show = [select, choices](const T& value) {
     const auto found = std::ranges::find(choices, value, &Choices<T>::value_type::second);
-    select->setSelectedIndexSilently(static_cast<std::size_t>(found - choices.begin()));
+    const auto item = found == choices.end() ? choices.begin() : found;
+    select->setSelectedIndexSilently(static_cast<std::size_t>(item - choices.begin()));
   };
   addRow<T>(key, title, show, std::move(control), subtitle);
   return select;

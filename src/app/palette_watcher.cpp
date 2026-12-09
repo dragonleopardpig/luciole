@@ -2,15 +2,19 @@
 
 #include "core/log.h"
 #include "fs/directory_watch.h"
+#include "render/core/color.h"
 #include "ui/palette_file.h"
+#include "ui/strata_palettes.h"
 
+#include <algorithm>
 #include <glib.h>
 
 namespace {
   constexpr auto kLog = Logger("palette");
 }
 
-luciole::PaletteWatcher::PaletteWatcher(ColorScheme scheme) : m_path(palettePath()), m_scheme(scheme) {
+luciole::PaletteWatcher::PaletteWatcher(ColorScheme scheme, std::string_view light, std::string_view dark)
+    : m_path(palettePath()), m_scheme(scheme), m_light(light), m_dark(dark) {
   watch();
   reload();
 }
@@ -22,21 +26,36 @@ luciole::PaletteWatcher::~PaletteWatcher() {
   }
 }
 
-void luciole::PaletteWatcher::setScheme(ColorScheme scheme) {
-  if (scheme == m_scheme) {
+void luciole::PaletteWatcher::setScheme(ColorScheme scheme, std::string_view light, std::string_view dark) {
+  if (scheme == m_scheme && light == m_light && dark == m_dark) {
     return;
   }
   m_scheme = scheme;
+  m_light = light;
+  m_dark = dark;
   reload();
 }
 
 void luciole::PaletteWatcher::reload() {
-  auto palette = loadPalette(m_path, m_scheme);
+  const auto palette = loadPalette(m_path, m_scheme);
   if (!palette) {
     kLog.warn("{}", palette.error());
     return;
   }
-  setPalette(*palette);
+  const auto mode = m_scheme == ColorScheme::Auto
+      ? (relativeLuminance(palette->surface) > 0.179F ? ColorScheme::Light : ColorScheme::Dark)
+      : m_scheme;
+  const auto& selected = mode == ColorScheme::Light ? m_light : m_dark;
+  const StrataPalette* chosen = nullptr;
+  if (!selected.empty()) {
+    const auto& choices = strataPalettes();
+    const auto found =
+        std::ranges::find_if(choices, [&](const auto& choice) { return choice.id == selected && choice.mode == mode; });
+    if (found != choices.end()) {
+      chosen = &*found;
+    }
+  }
+  applyStrataPalette(chosen, *palette);
 }
 
 void luciole::PaletteWatcher::scheduleReload() {

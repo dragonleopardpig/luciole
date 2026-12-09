@@ -96,6 +96,8 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `use_ssd` | `true` | Let the compositor draw the title bar and borders when it supports them; disable to always draw Luciole's own. Open windows switch live |
 | `show_folder_in_title` | `true` | Title each browser window after the folder its active pane shows (`Downloads - Luciole`); disable to title every window `Luciole`. File picker windows keep their own title. Open windows switch live |
 | `color_scheme` | `"auto"` | `"auto"` uses Noctalia's current palette from `colors.toml` (built-in dark without one); `"dark"` and `"light"` use that variant, or the built-in dark or light palette when the file has none. Applies live |
+| `light_palette` | `""` | Strata palette for light mode, such as `"strata-catppuccin-latte"`. Empty follows the desktop palette. |
+| `dark_palette` | `""` | Strata palette for dark mode, such as `"strata-tokyo-night"`. Empty follows the desktop palette. |
 | `background_opacity` | `1.0` | `0` (clear) to `1` (opaque) for the window background; menus and dialogs stay opaque |
 | `corner_radius_scale` | `1.0` | `0` (square) to `2` (extra rounded), scaling every corner radius. Applies live |
 | `activation_mode` | `"double_click"` | `"single_click"`, `"double_click"` |

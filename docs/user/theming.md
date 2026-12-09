@@ -16,6 +16,12 @@ Automatic uses the palette in `[colors]`. Dark and Light select their own varian
 
 Use the sun or moon in the browsing toolbar to switch to Light or Dark. Select **Automatic** in Settings to follow Noctalia again.
 
+## Choose a Strata palette
+
+Set **Light Palette** and **Dark Palette** in **Settings → Appearance → Theme**. Luciole includes all 95 Strata palettes. Automatic follows Noctalia's mode and applies the palette you chose for that mode. **Desktop Palette** uses the usual Noctalia colors or the built-in colors when no template is available.
+
+The embedded terminal uses the selected palette's first 16 ANSI colors. Programs can still set their own colors.
+
 ## Write your own palette
 
 Luciole reads its colors from `$XDG_CONFIG_HOME/luciole/colors.toml`, normally `~/.config/luciole/colors.toml`. Create the `luciole` folder if it does not exist, then save your palette as `colors.toml` inside it. Keep this file separate from `config.toml`, which holds preferences rather than colors. If a theme generator manages your palette file, configure that generator or stop it from overwriting your manual edits.
