@@ -16,6 +16,8 @@ public:
   Label& label() noexcept { return *m_label; }
   void setText(std::string_view text, bool markup = false);
   void clearSelection();
+  void selectAll();
+  std::string_view displayedText() const;
   std::string_view selectedText() const;
   bool selectionKey(std::uint32_t sym, std::uint32_t modifiers);
 

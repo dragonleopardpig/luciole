@@ -38,6 +38,7 @@
   ffmpeg,
   ffmpegthumbnailer,
   bat,
+  pandoc,
   bubblewrap,
   poppler-utils,
   mupdf-headless,
@@ -191,6 +192,7 @@ stdenv.mkDerivation (finalAttrs: {
           ffmpeg
           ffmpegthumbnailer
           bat
+          pandoc
           poppler-utils
           mupdf-headless
           djvulibre

@@ -1493,6 +1493,8 @@
       "page-number": "{page} / {pages}",
       "previous-page": "Previous Page",
       "reset-zoom": "Reset preview zoom to 100%",
+      "show-rendered": "Show Rendered Preview",
+      "show-source": "Show Source",
       "zoom-value": "{percent}%"
     },
     "edit": {

@@ -44,8 +44,12 @@ namespace {
     // The preview is ready: it has text, or the file is empty.
     bool shown = false;
     std::shared_ptr<const std::vector<luciole::PreviewHighlightSpan>> highlights = nullptr;
+    std::shared_ptr<const luciole::StructuredPreview> rendered = nullptr;
   };
-  bool knownText(const luciole::DirectoryEntry& entry) {
+  bool knownText(const luciole::DirectoryEntry& entry, luciole::PreviewSource source) {
+    if (source != luciole::PreviewSource::Plain) {
+      return source != luciole::PreviewSource::Svg;
+    }
     return entry.contentType
         && luciole::previewDocumentFormat(*entry.contentType, entry.name) == luciole::DocumentFormat::None
         && luciole::contentTypeIsText(*entry.contentType);
@@ -77,7 +81,8 @@ namespace {
     }
     return true;
   }
-  TextResult readText(const luciole::DirectoryEntry& entry, GCancellable* cancel, bool inferred) {
+  TextResult
+  readText(const luciole::DirectoryEntry& entry, GCancellable* cancel, bool inferred, luciole::PreviewSource source) {
     using namespace luciole;
     if (inferred && !supportsTextFallback(entry)) {
       return {};
@@ -131,7 +136,8 @@ namespace {
     if (entry.contentRevision && readChangeRevision(info.get()) != entry.contentRevision) {
       return {{}, i18n::tr("preview.status.file-changed")};
     }
-    constexpr std::size_t limit = 64U * 1024U;
+    const bool literalSource = source != PreviewSource::Plain;
+    const std::size_t limit = (literalSource ? 256U : 64U) * 1024U;
     std::string bytes;
     std::array<char, 4096> buffer{};
     while (bytes.size() < limit && !g_cancellable_is_cancelled(cancel)) {
@@ -161,7 +167,7 @@ namespace {
     if (bytes.starts_with("\xEF\xBB\xBF")) {
       bytes.erase(0, 3);
     }
-    if (inferred && std::ranges::any_of(bytes, [](unsigned char byte) {
+    if ((literalSource || inferred) && std::ranges::any_of(bytes, [](unsigned char byte) {
           return (byte < 0x20 && byte != '\t' && byte != '\n' && byte != '\r') || byte == 0x7f;
         })) {
       return {};
@@ -175,10 +181,18 @@ namespace {
       }
       bytes.resize(static_cast<std::size_t>(end - bytes.data()));
     }
+    std::shared_ptr<const StructuredPreview> rendered;
+    if (literalSource && source != PreviewSource::Svg) {
+      auto document = renderStructuredPreview(source, bytes, *path, truncated, cancel);
+      truncated |= document.truncated;
+      if (!document.blocks.empty()) {
+        rendered = std::make_shared<const StructuredPreview>(std::move(document));
+      }
+    }
     std::string text;
     std::size_t lines = 0, columns = 0;
     for (const char* p = bytes.c_str(); *p; p = g_utf8_next_char(p)) {
-      if (text.size() >= 8192 || lines >= 200) {
+      if (text.size() >= (literalSource ? 24U * 1024U : 8192U) || lines >= 200) {
         truncated = true;
         break;
       }
@@ -187,9 +201,9 @@ namespace {
         ++lines;
         columns = 0;
         text += '\n';
-      } else if (columns++ < 240) {
+      } else if (literalSource || columns++ < 240) {
         if (character == '\t') {
-          text += "    ";
+          text += literalSource ? "\t" : "    ";
         } else if (!g_unichar_iscntrl(character)) {
           text.append(p, static_cast<std::size_t>(g_utf8_next_char(p) - p));
         }
@@ -210,6 +224,7 @@ namespace {
         false,
         shown,
         spans.empty() ? nullptr : std::make_shared<const std::vector<PreviewHighlightSpan>>(std::move(spans)),
+        std::move(rendered),
     };
   }
 
@@ -268,8 +283,11 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
       view.image = pendingImage;
     }
     view.imageUpgradeFailed = !pendingImage->pixels;
-    view.status = view.image && view.image->pixels ? PreviewStatus::Ready : PreviewStatus::Unavailable;
-    view.message = !pendingImage->pixels && view.image ? i18n::tr("preview.status.low-resolution") : std::string();
+    const bool sourceReady = view.source == PreviewSource::Svg && !view.text.empty();
+    view.status = sourceReady || (view.image && view.image->pixels) ? PreviewStatus::Ready : PreviewStatus::Unavailable;
+    if (!sourceReady) {
+      view.message = !pendingImage->pixels && view.image ? i18n::tr("preview.status.low-resolution") : std::string();
+    }
     pendingImage.reset();
     if (!view.image && view.documentPage > 1) {
       view.status = PreviewStatus::Error;
@@ -279,7 +297,10 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
     }
   }
   void tryTextFallback() {
-    if (view.entry && view.documentPage == 0 && view.entry->location().isNative()) {
+    if (view.entry
+        && view.documentPage == 0
+        && view.entry->location().isNative()
+        && view.source == PreviewSource::Plain) {
       view.status = PreviewStatus::Loading;
       pending = true;
       start();
@@ -302,8 +323,12 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
       DirectoryEntry entry;
       std::uint64_t serial;
       bool inferred;
+      PreviewSource source;
     };
-    auto* work = new Work{shared_from_this(), *view.entry, serial, !knownText(*view.entry)};
+    auto* work = new Work{
+        shared_from_this(), *view.entry, serial,
+        view.source == PreviewSource::Plain && !knownText(*view.entry, view.source), view.source
+    };
     const GioPtr<GTask> task(g_task_new(
         nullptr, cancel.get(),
         [](GObject*, GAsyncResult* result, gpointer) {
@@ -318,9 +343,11 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
               state->view.message = std::move(text->message);
             }
             state->view.highlights = std::move(text->highlights);
-            state->view.status = text->shown    ? PreviewStatus::Ready
-                : text->error && !work.inferred ? PreviewStatus::Error
-                                                : PreviewStatus::Unavailable;
+            state->view.rendered = std::move(text->rendered);
+            state->view.status = text->shown || state->view.image ? PreviewStatus::Ready
+                : state->pendingImage                             ? PreviewStatus::Loading
+                : text->error && !work.inferred                   ? PreviewStatus::Error
+                                                                  : PreviewStatus::Unavailable;
             state->notify();
           }
           state->start();
@@ -330,7 +357,14 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
     g_task_set_task_data(task.get(), work, [](gpointer p) { delete static_cast<Work*>(p); });
     g_task_run_in_thread(task.get(), [](GTask* task, gpointer, gpointer data, GCancellable* cancel) {
       const auto& work = *static_cast<Work*>(data);
-      auto result = std::make_unique<TextResult>(readText(work.entry, cancel, work.inferred));
+      std::unique_ptr<TextResult> result;
+      try {
+        result = std::make_unique<TextResult>(readText(work.entry, cancel, work.inferred, work.source));
+      } catch (const std::exception&) {
+        result = std::make_unique<TextResult>();
+        result->error = true;
+        result->message = i18n::tr("preview.status.read-error");
+      }
       g_task_return_pointer(task, result.release(), [](gpointer p) { delete static_cast<TextResult*>(p); });
     });
   }
@@ -423,6 +457,7 @@ void luciole::PreviewService::show(
     }
     return;
   }
+  const auto source = previewSource(entry->name, entry->contentType.value_or({}));
   const int page = document ? std::max(1, documentPage) : 0;
   if (page > 1) {
     // Prepared browsing thumbnails always show the first page.
@@ -434,8 +469,8 @@ void luciole::PreviewService::show(
   if (samePage
       && (pixels == m_state->pixels
           || (pixels < m_state->pixels && !m_state->view.imageUpgradeFailed)
-          || knownText(*entry)
-          || !m_state->view.text.empty())) {
+          || knownText(*entry, source)
+          || (source == PreviewSource::Plain && !m_state->view.text.empty()))) {
     if (prepared && prepared->pixels && (!m_state->view.image || !m_state->view.image->pixels)) {
       m_state->view.image = std::move(prepared);
       m_state->view.status = PreviewStatus::Ready;
@@ -448,11 +483,22 @@ void luciole::PreviewService::show(
   if (samePage && m_state->view.image && m_state->view.image->pixels) {
     prepared = m_state->view.image;
   }
+  std::string retainedText;
+  std::shared_ptr<const std::vector<PreviewHighlightSpan>> retainedHighlights;
+  std::string retainedMessage;
+  if (samePage && source == PreviewSource::Svg && !m_state->view.text.empty()) {
+    retainedText = std::move(m_state->view.text);
+    retainedHighlights = std::move(m_state->view.highlights);
+    retainedMessage = std::move(m_state->view.message);
+  }
   m_state->resetSelection();
   auto& state = *m_state;
   state.pixels = pixels;
   state.options = options;
   state.view.entry = *entry;
+  state.view.source = source;
+  state.view.text = std::move(retainedText);
+  state.view.highlights = std::move(retainedHighlights);
   state.view.documentPage = page;
   state.metadata.show(*entry, options, state.timeFormat);
   state.updateMetadata();
@@ -470,10 +516,10 @@ void luciole::PreviewService::show(
   state.view.status = PreviewStatus::Unavailable;
   // The view shows the type icon while loading or when nothing renders, and the Details card names the type, so
   // only real failures need a message.
-  state.view.message.clear();
+  state.view.message = std::move(retainedMessage);
   if (entry->type == luciole::FileType::Regular && !entry->symlink && luciole::entryAccess(*entry).read != false) {
     state.view.status = PreviewStatus::Loading;
-    if (knownText(*entry)) {
+    if (knownText(*entry, source)) {
       state.pending = true;
       state.start();
     } else {
@@ -490,6 +536,10 @@ void luciole::PreviewService::show(
         state.tryTextFallback();
       } else {
         state.imageChanged();
+      }
+      if (source == PreviewSource::Svg && state.view.text.empty()) {
+        state.pending = true;
+        state.start();
       }
     }
   }

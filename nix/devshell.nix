@@ -21,6 +21,7 @@ pkgs.mkShell {
     ffmpeg
     ffmpegthumbnailer
     bat
+    pandoc
     bubblewrap
     poppler-utils
     mupdf-headless

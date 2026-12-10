@@ -8,7 +8,8 @@
 #include <vector>
 
 namespace luciole {
-  // Isolate helpers with a read-only view of descriptor 3 and their runtime. Extra mounts are chosen by the caller.
+  // Isolate helpers with a read-only view of their runtime. A nonempty input path binds descriptor 3 there.
+  // Callers with captured bytes can provide a --ro-bind-data mount instead.
   std::vector<std::string> sandboxProviderCommand(
       const std::string& sandbox, const std::vector<std::string>& command, const std::string& input,
       std::vector<std::string> mounts = {}

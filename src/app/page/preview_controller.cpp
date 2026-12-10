@@ -181,6 +181,14 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           .scratchpad = std::move(scratchpad),
           .edit = std::move(edit),
           .imageZoomChanged = [this] { sync(); },
+          .presentationChanged =
+              [this, quick] {
+                if (quick && m_page.popupSurface()) {
+                  m_page.popupSurface()->requestLayout();
+                } else {
+                  m_page.requestSync();
+                }
+              },
           .showDocumentPage = [this, quick](int page) { showDocumentPage(quick, page); }
       }
   );

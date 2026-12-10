@@ -11,10 +11,12 @@ class Button;
 class ScrollView;
 class FileMetadataView;
 class SelectableLabel;
+class StructuredPreviewView;
 class FilePreviewView final : public Flex {
 public:
   struct Actions {
-    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, imageZoomChanged;
+    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, imageZoomChanged,
+        presentationChanged;
     std::function<void(int)> showDocumentPage;
   };
   // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
@@ -41,6 +43,7 @@ private:
   luciole::FileIcon* m_image;
   Label *m_heading, *m_name, *m_status;
   SelectableLabel* m_text;
+  StructuredPreviewView* m_rendered;
   ImageArea* m_imageArea;
   FileMetadataView* m_metadata;
   Flex *m_documentControls, *m_zoomControls;
@@ -48,7 +51,9 @@ private:
   Button *m_previousPage, *m_nextPage, *m_zoomOut, *m_zoomReset, *m_zoomIn;
   Button* m_expandPreview = nullptr;
   Button* m_edit = nullptr;
+  Button* m_sourceToggle = nullptr;
   bool m_expanded = false;
+  bool m_showSource = false;
   // The fixed preview box, the text page shown in it in place of the image, and the status badge on Details.
   Flex *m_details, *m_stage, *m_page, *m_statusPill;
   Button *m_open, *m_openWith;
@@ -61,6 +66,7 @@ private:
   int m_documentPage = 0, m_documentPages = 0;
   float m_zoomWheelSteps = 0.0F, m_pageWheelSteps = 0.0F;
   std::function<void()> m_imageZoomChanged;
+  std::function<void()> m_presentationChanged;
   std::function<void(int)> m_showDocumentPage;
   std::shared_ptr<const std::vector<luciole::PreviewHighlightSpan>> m_highlights;
   std::string m_sourceText;

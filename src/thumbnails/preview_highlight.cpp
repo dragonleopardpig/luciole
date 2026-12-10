@@ -118,7 +118,7 @@ luciole::highlightPreview(std::string_view text, const std::string& filename, GC
       text,
       batOutput(
           {"bat", "--no-config", "--no-custom-assets", "--style=plain", "--color=always", "--paging=never",
-           "--wrap=never", "--theme=ansi", "--file-name=" + filename, "--", "/proc/self/fd/3"},
+           "--wrap=never", "--tabs=0", "--theme=ansi", "--file-name=" + filename, "--", "/proc/self/fd/3"},
           input.get(), cancellable
       )
   );

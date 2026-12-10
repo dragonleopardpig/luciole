@@ -5,6 +5,7 @@
 #include "thumbnails/thumbnail_worker.h"
 #include "ui/browser/preview_layout.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <filesystem>
@@ -134,11 +135,117 @@ namespace {
     TEST_CHECK(preview.snapshot().status == luciole::PreviewStatus::Ready && preview.snapshot().image == seed);
     wait([&] { return !preview.busy(); });
     TEST_CHECK(preview.snapshot().image && preview.snapshot().image->pixels);
+    TEST_CHECK(preview.snapshot().source == luciole::PreviewSource::Svg);
+    TEST_CHECK(preview.snapshot().text.starts_with("<svg "));
     const auto& image = *preview.snapshot().image->pixels;
     TEST_CHECK(image.width == 2048 && image.height == 1024);
     TEST_CHECK(image.rgba[0] == 255 && image.rgba[1] == 34 && image.rgba[2] == 68 && image.rgba[3] == 255);
+    preview.show(source, luciole::kMaxPreviewImageSide, seed);
+    wait([&] { return !preview.busy(); });
+    TEST_CHECK(preview.snapshot().text.starts_with("<svg "));
+    TEST_CHECK(preview.snapshot().image->pixels->width == luciole::kMaxPreviewImageSide);
     preview.clear();
     TEST_CHECK(preview.snapshot().status == luciole::PreviewStatus::Empty);
+  }
+  void structuredPreviewChecks(const std::filesystem::path& root) {
+    using namespace luciole;
+    const auto docs = root / "documents";
+    std::filesystem::create_directories(docs / "figures");
+    write(
+        docs / "figures/chart.svg",
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 8'>"
+        "<rect width='16' height='8' fill='#ba2444'/></svg>"
+    );
+    std::filesystem::copy_file(docs / "figures/chart.svg", root / "private.svg");
+    std::filesystem::create_symlink(root / "private.svg", docs / "linked.svg");
+    ThumbnailService thumbnails;
+    PreviewService preview(thumbnails);
+    thumbnails.setChangedCallback([&] { preview.thumbnailsChanged(); });
+    const auto inspect = [&](const char* name, const std::string& text,
+                             PreviewSource format) -> const StructuredPreview& {
+      const auto path = docs / name;
+      write(path, text);
+      preview.show(entry(path, "application/octet-stream"), 512);
+      wait([&] { return !preview.busy(); });
+      const auto& snapshot = preview.snapshot();
+      TEST_CHECK(snapshot.status == PreviewStatus::Ready);
+      if (snapshot.source != format || snapshot.text.empty() || !snapshot.rendered) {
+        throw std::runtime_error(std::format("missing structured preview for {}", name));
+      }
+      return *snapshot.rendered;
+    };
+    const auto markup = [](const StructuredPreview& document) {
+      std::string result;
+      for (const auto& block : document.blocks) {
+        if (const auto* text = std::get_if<std::string>(&block)) {
+          result += *text;
+        }
+      }
+      return result;
+    };
+    const auto imageCount = [](const StructuredPreview& document) {
+      return std::ranges::count_if(document.blocks, [](const auto& block) {
+        return std::holds_alternative<std::shared_ptr<const LoadedImageFile>>(block);
+      });
+    };
+
+    const auto& html = inspect(
+        "web.XHTML",
+        "<!doctype html><html><head><style>Blocked CSS</style></head><body>"
+        "<h1>Sample &amp; Heading</h1><p><em>Rendered</em> text</p>"
+        "<script>Hidden code</script><iframe>Hidden frame</iframe>"
+        "<img src='figures/chart.svg' alt='Artwork'>"
+        "<img src='../private.svg' alt='Outside illustration'><img src='linked.svg' alt='Linked illustration'>"
+        "<img src='https://example.invalid/test.svg' alt='Remote illustration'>"
+        "<svg viewBox='0 0 20 10'><rect width='20' height='10' fill='#44aa25'/></svg>"
+        "<table><tr><th>Label</th><th>Value</th></tr><tr><td>first</td><td>42</td></tr></table>"
+        "</body></html>",
+        PreviewSource::Html
+    );
+    const auto shown = markup(html);
+    TEST_CHECK(shown.contains("<big>Sample &amp; Heading</big>") && shown.contains("<i>Rendered</i>"));
+    TEST_CHECK(shown.contains("Outside illustration") && shown.contains("Linked illustration"));
+    TEST_CHECK(shown.contains("Remote illustration") && !shown.contains("Hidden") && !shown.contains("Blocked CSS"));
+    TEST_CHECK(imageCount(html) == 2);
+    TEST_CHECK(std::get<PreviewTable>(html.blocks.back()).rows[1][1] == "42");
+    TEST_CHECK(preview.snapshot().text.contains("<script>Hidden code</script>"));
+
+    const auto& csv = inspect(
+        "spreadsheet.csv", "Name;Notes\r\nalpha;\"one;two\"\r\nbeta;\"a \"\"quote\"\"\nand newline\"\r\n",
+        PreviewSource::Csv
+    );
+    const auto& csvRows = std::get<PreviewTable>(csv.blocks.front()).rows;
+    TEST_CHECK(csvRows.size() == 3 && csvRows[1][1] == "one;two");
+    TEST_CHECK(csvRows[2][1] == "a \"quote\"\nand newline");
+    const auto& tsv = inspect("spreadsheet.tsv", "Name\tNotes\nrow\tvalue\n", PreviewSource::Tsv);
+    TEST_CHECK(std::get<PreviewTable>(tsv.blocks.front()).rows[1][1] == "value");
+    TEST_CHECK(preview.snapshot().text.contains('\t'));
+    const std::string jsonSource = "{\"z\":true,\"a\":\"<data>\"}\n";
+    const auto& json = inspect("data.json", jsonSource, PreviewSource::Json);
+    TEST_CHECK(json.monospace && markup(json).contains("\n  &quot;z&quot;: true,\n  &quot;a&quot;:"));
+    TEST_CHECK(preview.snapshot().text == jsonSource);
+
+    const luciole::GString pandoc(g_find_program_in_path("pandoc"));
+    const luciole::GString sandbox(g_find_program_in_path("bwrap"));
+    if (pandoc && sandbox) {
+      std::string markdown = "---\ntitle: Paper preview\ntags:\n  - draft\n---\n\n"
+                             "# A native heading\n\n> [!TIP]\n> Alert body.\n\n"
+                             "Formula $x^2 + \\frac{1}{2}$ and note.[^ref]\n\n[^ref]: A footnote.\n\n"
+                             "![Chart](figures/chart.svg)\n\n";
+      const std::string fence(3, '\x60');
+      markdown += fence
+          + "svg\n<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'>"
+            "<rect width='8' height='8' fill='#ee0099'/></svg>\n"
+          + fence
+          + "\n";
+      const auto& rendered = inspect("notes.MARKDOWN", markdown, PreviewSource::Markdown);
+      TEST_CHECK(std::get<PreviewTable>(rendered.blocks.front()).rows.front()[1] == "Paper preview");
+      const auto prose = markup(rendered);
+      TEST_CHECK(prose.contains("<big>A native heading</big>") && prose.contains("<b>Tip"));
+      TEST_CHECK(prose.contains("<sup>2</sup>") && prose.contains("⁄") && prose.contains("A footnote."));
+      TEST_CHECK(imageCount(rendered) == 2);
+    }
+    preview.clear();
   }
   void inheritedTextChecks(const std::filesystem::path& root) {
     luciole::ThumbnailService thumbnails;
@@ -448,6 +555,7 @@ int main(int argc, char** argv) {
   try {
     checks(root);
     svgChecks(root);
+    structuredPreviewChecks(root);
     pdfNavigationChecks(root);
     inheritedTextChecks(root);
     folderTotalsChecks(root);

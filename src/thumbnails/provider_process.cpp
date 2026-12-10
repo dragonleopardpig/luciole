@@ -127,7 +127,9 @@ std::vector<std::string> luciole::sandboxProviderCommand(
   if (!inRuntime) {
     args.insert(args.end(), {"--ro-bind", program, program});
   }
-  args.insert(args.end(), {"--ro-bind", "/proc/self/fd/3", input});
+  if (!input.empty()) {
+    args.insert(args.end(), {"--ro-bind", "/proc/self/fd/3", input});
+  }
   args.append_range(std::move(mounts));
   args.emplace_back("--");
   args.append_range(command);

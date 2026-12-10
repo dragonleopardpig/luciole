@@ -15,6 +15,7 @@
 #include "ui/controls/folder_totals_view.h"
 #include "ui/controls/label.h"
 #include "ui/controls/selectable_label.h"
+#include "ui/controls/structured_preview_view.h"
 #include "ui/dialogs/dialog_chrome.h"
 #include "ui/palette.h"
 #include "ui/style.h"
@@ -115,7 +116,9 @@ FilePreviewView::FilePreviewView(
     luciole::FileIconCache& icons, bool quick, int& textZoom, int& imageZoom, Actions actions
 )
     : m_quick(quick), m_textZoom(textZoom), m_imageZoom(imageZoom),
-      m_imageZoomChanged(std::move(actions.imageZoomChanged)), m_showDocumentPage(std::move(actions.showDocumentPage)) {
+      m_imageZoomChanged(std::move(actions.imageZoomChanged)),
+      m_presentationChanged(std::move(actions.presentationChanged)),
+      m_showDocumentPage(std::move(actions.showDocumentPage)) {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
   std::unique_ptr<Button> editButton;
@@ -244,8 +247,17 @@ FilePreviewView::FilePreviewView(
                .onClick = [this] { setZoom(100); },
                .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }}
           ),
-          ui::button(toolProps(&m_zoomIn, "plus", i18n::tr("shortcuts.command.zoom-in"), [this] {
-            setZoom(zoom() + kZoomStep);
+          ui::button(toolProps(
+              &m_zoomIn, "plus", i18n::tr("shortcuts.command.zoom-in"), [this] { setZoom(zoom() + kZoomStep); }
+          )),
+          ui::button(toolProps(&m_sourceToggle, "code", i18n::tr("preview.controls.show-source"), [this] {
+            m_showSource = !m_showSource;
+            m_text->clearSelection();
+            m_textScroll->requestScrollToOffset(0);
+            m_imageArea->resetPosition();
+            if (m_presentationChanged) {
+              m_presentationChanged();
+            }
           }))
       )
   );
@@ -274,6 +286,9 @@ FilePreviewView::FilePreviewView(
   text->content()->addChild(
       ui::selectableLabel({.out = &m_text, .label = {.fontSize = Style::fontSizeCaption, .fontFamily = "monospace"}})
   );
+  auto rendered = std::make_unique<StructuredPreviewView>(icons);
+  m_rendered = rendered.get();
+  text->content()->addChild(std::move(rendered));
   text->content()->setAlign(FlexAlign::Stretch);
   m_paletteConn = paletteChanged().connect([this] {
     if (m_highlights) {
@@ -390,10 +405,30 @@ void FilePreviewView::sync(
   m_name->setMaxWidth(budget);
   // Half the card: the "Details" heading keeps its room beside the badge.
   m_status->setMaxWidth(std::max(40.0F, budget / 2.0F - Style::spaceSm * 2));
-  const auto* pixels = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
-  const bool page = !pixels && !snapshot.text.empty();
-  const bool paginate = snapshot.documentPages > 1;
   const auto& entry = snapshot.entry;
+  const std::string location = entry ? entry->location().uri() : "";
+  if (location != m_location) {
+    m_location = location;
+    m_showSource = false;
+    m_zoomWheelSteps = m_pageWheelSteps = 0.0F;
+    m_text->clearSelection();
+    m_scroll->requestScrollToOffset(0);
+    m_imageArea->resetPosition();
+    m_textScroll->requestScrollToOffset(0);
+  }
+  const auto* image = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
+  const bool modeAvailable =
+      !snapshot.text.empty() && (snapshot.rendered || (image && snapshot.source == luciole::PreviewSource::Svg));
+  const bool showRendered = !m_showSource && snapshot.rendered;
+  const auto* pixels = m_showSource && !snapshot.text.empty() ? nullptr : image;
+  const bool page = showRendered || (!pixels && !snapshot.text.empty());
+  const bool paginate = snapshot.documentPages > 1;
+  m_sourceToggle->setVisible(modeAvailable);
+  m_sourceToggle->setParticipatesInLayout(modeAvailable);
+  m_sourceToggle->setGlyph(m_showSource ? "eye" : "code");
+  m_sourceToggle->setTooltip(
+      i18n::tr(m_showSource ? "preview.controls.show-rendered" : "preview.controls.show-source")
+  );
   m_zoomImage = entry
       && entry->contentType
       && !page
@@ -408,9 +443,14 @@ void FilePreviewView::sync(
   m_stage->setMaxHeight(stageHeight);
   m_page->setMinHeight(stageHeight);
   m_page->setMaxHeight(stageHeight);
-  m_text->label().setMaxWidth(
-      std::max(40.0F, budget - Style::spaceSm * 2 - Style::scrollbarWidth - Style::scrollbarGap)
-  );
+  const float textWidth = std::max(40.0F, budget - Style::spaceSm * 2 - Style::scrollbarWidth - Style::scrollbarGap);
+  m_text->label().setMaxWidth(textWidth);
+  m_text->setVisible(!showRendered);
+  m_text->setParticipatesInLayout(!showRendered);
+  m_rendered->setVisible(showRendered);
+  m_rendered->setParticipatesInLayout(showRendered);
+  m_rendered->setDocument(snapshot.rendered);
+  m_rendered->setPresentation(textWidth, m_textZoom);
   if (m_edit) {
     const bool editable = entry
         && entry->type == luciole::FileType::Regular
@@ -419,15 +459,6 @@ void FilePreviewView::sync(
         && (!snapshot.text.empty() || (entry->contentType && luciole::contentTypeIsText(*entry->contentType)));
     m_edit->setVisible(editable);
     m_edit->setParticipatesInLayout(editable);
-  }
-  const std::string location = entry ? entry->location().uri() : "";
-  if (location != m_location) {
-    m_location = location;
-    m_zoomWheelSteps = m_pageWheelSteps = 0.0F;
-    m_text->clearSelection();
-    m_scroll->requestScrollToOffset(0);
-    m_imageArea->resetPosition();
-    m_textScroll->requestScrollToOffset(0);
   }
   // The quick preview titles itself with the file name; the docked pane names it in the body. The empty-state hint
   // reads as plain secondary text.
@@ -575,10 +606,12 @@ bool FilePreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifiers) {
     }
   }
   const bool text = m_page->visible();
-  if (text && m_text->selectionKey(sym, modifiers)) {
+  const bool rendered = text && m_rendered->visible();
+  if (text && (rendered ? m_rendered->selectionKey(sym, modifiers) : m_text->selectionKey(sym, modifiers))) {
     return true;
   }
-  if (!m_zoomControls->visible() || !(text ? m_quick || m_text->focused() || zoomFocus : previewFocus)) {
+  const bool textFocus = rendered ? m_rendered->hasTextFocus() : m_text->focused();
+  if (!m_zoomControls->visible() || !(text ? m_quick || textFocus || zoomFocus : previewFocus)) {
     return false;
   }
   if (matches(Key::ZoomIn)) {
@@ -636,6 +669,7 @@ void FilePreviewView::setZoom(int requested) {
   } else {
     m_textZoom = percent;
     m_text->label().setFontSize(Style::fontSizeCaption * static_cast<float>(percent) / 100.0F);
+    m_rendered->setPresentation(m_text->label().maxWidth(), percent);
   }
   updateZoomControls();
 }
@@ -707,4 +741,9 @@ void FilePreviewView::updateTextHighlights() {
 }
 
 bool FilePreviewView::showsImage() const { return m_stage->visible() && m_imageArea->visible(); }
-void FilePreviewView::clear(Renderer& renderer) { m_image->releaseFile(renderer); }
+void FilePreviewView::clear(Renderer& renderer) {
+  m_image->releaseFile(renderer);
+  if (!visible()) {
+    m_rendered->setDocument({});
+  }
+}

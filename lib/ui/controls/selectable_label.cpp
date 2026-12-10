@@ -80,6 +80,10 @@ void SelectableLabel::setText(std::string_view text, bool markup) {
 
 void SelectableLabel::clearSelection() { select(0, 0); }
 
+void SelectableLabel::selectAll() { select(0, displayedText().size()); }
+
+std::string_view SelectableLabel::displayedText() const { return m_layout ? m_layout->text() : std::string_view{}; }
+
 std::string_view SelectableLabel::selectedText() const {
   if (!m_layout) {
     return {};
@@ -93,7 +97,7 @@ bool SelectableLabel::selectionKey(std::uint32_t sym, std::uint32_t modifiers) {
     return false;
   }
   if (sym == XKB_KEY_a || sym == XKB_KEY_A) {
-    select(0, m_layout->text().size());
+    selectAll();
     return true;
   }
   if (sym == XKB_KEY_c || sym == XKB_KEY_C) {

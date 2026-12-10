@@ -4,6 +4,7 @@
 #include "model/directory_options.h"
 #include "thumbnails/preview_highlight.h"
 #include "thumbnails/preview_metadata.h"
+#include "thumbnails/structured_preview.h"
 #include "thumbnails/thumbnail_service.h"
 
 namespace luciole {
@@ -13,6 +14,8 @@ namespace luciole {
     PreviewStatus status = PreviewStatus::Empty;
     std::string text, message;
     std::shared_ptr<const std::vector<PreviewHighlightSpan>> highlights;
+    std::shared_ptr<const StructuredPreview> rendered;
+    PreviewSource source = PreviewSource::Plain;
     std::shared_ptr<const FileIconImage> image;
     bool imageUpgradeFailed = false;
     int documentPage = 0, documentPages = 0;

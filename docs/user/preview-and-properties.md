@@ -42,6 +42,10 @@ Readable local UTF-8 text formats, including YAML and desktop-entry contents, ha
 
 Luciole also checks unfamiliar local formats for readable UTF-8 text when it cannot render a thumbnail. This lets you inspect ASCII DXF drawings and text files with unrecognized extensions.
 
+Markdown, HTML, SVG, CSV, TSV and JSON have rendered previews in the side pane and Quick Preview. Use the **Show Source** button beside the zoom controls to see the original text, then select **Show Rendered Preview** to return. CSV and TSV open as tables with horizontal scrolling, and JSON opens with indentation.
+
+Markdown supports GitHub-style tables, task lists, alerts, footnotes, front matter and mathematical notation. Luciole lays out HTML as an offline document with native typography. It displays permitted local illustrations and self-contained SVG diagrams. The rendered view uses Luciole's theme, with scripts, remote resources and page CSS omitted.
+
 Drag over text to select it in either preview. Press `Ctrl+A` with the text focused to select the whole excerpt and `Ctrl+C` to copy the selection.
 
 ## Edit a text file or write a note
