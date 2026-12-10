@@ -152,8 +152,8 @@ namespace {
         && loaded->browser.typingMode == luciole::TypingMode::Typeahead
         && loaded->browser.presentation
             == luciole::BrowsePresentation(
-                luciole::ViewDensity::Comfortable, {true, true, true}, false, true, luciole::FilenameTruncation::End,
-                luciole::DateFormat::Relative, luciole::TimeFormat::Hour12
+                luciole::ViewDensity::Comfortable, {true, true, true}, false, true, false,
+                luciole::FilenameTruncation::End, luciole::DateFormat::Relative, luciole::TimeFormat::Hour12
             )
     );
     std::ifstream base(paths.base);

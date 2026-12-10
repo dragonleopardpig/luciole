@@ -84,7 +84,8 @@ namespace {
     luciole::FileIconCache icons;
     for (bool quick : {false, true}) {
       setPalette(luciole::defaultPalette(luciole::ColorScheme::Dark));
-      FilePreviewView view(icons, quick, [] {}, [] {}, [] {}, [] {});
+      int textZoom = 100, imageZoom = 100;
+      FilePreviewView view(icons, quick, textZoom, imageZoom, {});
       view.sync(colored, 500, 550);
       const auto* label = codeLabel(view);
       TEST_CHECK(label != nullptr);
