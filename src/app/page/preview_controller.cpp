@@ -285,8 +285,11 @@ bool PreviewController::quickPreviewKey(const KeyboardEvent& event) {
       const auto found = std::ranges::find(rows, selected.front());
       if (found != rows.end()) {
         if (m_page.viewMode() == luciole::ViewMode::Compact && !vertical && m_page.fileList()) {
-          const auto index =
-              m_page.fileList()->horizontalIndex(static_cast<std::size_t>(found - rows.begin()), left ? -1 : 1);
+          // The grid counts the rows of its last layout, which can precede a removal: stay inside the model's rows.
+          const auto index = std::min(
+              m_page.fileList()->horizontalIndex(static_cast<std::size_t>(found - rows.begin()), left ? -1 : 1),
+              rows.size() - 1
+          );
           model.select(rows[index]);
           sync();
           m_page.popupSurface()->requestLayout();
