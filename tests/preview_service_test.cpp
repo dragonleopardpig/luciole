@@ -225,6 +225,14 @@ namespace {
     TEST_CHECK(json.monospace && markup(json).contains("\n  &quot;z&quot;: true,\n  &quot;a&quot;:"));
     TEST_CHECK(preview.snapshot().text == jsonSource);
 
+    // A known format keeps its preview over a stray control byte, such as a DOS end-of-file mark or a form feed.
+    const auto& dosCsv = inspect("dos.csv", "Name,Size\r\nalpha,1\r\n\x1A", PreviewSource::Csv);
+    const auto& dosRows = std::get<PreviewTable>(dosCsv.blocks.front()).rows;
+    TEST_CHECK(dosRows.size() == 2 && dosRows[1][1] == "1");
+    const auto& paged = inspect("paged.html", "<p>First page</p>\f<p>Second page</p>\n", PreviewSource::Html);
+    TEST_CHECK(markup(paged).contains("First page") && markup(paged).contains("Second page"));
+    TEST_CHECK(!markup(paged).contains('\f') && !preview.snapshot().text.contains('\f'));
+
     const luciole::GString pandoc(g_find_program_in_path("pandoc"));
     const luciole::GString sandbox(g_find_program_in_path("bwrap"));
     if (pandoc && sandbox) {

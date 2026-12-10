@@ -167,10 +167,16 @@ namespace {
     if (bytes.starts_with("\xEF\xBB\xBF")) {
       bytes.erase(0, 3);
     }
-    if ((literalSource || inferred) && std::ranges::any_of(bytes, [](unsigned char byte) {
-          return (byte < 0x20 && byte != '\t' && byte != '\n' && byte != '\r') || byte == 0x7f;
-        })) {
+    const auto control = [](unsigned char byte) {
+      return (byte < 0x20 && byte != '\t' && byte != '\n' && byte != '\r') || byte == 0x7f;
+    };
+    // Control bytes mark an unfamiliar format as binary. A known format keeps its preview over a stray one, such as a
+    // DOS end-of-file mark or a form feed, which is dropped as the text preview drops it; NUL fails the UTF-8 check.
+    if (inferred && std::ranges::any_of(bytes, control)) {
       return {};
+    }
+    if (literalSource) {
+      std::erase_if(bytes, [&](char byte) { return byte != '\0' && control(static_cast<unsigned char>(byte)); });
     }
     const char* end = nullptr;
     if (!g_utf8_validate(bytes.data(), static_cast<gssize>(bytes.size()), &end)) {
