@@ -1,6 +1,7 @@
 #pragma once
 
 #include "browser/directory_model.h"
+#include "config/state_store.h"
 #include "fs/file_filter.h"
 
 #include <cstddef>
@@ -22,6 +23,10 @@ namespace luciole {
     std::vector<Location> locations;
     std::string_view reasonKey; // empty when nothing needs explaining
   };
+  // Size a file picker opens at, in logical pixels. The size it last closed at returns, kept within the largest screen;
+  // otherwise two thirds of the smallest screen's width and three quarters of its height, at least 900x600 where the
+  // screen has room. Screens are logical sizes; one not yet described (0x0) is skipped. Without screens, 1080x720.
+  WindowSize chooserWindowSize(std::optional<WindowSize> saved, std::span<const WindowSize> screens);
   // Decides based on each entry's resolved type; callers resolve selected links asynchronously via chosenType().
   ChooserDecision
   chooserDecision(ChooserMode mode, const std::optional<Location>& folder, std::span<const DirectoryEntry> entries);

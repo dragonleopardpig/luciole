@@ -4,6 +4,7 @@
 #include "fs/atomic_file.h"
 #include "fs/location.h"
 
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -36,6 +37,16 @@ namespace luciole {
     bool operator==(const SavedWindow&) const = default;
   };
 
+  // A window's size in logical pixels.
+  struct WindowSize {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    bool operator==(const WindowSize&) const = default;
+  };
+  // The smallest window Luciole asks for, and the longest side the state file keeps.
+  inline constexpr WindowSize kMinimumWindowSize{.width = 620, .height = 400};
+  inline constexpr std::uint32_t kMaxWindowSide = 16384;
+
   struct SessionState {
     std::vector<Bookmark> bookmarks;
     // Separator lines between Places rows, each as the row it sits before, in increasing order.
@@ -46,6 +57,8 @@ namespace luciole {
     bool placesCustomized = false;
     // Folder of the last accepted file picker answer.
     std::optional<Location> chooserFolder;
+    // Size the last file picker closed at, when the user sized it rather than the compositor.
+    std::optional<WindowSize> chooserSize;
     bool operator==(const SessionState&) const = default;
   };
 
@@ -65,11 +78,12 @@ namespace luciole {
     );
     AtomicWriteState saveWindows(std::vector<SavedWindow> windows);
     AtomicWriteState saveChooserFolder(Location folder);
+    AtomicWriteState saveChooserSize(WindowSize size);
     const SessionState& state() const { return m_state; }
     const ConfigIssues& issues() const { return m_issues; }
 
   private:
-    enum class Section : std::uint8_t { Bookmarks, Windows, ChooserFolder };
+    enum class Section : std::uint8_t { Bookmarks, Windows, ChooserFolder, ChooserSize };
     AtomicWriteState save(SessionState proposed, Section section);
     bool validPath() const;
 

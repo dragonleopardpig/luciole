@@ -26,6 +26,13 @@
 namespace {
   const Logger kLog("file-chooser");
 
+  // Writes the small private state file at once: the picker service exits with its last window, before a job on
+  // GIO's worker pool would finish.
+  template <typename Save> bool rememberInState(Save save) {
+    luciole::StateStore store(luciole::StateStore::pathFromEnvironment());
+    return store.load() && save(store) != luciole::AtomicWriteState::NotCommitted;
+  }
+
   // Listings report links as links, without their target's kind; the session resolves the selected ones on a worker,
   // so every filter keeps links (and entries of unread kind) rather than hiding a linked folder or file.
   bool unresolved(const luciole::EntryBrief& brief) {
@@ -718,18 +725,11 @@ void FileChooserSession::apply(const luciole::ChooserDecision& decision) {
     }
     if (auto folder = m_page->location()) {
       // Remembered for chooser_start_folder = "last"; a lost write only costs the next picker's start folder.
-      luciole::runJob<bool>(
-          [folder = std::move(*folder)] mutable {
-            luciole::StateStore store(luciole::StateStore::pathFromEnvironment());
-            return store.load()
-                && store.saveChooserFolder(std::move(folder)) != luciole::AtomicWriteState::NotCommitted;
-          },
-          [](luciole::JobResult<bool> saved) {
-            if (!saved || !*saved) {
-              kLog.warn("cannot remember the file picker folder");
-            }
-          }
-      );
+      if (!rememberInState([&folder](luciole::StateStore& store) {
+            return store.saveChooserFolder(std::move(*folder));
+          })) {
+        kLog.warn("cannot remember the file picker folder");
+      }
     }
     m_call->complete(result);
     m_close();
@@ -780,7 +780,12 @@ bool FileChooserSession::keyboard(const KeyboardEvent& event) {
   return true;
 }
 
-void FileChooserSession::windowClosed() {
+void FileChooserSession::windowClosed(std::optional<luciole::WindowSize> userSize) {
+  // A lost write only costs the next picker its size.
+  if (userSize
+      && !rememberInState([size = *userSize](luciole::StateStore& store) { return store.saveChooserSize(size); })) {
+    kLog.warn("cannot remember the file picker size");
+  }
   m_nameLookup.cancel();
   m_typeToken.cancel();
   m_saveToken.cancel();

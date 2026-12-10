@@ -248,8 +248,30 @@ namespace {
   }
 } // namespace
 
+// The picker used to open at a fixed 900x600, a corner of a 4K screen, and forgot any size the user gave it.
+static void testWindowSize() {
+  using luciole::WindowSize;
+  const auto size = [](std::optional<WindowSize> saved, std::initializer_list<WindowSize> screens) {
+    return luciole::chooserWindowSize(saved, std::span(screens.begin(), screens.size()));
+  };
+  // Two thirds of the width and three quarters of the height: 3840x2160 at scale 1.25.
+  TEST_CHECK(size(std::nullopt, {{3072, 1728}}) == (WindowSize{2048, 1296}));
+  // Several screens: a new picker fits the smallest; screens not yet described are skipped.
+  TEST_CHECK(size(std::nullopt, {{3072, 1728}, {1600, 1000}, {0, 0}}) == (WindowSize{1066, 750}));
+  // Small screens get 900x600 where it fits, the whole screen where it does not, never below the minimum.
+  TEST_CHECK(size(std::nullopt, {{1280, 720}}) == (WindowSize{900, 600}));
+  TEST_CHECK(size(std::nullopt, {{800, 500}}) == (WindowSize{800, 500}));
+  TEST_CHECK(size(std::nullopt, {{600, 380}}) == luciole::kMinimumWindowSize);
+  TEST_CHECK(size(std::nullopt, {}) == (WindowSize{1080, 720}));
+  // The size the last picker closed at returns, within the largest screen.
+  TEST_CHECK(size(WindowSize{2500, 1500}, {{3072, 1728}, {1600, 1000}}) == (WindowSize{2500, 1500}));
+  TEST_CHECK(size(WindowSize{4000, 1500}, {{3072, 1728}}) == (WindowSize{3072, 1500}));
+  TEST_CHECK(size(WindowSize{700, 450}, {}) == (WindowSize{700, 450}));
+}
+
 int main() {
   try {
+    testWindowSize();
     testFileMode();
     testDirectoryMode();
     testNonNative();

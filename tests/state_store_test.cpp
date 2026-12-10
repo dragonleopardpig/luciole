@@ -17,6 +17,7 @@ namespace {
   using luciole::Location;
   using luciole::SavedWindow;
   using luciole::StateStore;
+  using luciole::WindowSize;
 
   struct Fixture {
     fs::path directory;
@@ -135,6 +136,23 @@ namespace {
         && reloaded.state().chooserFolder == Location::fromPath("/tmp/picked-again")
         && reloaded.state().bookmarks == c
     );
+    // So is the picker's size, which keeps the folder; sizes a window cannot have are refused.
+    TEST_CHECK(
+        second.load()
+        && second.saveChooserSize({.width = 1500, .height = 950}) == AtomicWriteState::Durable
+        && second.state().chooserFolder == Location::fromPath("/tmp/picked-again")
+    );
+    const auto sized = read(fixture.path());
+    TEST_CHECK(sized.contains("chooser_width = 1500") && sized.contains("chooser_height = 950"));
+    for (const auto invalid : {WindowSize{.width = 600, .height = 950}, WindowSize{.width = 1500, .height = 20000}}) {
+      TEST_CHECK(second.saveChooserSize(invalid) == AtomicWriteState::NotCommitted && read(fixture.path()) == sized);
+    }
+    StateStore resized(fixture.path());
+    TEST_CHECK(
+        resized.load()
+        && resized.state().chooserSize == (WindowSize{.width = 1500, .height = 950})
+        && resized.state().bookmarks == c
+    );
   }
 
   void testEmptyPlacesSnapshot() {
@@ -168,6 +186,9 @@ namespace {
              "schema_version = 1\nunknown = true",
              "schema_version = 1\nbookmarks = 0",
              "schema_version = 1\nplaces_customized = 1",
+             "schema_version = 1\nchooser_width = 900",
+             "schema_version = 1\nchooser_width = 'wide'\nchooser_height = 600",
+             "schema_version = 1\nchooser_width = 100\nchooser_height = 600",
              "schema_version = 1\nplaces_customized = true",
              "schema_version = 1\nbookmarks = [{label = 'x', uri = '/relative'}]",
              "schema_version = 1\nbookmarks = [{label = '', uri = 'file:///tmp'}]",

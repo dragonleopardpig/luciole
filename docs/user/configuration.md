@@ -189,7 +189,7 @@ Luciole shows its text in the language named by `LC_ALL`, `LC_MESSAGES` or `LANG
 ## Other writable data
 
 - **Pinned folders:** `$XDG_CONFIG_HOME/gtk-3.0/bookmarks`, default `~/.config/gtk-3.0/bookmarks`. Each line holds a URI and an optional label. See [Pin a folder](sidebar.md#pin-a-folder).
-- **Sidebar layout and last window:** `$XDG_STATE_HOME/luciole/state.toml`, default `~/.local/state/luciole/state.toml`. It holds the built-in Places layout, separators and headings, custom pin icons, the tabs of the last window and the last file picker folder. Icons exist only here.
+- **Sidebar layout and last window:** `$XDG_STATE_HOME/luciole/state.toml`, default `~/.local/state/luciole/state.toml`. It holds the built-in Places layout, separators and headings, custom pin icons, the tabs of the last window, and the last file picker's folder and size. Icons exist only here.
 - **Per-folder view and sort:** `$XDG_STATE_HOME/luciole/folder_views.toml`. Luciole keeps the 4096 most recently changed folders.
 - **Thumbnails:** the shared `$XDG_CACHE_HOME/thumbnails/` cache, default `~/.cache/thumbnails/`.
 - **Custom actions:** the [scripts directory](scripts.md).

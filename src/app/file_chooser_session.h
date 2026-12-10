@@ -57,7 +57,9 @@ public:
   bool pointer(const PointerEvent& event);
   bool keyboard(const KeyboardEvent& event);
   // The window closed without an answer: the request is cancelled.
-  void windowClosed();
+  // `userSize` is the window's size when the user sized it (not maximized, fullscreen or tiled); the next picker
+  // opens at it.
+  void windowClosed(std::optional<luciole::WindowSize> userSize = std::nullopt);
 
 private:
   bool saving() const { return m_request.mode != luciole::FileChooserMode::Open; }

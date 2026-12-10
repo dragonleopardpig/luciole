@@ -4,6 +4,10 @@ Luciole can provide the Open and Save dialogs of applications that use the FileC
 
 After choosing files or closing a picker, the requesting application becomes available again and any parent-window dimming ends.
 
+## Picker size
+
+A picker opens at two thirds of the screen's width and three quarters of its height, and at least 900 by 600 where the screen has room. With several screens it fits the smallest one. Resize it, and the next picker opens at the size it closed at, kept within your largest screen. A picker closed while maximized, full screen or tiled by the compositor leaves the remembered size alone. The size is kept in `~/.local/state/luciole/state.toml`; delete its `chooser_width` and `chooser_height` lines to return to the default.
+
 Install Luciole and `xdg-desktop-portal`, then select the `luciole` backend as described below. Keep your desktop's other portal backends for screen sharing, screenshots and other interfaces. This choice is separate from the default file manager; applications with their own dialogs keep them.
 
 If you use [xdg-desktop-portal-umbriel](https://github.com/noctalia-dev/xdg-desktop-portal-umbriel), its configuration already prefers Luciole when installed, with GTK as the fallback. No override is needed unless another configuration takes precedence.

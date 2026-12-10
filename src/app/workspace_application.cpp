@@ -2,6 +2,7 @@
 
 #include "app/file_manager_service.h"
 #include "app/startup_trace.h"
+#include "browser/chooser_policy.h"
 #include "browser/location_presentation.h"
 #include "browser/tab_workspace.h"
 #include "clipboard/text_clipboard.h"
@@ -354,15 +355,17 @@ void WorkspaceApplication::choose(
     luciole::FileChooserRequest request, const std::shared_ptr<luciole::FileChooserCall>& call
 ) {
   auto folder = request.currentFolder;
-  // The application's suggestion wins; the small private state file is read here like at startup.
-  if (!folder && m_defaults.chooserStartFolder == luciole::ChooserStartFolder::Last) {
-    luciole::StateStore state(luciole::StateStore::pathFromEnvironment());
-    if (state.load()) {
-      folder = state.state().chooserFolder;
-    }
+  // The small private state file is read here like at startup: the last picker's folder and size.
+  luciole::StateStore state(luciole::StateStore::pathFromEnvironment());
+  const bool loaded = state.load();
+  // The application's suggestion wins.
+  if (!folder && loaded && m_defaults.chooserStartFolder == luciole::ChooserStartFolder::Last) {
+    folder = state.state().chooserFolder;
   }
+  const auto screens = screenSizes();
+  const auto size = luciole::chooserWindowSize(loaded ? state.state().chooserSize : std::nullopt, screens);
   const auto window =
-      newWindow(std::make_unique<FileChooserSession>(std::move(request), call, m_connection, m_renderer));
+      newWindow(std::make_unique<FileChooserSession>(std::move(request), call, m_connection, m_renderer), size);
   if (!window) {
     call->fail();
     throw std::runtime_error("Cannot create a Luciole window.");
@@ -483,9 +486,19 @@ bool WorkspaceApplication::running() {
       if (host->tooltip) {
         host->tooltip->dismiss();
       }
-      // A chooser closed without an answer cancels its request.
+      // A chooser closed without an answer cancels its request. A size the user gave it opens the next one.
       if (host->chooser) {
-        host->chooser->windowClosed();
+        const auto& surface = host->surface;
+        const luciole::WindowSize size{.width = surface.width(), .height = surface.height()};
+        const bool userSized = !g_stopRequested
+            && !surface.maximized()
+            && !surface.fullscreen()
+            && !surface.tiled()
+            && size.width >= luciole::kMinimumWindowSize.width
+            && size.height >= luciole::kMinimumWindowSize.height
+            && size.width <= luciole::kMaxWindowSide
+            && size.height <= luciole::kMaxWindowSide;
+        host->chooser->windowClosed(userSized ? std::optional(size) : std::nullopt);
       }
       // Leave the workspace before the pages close their dialogs, so a job that applies changes keeps running.
       if (auto found = m_model.windows().find(id); found != m_model.windows().end()) {
@@ -994,7 +1007,29 @@ void WorkspaceApplication::dispatch(InputDispatcher& dispatcher, const PointerEv
   }
 }
 
-luciole::WindowId WorkspaceApplication::newWindow(std::unique_ptr<FileChooserSession> chooser) {
+std::vector<luciole::WindowSize> WorkspaceApplication::screenSizes() const {
+  std::vector<luciole::WindowSize> screens;
+  for (const auto& output : m_connection.outputs()) {
+    auto width = output.logicalWidth;
+    auto height = output.logicalHeight;
+    if (width <= 0 || height <= 0) {
+      // Without xdg-output: the mode size over the scale, turned with the output.
+      const float scale = output.configuredScale();
+      width = scale > 0.0F ? static_cast<std::int32_t>(std::lround(static_cast<float>(output.width) / scale)) : 0;
+      height = scale > 0.0F ? static_cast<std::int32_t>(std::lround(static_cast<float>(output.height) / scale)) : 0;
+      if (output.effectiveTransform() % 2 == 1) {
+        std::swap(width, height);
+      }
+    }
+    if (width > 0 && height > 0) {
+      screens.push_back({.width = static_cast<std::uint32_t>(width), .height = static_cast<std::uint32_t>(height)});
+    }
+  }
+  return screens;
+}
+
+luciole::WindowId
+WorkspaceApplication::newWindow(std::unique_ptr<FileChooserSession> chooser, std::optional<luciole::WindowSize> size) {
   const auto id = m_model.addWindow();
   if (!id) {
     return 0;
@@ -1045,10 +1080,10 @@ luciole::WindowId WorkspaceApplication::newWindow(std::unique_ptr<FileChooserSes
   host->surface.setUseSSD(m_defaults.useSSD);
   if (!host->surface.initialize(
           nullptr,
-          {.width = choosing ? 900U : 1080U,
-           .height = choosing ? 600U : 720U,
-           .minWidth = 620,
-           .minHeight = 400,
+          {.width = size ? size->width : 1080U,
+           .height = size ? size->height : 720U,
+           .minWidth = luciole::kMinimumWindowSize.width,
+           .minHeight = luciole::kMinimumWindowSize.height,
            .title = choosing ? host->chooser->windowTitle() : "Luciole",
            .appId = choosing ? "dev.noctalia.luciole-chooser" : "dev.noctalia.luciole"}
       )) {

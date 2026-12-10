@@ -54,6 +54,8 @@ public:
   bool maximized() const noexcept { return m_maximized; }
   bool fullscreen() const noexcept { return m_fullscreen; }
   bool activated() const noexcept { return m_activated; }
+  // Tiled against any edge: the compositor chose the size, not the user.
+  bool tiled() const noexcept { return m_tiled; }
 
   xdg_surface* xdgSurface() const noexcept { return m_xdgSurface; }
 
@@ -80,6 +82,6 @@ private:
   std::uint32_t m_pendingHeight = 0;
   std::int32_t m_lastToplevelWidth = 0;
   std::int32_t m_lastToplevelHeight = 0;
-  bool m_maximized = false, m_fullscreen = false, m_activated = false;
-  bool m_pendingMaximized = false, m_pendingFullscreen = false, m_pendingActivated = false;
+  bool m_maximized = false, m_fullscreen = false, m_activated = false, m_tiled = false;
+  bool m_pendingMaximized = false, m_pendingFullscreen = false, m_pendingActivated = false, m_pendingTiled = false;
 };

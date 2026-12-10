@@ -95,6 +95,13 @@ namespace {
     if (state.chooserFolder) {
       location(*state.chooserFolder, "chooser_folder_uri");
     }
+    if (const auto size = state.chooserSize; size
+        && (size->width < luciole::kMinimumWindowSize.width
+            || size->height < luciole::kMinimumWindowSize.height
+            || size->width > luciole::kMaxWindowSide
+            || size->height > luciole::kMaxWindowSide)) {
+      add("chooser_width", "file picker size must be from 620x400 to 16384x16384");
+    }
     return issues;
   }
 
@@ -188,7 +195,7 @@ namespace {
     decoder.unknownKeys(
         *table, "",
         {"schema_version", "places_customized", "bookmarks", "place_separators", "place_separator_headings", "windows",
-         "chooser_folder_uri"},
+         "chooser_folder_uri", "chooser_width", "chooser_height"},
         "unknown state field"
     );
     const auto* version = table->get("schema_version");
@@ -281,6 +288,27 @@ namespace {
     if (table->contains("chooser_folder_uri")) {
       state.chooserFolder = decoder.location(*table, "chooser_folder_uri", "chooser_folder_uri");
     }
+    if (table->contains("chooser_width") || table->contains("chooser_height")) {
+      const auto side = [&](std::string_view key) -> std::optional<std::uint32_t> {
+        const auto* value = table->get(key);
+        if (value == nullptr
+            || !value->is_integer()
+            || value->as_integer()->get() < 0
+            || value->as_integer()->get() > luciole::kMaxWindowSide) {
+          decoder.issue(
+              value != nullptr ? *value : *table, std::string(key),
+              "expected chooser_width and chooser_height as integers"
+          );
+          return std::nullopt;
+        }
+        return static_cast<std::uint32_t>(value->as_integer()->get());
+      };
+      const auto width = side("chooser_width");
+      const auto height = side("chooser_height");
+      if (width && height) {
+        state.chooserSize = luciole::WindowSize{.width = *width, .height = *height};
+      }
+    }
     if (!decoder.issues.empty()) {
       return std::unexpected(std::move(decoder.issues));
     }
@@ -340,6 +368,10 @@ namespace {
     }
     if (state.chooserFolder) {
       document.insert("chooser_folder_uri", state.chooserFolder->uri());
+    }
+    if (state.chooserSize) {
+      document.insert("chooser_width", static_cast<std::int64_t>(state.chooserSize->width));
+      document.insert("chooser_height", static_cast<std::int64_t>(state.chooserSize->height));
     }
     // Adapted from Noctalia StateStore's canonical TOML formatting.
     std::ostringstream output;
@@ -451,6 +483,12 @@ luciole::AtomicWriteState luciole::StateStore::saveChooserFolder(Location folder
   return save(std::move(proposed), Section::ChooserFolder);
 }
 
+luciole::AtomicWriteState luciole::StateStore::saveChooserSize(WindowSize size) {
+  auto proposed = m_state;
+  proposed.chooserSize = size;
+  return save(std::move(proposed), Section::ChooserSize);
+}
+
 luciole::AtomicWriteState luciole::StateStore::save(SessionState proposed, Section section) {
   m_issues.clear();
   if (!m_loaded || !validPath()) {
@@ -483,6 +521,9 @@ luciole::AtomicWriteState luciole::StateStore::save(SessionState proposed, Secti
         case Section::ChooserFolder:
           unchanged = current->chooserFolder == proposed.chooserFolder;
           break;
+        case Section::ChooserSize: // The last picker closed wins too.
+          unchanged = current->chooserSize == proposed.chooserSize;
+          break;
         }
         if (!unchanged && !matches) {
           return std::unexpected("state section changed in another writer; reload before retrying");
@@ -500,6 +541,9 @@ luciole::AtomicWriteState luciole::StateStore::save(SessionState proposed, Secti
           break;
         case Section::ChooserFolder:
           candidate.chooserFolder = std::move(proposed.chooserFolder);
+          break;
+        case Section::ChooserSize:
+          candidate.chooserSize = proposed.chooserSize;
           break;
         }
         if (unchanged) {

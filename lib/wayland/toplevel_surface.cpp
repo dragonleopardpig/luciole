@@ -60,8 +60,8 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
   m_pendingHeight = std::max<std::uint32_t>(1, config.height);
   m_lastToplevelWidth = 0;
   m_lastToplevelHeight = 0;
-  m_maximized = m_fullscreen = m_activated = false;
-  m_pendingMaximized = m_pendingFullscreen = m_pendingActivated = false;
+  m_maximized = m_fullscreen = m_activated = m_tiled = false;
+  m_pendingMaximized = m_pendingFullscreen = m_pendingActivated = m_pendingTiled = false;
 
   m_xdgSurface = xdg_wm_base_get_xdg_surface(m_connection.xdgWmBase(), m_surface);
   if (m_xdgSurface == nullptr) {
@@ -231,6 +231,7 @@ void ToplevelSurface::handleXdgSurfaceConfigure(void* data, xdg_surface* surface
   self->m_maximized = self->m_pendingMaximized;
   self->m_fullscreen = self->m_pendingFullscreen;
   self->m_activated = self->m_pendingActivated;
+  self->m_tiled = self->m_pendingTiled;
   self->Surface::onConfigure(width, height);
 }
 
@@ -244,6 +245,12 @@ void ToplevelSurface::handleToplevelConfigure(
   self->m_pendingMaximized = std::ranges::contains(values, XDG_TOPLEVEL_STATE_MAXIMIZED);
   self->m_pendingFullscreen = std::ranges::contains(values, XDG_TOPLEVEL_STATE_FULLSCREEN);
   self->m_pendingActivated = std::ranges::contains(values, XDG_TOPLEVEL_STATE_ACTIVATED);
+  self->m_pendingTiled = std::ranges::any_of(values, [](std::uint32_t state) {
+    return state == XDG_TOPLEVEL_STATE_TILED_LEFT
+        || state == XDG_TOPLEVEL_STATE_TILED_RIGHT
+        || state == XDG_TOPLEVEL_STATE_TILED_TOP
+        || state == XDG_TOPLEVEL_STATE_TILED_BOTTOM;
+  });
   if (width > 0) {
     self->m_pendingWidth = static_cast<std::uint32_t>(width);
   }
