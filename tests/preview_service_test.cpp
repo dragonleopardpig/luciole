@@ -252,6 +252,21 @@ namespace {
       TEST_CHECK(prose.contains("<big>A native heading</big>") && prose.contains("<b>Tip"));
       TEST_CHECK(prose.contains("<sup>2</sup>") && prose.contains("⁄") && prose.contains("A footnote."));
       TEST_CHECK(imageCount(rendered) == 2);
+
+      // pandoc's MathML is several times the size of the Markdown: a math-heavy note still renders in full...
+      std::string formulas;
+      for (int i = 0; i < 1200; ++i) {
+        formulas += std::format("Term {}: $x_i^2 + \\frac{{a}}{{b}}$ text.\n\n", i);
+      }
+      const auto& math = inspect("formulas.md", formulas, PreviewSource::Markdown);
+      TEST_CHECK(!math.truncated && markup(math).contains("Term 1199:") && markup(math).contains("<sup>2</sup>"));
+      // ...and output past the cap renders as far as it goes, marked as truncated.
+      std::string dense;
+      for (int i = 0; i < 27000; ++i) {
+        dense += "$x$ ";
+      }
+      const auto& clipped = inspect("dense.md", dense, PreviewSource::Markdown);
+      TEST_CHECK(clipped.truncated && markup(clipped).contains("<i>x</i>"));
     }
     preview.clear();
   }

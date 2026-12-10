@@ -24,6 +24,9 @@ namespace {
   using namespace luciole;
   using namespace std::string_view_literals;
   constexpr std::size_t kMaxMarkupBytes = 256U * 1024U;
+  // pandoc's HTML is several times the size of its Markdown, and over 40 times for dense inline math. Output beyond
+  // this is cut off and rendered as a truncated preview.
+  constexpr std::size_t kMaxMarkdownHtmlBytes = 16U * kMaxMarkupBytes;
   constexpr std::size_t kMaxTableRows = 150;
   constexpr std::size_t kMaxTableColumns = 20;
   constexpr std::size_t kMaxCellBytes = 512;
@@ -54,7 +57,12 @@ namespace {
     return escaped.get();
   }
 
-  std::string markdownHtml(std::string_view source, GCancellable* cancel) {
+  struct MarkdownHtml {
+    std::string html;
+    bool truncated = false;
+  };
+
+  MarkdownHtml markdownHtml(std::string_view source, GCancellable* cancel) {
     const luciole::GString sandbox(g_find_program_in_path("bwrap"));
     const luciole::GString program(g_find_program_in_path("pandoc"));
     const Fd input(::memfd_create("luciole-markdown", MFD_CLOEXEC));
@@ -72,20 +80,32 @@ namespace {
         "--to=html5",     "--mathml",  "--wrap=none",
         "--no-highlight", path
     };
-    if (!runProviderProcess(
-            sandboxProviderCommand(sandbox.get(), command, {}, {"--ro-bind-data", "3", path}), input.get(), cancel,
-            kMaxMarkupBytes, 1, output.get(), std::chrono::seconds(4)
-        )) {
+    const auto converted = runProviderProcess(
+        sandboxProviderCommand(sandbox.get(), command, {}, {"--ro-bind-data", "3", path}), input.get(), cancel,
+        kMaxMarkdownHtmlBytes, 1, output.get(), std::chrono::seconds(4)
+    );
+    struct stat result{};
+    if (g_cancellable_is_cancelled(cancel)
+        || ::fstat(output.get(), &result) < 0
+        || result.st_size <= 0
+        || result.st_size > static_cast<off_t>(kMaxMarkdownHtmlBytes)) {
       return {};
     }
-    struct stat result{};
-    if (::fstat(output.get(), &result) < 0
-        || result.st_size <= 0
-        || result.st_size > static_cast<off_t>(kMaxMarkupBytes)) {
+    // The file size limit stops pandoc once its output fills the cap; that prefix still renders, as a truncated view.
+    const bool full = static_cast<std::size_t>(result.st_size) == kMaxMarkdownHtmlBytes;
+    if (!converted && !full) {
       return {};
     }
     std::string html(static_cast<std::size_t>(result.st_size), '\0');
-    return ::pread(output.get(), html.data(), html.size(), 0) == result.st_size ? std::move(html) : std::string{};
+    if (::pread(output.get(), html.data(), html.size(), 0) != result.st_size) {
+      return {};
+    }
+    if (full) {
+      const char* end = nullptr;
+      (void)g_utf8_validate(html.data(), static_cast<gssize>(html.size()), &end);
+      html.resize(static_cast<std::size_t>(end - html.data()));
+    }
+    return {std::move(html), full};
   }
 
   std::string_view takeLine(std::string_view& text) {
@@ -814,13 +834,14 @@ luciole::StructuredPreview luciole::renderStructuredPreview(
     if (format == PreviewSource::Markdown) {
       auto header = frontMatter(input);
       const auto html = markdownHtml(input, cancel);
-      if (html.empty() && !trim(input).empty()) {
+      if (html.html.empty() && !trim(input).empty()) {
         return {};
       }
+      result.truncated |= html.truncated;
       if (!header.rows.empty()) {
         result.blocks.emplace_back(std::move(header));
       }
-      HtmlPreview(result, nativePath, cancel).render(html);
+      HtmlPreview(result, nativePath, cancel).render(html.html);
     } else {
       HtmlPreview(result, nativePath, cancel).render(input);
     }
