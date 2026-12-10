@@ -10,10 +10,9 @@
 #include "operations/trash_receipt.h"
 
 #include <algorithm>
-#include <array>
 #include <glib.h>
 #include <limits>
-#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -190,16 +189,19 @@ void OperationHub::changed(OperationJob& job) {
   if (!job.m_mutationStarted && mutating(job)) {
     job.m_mutationStarted = true;
     job.m_activityStarted = true;
-    job.m_historyGeneration = ++m_historyGeneration;
     if (job.historyReplay() == HistoryReplay::None) {
-      m_renameReceipt.reset();
-      m_batchRenameReceipt.reset();
-      m_createReceipt.reset();
-      m_moveReceipt.reset();
-      m_copyReceipt.reset();
-      m_trashReceipt.reset();
-      m_historyRedo = false;
+      // A background job can start while a replay is settling. The overlapping result cannot safely stay armed.
+      const auto replay = std::ranges::find_if(m_jobs, [this](const auto& item) {
+        return item.second->m_mutationStarted
+            && item.second->m_historyGeneration == m_historyGeneration
+            && item.second->historyReplay() != HistoryReplay::None;
+      });
+      if (replay != m_jobs.end() && replay->second->historyReplay() == HistoryReplay::Undo && !m_undo.empty()) {
+        m_undo.pop_back();
+      }
+      m_redo.clear();
     }
+    job.m_historyGeneration = ++m_historyGeneration;
   }
   bool finished = false;
   if (job.running()) {
@@ -370,16 +372,32 @@ void OperationHub::prepareDriveRemoval(
     return;
   }
   ++m_historyProbes;
-  luciole::runJob<std::array<bool, 6>>(
-      [root, rename = m_renameReceipt, batch = m_batchRenameReceipt, create = m_createReceipt, move = m_moveReceipt,
-       copy = m_copyReceipt, trash = m_trashReceipt] {
+  luciole::runJob<std::vector<HistoryReceipt>>(
+      [root, undo = m_undo, redo = m_redo] {
         const luciole::HistoryMount mount(root);
-        return std::array{rename && rename->usesMount(mount), batch && luciole::batchRenameUsesMount(*batch, mount),
-                          create && create->usesMount(mount), move && move->usesMount(mount),
-                          copy && copy->usesMount(mount),     trash && trash->usesMount(mount)};
+        std::vector<HistoryReceipt> matching;
+        for (const auto* history : {&undo, &redo}) {
+          for (const auto& receipt : *history) {
+            const auto usesMount = std::visit(
+                [&](const auto& entry) {
+                  using Receipt = std::remove_const_t<typename std::decay_t<decltype(entry)>::element_type>;
+                  if constexpr (std::is_same_v<Receipt, luciole::BatchRenameReceipt>) {
+                    return luciole::batchRenameUsesMount(*entry, mount);
+                  } else {
+                    return entry->usesMount(mount);
+                  }
+                },
+                receipt
+            );
+            if (usesMount) {
+              matching.push_back(receipt);
+            }
+          }
+        }
+        return matching;
       },
       [this, generation = m_historyGeneration, lifetime = std::weak_ptr(m_lifetime),
-       done = std::move(done)](luciole::JobResult<std::array<bool, 6>> result) {
+       done = std::move(done)](luciole::JobResult<std::vector<HistoryReceipt>> result) {
         if (lifetime.expired()) {
           return;
         }
@@ -392,20 +410,14 @@ void OperationHub::prepareDriveRemoval(
           done(luciole::FileError{luciole::FileErrorKind::Changed, i18n::tr("jobs.hub.removal-changed")});
           return;
         }
-        if (std::ranges::any_of(*result, [](bool matched) { return matched; })) {
-          auto retired = std::tuple{
-              (*result)[0] ? std::exchange(m_renameReceipt, {}) : nullptr,
-              (*result)[1] ? std::exchange(m_batchRenameReceipt, {}) : nullptr,
-              (*result)[2] ? std::exchange(m_createReceipt, {}) : nullptr,
-              (*result)[3] ? std::exchange(m_moveReceipt, {}) : nullptr,
-              (*result)[4] ? std::exchange(m_copyReceipt, {}) : nullptr,
-              (*result)[5] ? std::exchange(m_trashReceipt, {}) : nullptr
-          };
+        if (!result->empty()) {
+          const auto matches = [&](const auto& entry) { return std::ranges::contains(*result, entry); };
+          std::erase_if(m_undo, matches);
+          std::erase_if(m_redo, matches);
           ++m_historyGeneration;
-          m_historyRedo = false;
           ++m_historyRetirements;
           luciole::detail::runInThread(
-              [retired = std::move(retired)] mutable { retired = {}; },
+              [retired = std::move(*result)] mutable { retired.clear(); },
               [this, lifetime] {
                 if (!lifetime.expired()) {
                   --m_historyRetirements;
@@ -446,8 +458,8 @@ void OperationHub::shutdown(std::chrono::milliseconds cleanupTimeout) {
     g_source_attach(m_shutdownTimer, g_main_context_default());
   }
   ++m_historyGeneration;
-  m_copyReceipt.reset();
-  m_moveReceipt.reset();
+  m_undo.clear();
+  m_redo.clear();
   for (auto& [id, job] : m_jobs) {
     (void)id;
     if (job->kind() == JobKind::Archive) {
@@ -482,195 +494,192 @@ bool OperationHub::historyReplayBusy() const {
          });
 }
 
-bool OperationHub::hasHistory() const {
-  return m_renameReceipt || m_batchRenameReceipt || m_createReceipt || m_moveReceipt || m_copyReceipt || m_trashReceipt;
+bool OperationHub::canUndo() const { return !m_undo.empty() && !busy(); }
+bool OperationHub::canRedo() const { return !m_redo.empty() && !busy(); }
+
+bool OperationHub::batchRenameHistory() const {
+  const auto matches = [](const auto& history) {
+    return !history.empty()
+        && std::holds_alternative<std::shared_ptr<const luciole::BatchRenameReceipt>>(history.back());
+  };
+  return matches(m_undo) || matches(m_redo);
 }
 
-bool OperationHub::canUndo() const { return hasHistory() && !m_historyRedo && !busy(); }
-bool OperationHub::canRedo() const { return hasHistory() && m_historyRedo && !busy(); }
-
 std::string OperationHub::historyLabel(bool redo) const {
-  if (m_trashReceipt) {
-    return redo ? i18n::tr("jobs.redo.move-to-trash") : i18n::tr("jobs.undo.move-to-trash");
+  const auto& history = redo ? m_redo : m_undo;
+  if (history.empty()) {
+    return redo ? i18n::tr("common.redo") : i18n::tr("common.undo");
   }
-  if (m_copyReceipt) {
-    if (m_copyReceipt->action() == luciole::TransferAction::Link) {
-      return redo ? i18n::tr("jobs.redo.create-links") : i18n::tr("jobs.undo.create-links");
-    }
-    return redo ? i18n::tr("jobs.redo.copy") : i18n::tr("jobs.undo.copy");
-  }
-  if (m_moveReceipt) {
-    return redo ? i18n::tr("jobs.redo.move") : i18n::tr("jobs.undo.move");
-  }
-  if (m_createReceipt) {
-    switch (m_createKind) {
-    case luciole::CreateKind::Folder:
-      return redo ? i18n::tr("jobs.redo.create-folder") : i18n::tr("jobs.undo.create-folder");
-    case luciole::CreateKind::EmptyFile:
-      return redo ? i18n::tr("jobs.redo.create-file") : i18n::tr("jobs.undo.create-file");
-    case luciole::CreateKind::Document:
-      return redo ? i18n::tr("jobs.redo.create-document") : i18n::tr("jobs.undo.create-document");
-    case luciole::CreateKind::Image:
-      return redo ? i18n::tr("jobs.redo.save-image") : i18n::tr("jobs.undo.save-image");
-    case luciole::CreateKind::Text:
-      return redo ? i18n::tr("jobs.redo.save-note") : i18n::tr("jobs.undo.save-note");
-    case luciole::CreateKind::SymbolicLink:
-    case luciole::CreateKind::HardLink:
-      return redo ? i18n::tr("jobs.redo.create-link") : i18n::tr("jobs.undo.create-link");
-    }
-  }
-  if (m_batchRenameReceipt) {
-    return redo ? i18n::tr("jobs.redo.batch-rename-action") : i18n::tr("jobs.undo.batch-rename-action");
-  }
-  if (m_renameReceipt) {
-    return redo ? i18n::tr("jobs.redo.rename-action") : i18n::tr("jobs.undo.rename-action");
-  }
-  return redo ? i18n::tr("common.redo") : i18n::tr("common.undo");
+  return std::visit(
+      [redo](const auto& receipt) {
+        using Receipt = std::remove_const_t<typename std::decay_t<decltype(receipt)>::element_type>;
+        if constexpr (std::is_same_v<Receipt, luciole::TrashReceipt>) {
+          return redo ? i18n::tr("jobs.redo.move-to-trash") : i18n::tr("jobs.undo.move-to-trash");
+        } else if constexpr (std::is_same_v<Receipt, luciole::CopyReceipt>) {
+          if (receipt->action() == luciole::TransferAction::Link) {
+            return redo ? i18n::tr("jobs.redo.create-links") : i18n::tr("jobs.undo.create-links");
+          }
+          return redo ? i18n::tr("jobs.redo.copy") : i18n::tr("jobs.undo.copy");
+        } else if constexpr (std::is_same_v<Receipt, luciole::MoveReceipt>) {
+          return redo ? i18n::tr("jobs.redo.move") : i18n::tr("jobs.undo.move");
+        } else if constexpr (std::is_same_v<Receipt, luciole::CreateReceipt>) {
+          switch (receipt->kind()) {
+          case luciole::CreateKind::Folder:
+            return redo ? i18n::tr("jobs.redo.create-folder") : i18n::tr("jobs.undo.create-folder");
+          case luciole::CreateKind::EmptyFile:
+            return redo ? i18n::tr("jobs.redo.create-file") : i18n::tr("jobs.undo.create-file");
+          case luciole::CreateKind::Document:
+            return redo ? i18n::tr("jobs.redo.create-document") : i18n::tr("jobs.undo.create-document");
+          case luciole::CreateKind::Image:
+            return redo ? i18n::tr("jobs.redo.save-image") : i18n::tr("jobs.undo.save-image");
+          case luciole::CreateKind::Text:
+            return redo ? i18n::tr("jobs.redo.save-note") : i18n::tr("jobs.undo.save-note");
+          case luciole::CreateKind::SymbolicLink:
+          case luciole::CreateKind::HardLink:
+            return redo ? i18n::tr("jobs.redo.create-link") : i18n::tr("jobs.undo.create-link");
+          }
+          std::unreachable();
+        } else if constexpr (std::is_same_v<Receipt, luciole::BatchRenameReceipt>) {
+          return redo ? i18n::tr("jobs.redo.batch-rename-action") : i18n::tr("jobs.undo.batch-rename-action");
+        } else {
+          return redo ? i18n::tr("jobs.redo.rename-action") : i18n::tr("jobs.undo.rename-action");
+        }
+      },
+      history.back()
+  );
 }
 
 bool OperationHub::replayHistory(luciole::TabId page, bool redo) {
   if (!attached(page) || !(redo ? canRedo() : canUndo())) {
     return false;
   }
-  if (m_trashReceipt) {
-    auto job = create<luciole::TrashService>(page);
+  const auto with = [this, page, redo]<typename Service> {
+    auto job = create<Service>(page);
     job->m_historyReplay = redo ? HistoryReplay::Redo : HistoryReplay::Undo;
-    return job->service<luciole::TrashService>().replay(m_trashReceipt);
+    return job;
+  };
+  return std::visit(
+      [&](auto receipt) {
+        using Receipt = std::remove_const_t<typename decltype(receipt)::element_type>;
+        if constexpr (std::is_same_v<Receipt, luciole::TrashReceipt>) {
+          return with.template operator()<luciole::TrashService>()->service<luciole::TrashService>().replay(
+              std::move(receipt)
+          );
+        } else if constexpr (std::is_same_v<Receipt, luciole::CopyReceipt>) {
+          return with.template operator()<luciole::TransferService>()->service<luciole::TransferService>().replayCopy(
+              std::move(receipt)
+          );
+        } else if constexpr (std::is_same_v<Receipt, luciole::MoveReceipt>) {
+          return with.template operator()<luciole::TransferService>()->service<luciole::TransferService>().replay(
+              std::move(receipt)
+          );
+        } else if constexpr (std::is_same_v<Receipt, luciole::CreateReceipt>) {
+          return with.template operator()<luciole::CreateService>()->service<luciole::CreateService>().replay(
+              std::move(receipt)
+          );
+        } else if constexpr (std::is_same_v<Receipt, luciole::BatchRenameReceipt>) {
+          return with.template operator()<luciole::BatchRenameService>()->service<luciole::BatchRenameService>().replay(
+              std::move(receipt)
+          );
+        } else {
+          return with.template operator()<luciole::RenameService>()->service<luciole::RenameService>().replay(
+              std::move(receipt)
+          );
+        }
+      },
+      (redo ? m_redo : m_undo).back()
+  );
+}
+
+void OperationHub::settleHistory(HistoryReplay replay, HistoryReceipt receipt, bool retire, bool redo) {
+  const bool ready = std::visit([](const auto& entry) { return static_cast<bool>(entry); }, receipt);
+  if (replay != HistoryReplay::None && (ready || retire)) {
+    auto& source = replay == HistoryReplay::Redo ? m_redo : m_undo;
+    source.pop_back();
   }
-  if (m_copyReceipt) {
-    auto job = create<luciole::TransferService>(page);
-    job->m_historyReplay = redo ? HistoryReplay::Redo : HistoryReplay::Undo;
-    return job->service<luciole::TransferService>().replayCopy(m_copyReceipt);
+  if (ready) {
+    constexpr std::size_t kMaxUndoDepth = 50;
+    auto& target = redo ? m_redo : m_undo;
+    target.push_back(std::move(receipt));
+    if (m_undo.size() + m_redo.size() > kMaxUndoDepth) {
+      m_undo.pop_front();
+    }
   }
-  if (m_moveReceipt) {
-    auto job = create<luciole::TransferService>(page);
-    job->m_historyReplay = redo ? HistoryReplay::Redo : HistoryReplay::Undo;
-    return job->service<luciole::TransferService>().replay(m_moveReceipt);
-  }
-  if (m_createReceipt) {
-    auto job = create<luciole::CreateService>(page);
-    job->m_historyReplay = redo ? HistoryReplay::Redo : HistoryReplay::Undo;
-    return job->service<luciole::CreateService>().replay(m_createReceipt);
-  }
-  if (m_batchRenameReceipt) {
-    auto job = create<luciole::BatchRenameService>(page);
-    job->m_historyReplay = redo ? HistoryReplay::Redo : HistoryReplay::Undo;
-    return job->service<luciole::BatchRenameService>().replay(m_batchRenameReceipt);
-  }
-  auto job = create<luciole::RenameService>(page);
-  job->m_historyReplay = redo ? HistoryReplay::Redo : HistoryReplay::Undo;
-  return job->service<luciole::RenameService>().replay(m_renameReceipt);
 }
 
 void OperationHub::recordHistory(OperationJob& job) {
-  if (job.kind() == JobKind::Trash) {
-    auto receipt = job.service<luciole::TrashService>().takeReceipt();
-    if (job.m_historyGeneration != m_historyGeneration) {
-      return;
+  const auto replay = job.historyReplay();
+  const auto expired = [](const std::optional<luciole::FileError>& error) {
+    return error
+        && (error->kind == luciole::FileErrorKind::Changed
+            || error->kind == luciole::FileErrorKind::Missing
+            || error->kind == luciole::FileErrorKind::NotDirectory);
+  };
+  const auto settle = [&](HistoryReceipt receipt, bool retire, bool redo) {
+    // A job finishing out of order cannot add its receipt or redirect a newer replay.
+    if (job.m_historyGeneration == m_historyGeneration) {
+      settleHistory(replay, std::move(receipt), retire, redo);
     }
-    const auto& snapshot = job.service<luciole::TrashService>().snapshot();
-    if (snapshot.status == luciole::TrashStatus::Finished) {
-      m_trashReceipt = std::move(receipt);
-      m_historyRedo = m_trashReceipt && !m_trashReceipt->undoable();
-    } else if (
-        snapshot.error
-        && (snapshot.error->kind == luciole::FileErrorKind::Changed
-            || snapshot.error->kind == luciole::FileErrorKind::Missing
-            || snapshot.error->kind == luciole::FileErrorKind::NotDirectory)
-    ) {
-      m_trashReceipt.reset();
-    }
-    return;
-  }
-  if (job.kind() == JobKind::Transfer) {
-    auto& service = job.service<luciole::TransferService>();
+  };
+  const bool redo = replay == HistoryReplay::Undo;
+  switch (job.kind()) {
+  case JobKind::Trash: {
+    auto& service = job.service<luciole::TrashService>();
     auto receipt = service.takeReceipt();
-    auto copyReceipt = service.takeCopyReceipt();
+    const auto& snapshot = service.snapshot();
+    const bool nextRedo = receipt && !receipt->undoable();
+    settle(std::move(receipt), snapshot.status == luciole::TrashStatus::Finished || expired(snapshot.error), nextRedo);
+    break;
+  }
+  case JobKind::Transfer: {
+    auto& service = job.service<luciole::TransferService>();
+    auto move = service.takeReceipt();
+    auto copy = service.takeCopyReceipt();
     if (job.m_historyGeneration != m_historyGeneration) {
-      return;
+      break;
     }
-    if (job.historyReplay() == HistoryReplay::None) {
-      copyReceipt = luciole::CopyReceipt::withoutPredecessors(std::move(copyReceipt));
-      receipt = luciole::MoveReceipt::withoutPredecessors(std::move(receipt));
+    if (replay == HistoryReplay::None) {
+      copy = luciole::CopyReceipt::withoutPredecessors(std::move(copy));
+      move = luciole::MoveReceipt::withoutPredecessors(std::move(move));
     }
-    if (copyReceipt) {
-      m_copyReceipt = std::move(copyReceipt);
-      m_moveReceipt.reset();
-      m_renameReceipt.reset();
-      m_batchRenameReceipt.reset();
-      m_createReceipt.reset();
-      m_historyRedo = job.historyReplay() == HistoryReplay::Undo;
-    } else if (receipt) {
-      m_copyReceipt.reset();
-      m_moveReceipt = std::move(receipt);
-      m_renameReceipt.reset();
-      m_batchRenameReceipt.reset();
-      m_createReceipt.reset();
-      m_historyRedo = job.historyReplay() == HistoryReplay::Undo;
-    } else if (service.historyRetired()) {
-      m_moveReceipt.reset();
-      m_copyReceipt.reset();
+    if (copy) {
+      settle(std::move(copy), false, redo);
+    } else {
+      settle(std::move(move), service.historyRetired(), redo);
     }
-    return;
+    break;
   }
-  if (job.kind() == JobKind::Create) {
-    auto receipt = job.service<luciole::CreateService>().takeReceipt();
-    if (job.m_historyGeneration != m_historyGeneration) {
-      return;
-    }
-    const auto& snapshot = job.service<luciole::CreateService>().snapshot();
-    if (snapshot.status == luciole::CreateStatus::Succeeded || snapshot.status == luciole::CreateStatus::Partial) {
-      m_createReceipt = snapshot.status == luciole::CreateStatus::Succeeded ? std::move(receipt) : nullptr;
-      m_createKind = snapshot.kind;
-      m_renameReceipt.reset();
-      m_batchRenameReceipt.reset();
-      m_historyRedo = job.historyReplay() == HistoryReplay::Undo;
-    } else if (
-        snapshot.retireHistory
-        || (snapshot.error
-            && (snapshot.error->kind == luciole::FileErrorKind::Changed
-                || snapshot.error->kind == luciole::FileErrorKind::Missing
-                || snapshot.error->kind == luciole::FileErrorKind::NotDirectory))
-    ) {
-      m_createReceipt.reset();
-    }
-    return;
+  case JobKind::Create: {
+    auto& service = job.service<luciole::CreateService>();
+    auto receipt = service.takeReceipt();
+    const auto& snapshot = service.snapshot();
+    const bool succeeded = snapshot.status == luciole::CreateStatus::Succeeded;
+    settle(
+        succeeded ? std::move(receipt) : nullptr,
+        succeeded
+            || snapshot.status == luciole::CreateStatus::Partial
+            || snapshot.retireHistory
+            || expired(snapshot.error),
+        redo
+    );
+    break;
   }
-  if (job.kind() == JobKind::BatchRename) {
-    auto receipt = job.service<luciole::BatchRenameService>().takeReceipt();
-    if (job.m_historyGeneration != m_historyGeneration) {
-      return;
-    }
-    const auto& snapshot = job.service<luciole::BatchRenameService>().snapshot();
-    if (snapshot.phase == luciole::BatchRenamePhase::Finished) {
-      m_batchRenameReceipt = std::move(receipt);
-      m_renameReceipt.reset();
-      m_historyRedo = job.historyReplay() == HistoryReplay::Undo;
-    } else if (
-        snapshot.error
-        && (snapshot.error->kind == luciole::FileErrorKind::Changed
-            || snapshot.error->kind == luciole::FileErrorKind::Missing
-            || snapshot.error->kind == luciole::FileErrorKind::NotDirectory)
-    ) {
-      m_batchRenameReceipt.reset();
-    }
-    return;
+  case JobKind::BatchRename: {
+    auto& service = job.service<luciole::BatchRenameService>();
+    auto receipt = service.takeReceipt();
+    const auto& snapshot = service.snapshot();
+    settle(std::move(receipt), snapshot.phase == luciole::BatchRenamePhase::Finished || expired(snapshot.error), redo);
+    break;
   }
-  auto receipt = job.service<luciole::RenameService>().takeReceipt();
-  if (job.m_historyGeneration != m_historyGeneration) {
-    return;
+  case JobKind::Rename: {
+    auto& service = job.service<luciole::RenameService>();
+    auto receipt = service.takeReceipt();
+    const auto& snapshot = service.snapshot();
+    settle(std::move(receipt), snapshot.status == luciole::RenameStatus::Succeeded || expired(snapshot.error), redo);
+    break;
   }
-  const auto& snapshot = job.service<luciole::RenameService>().snapshot();
-  if (snapshot.status == luciole::RenameStatus::Succeeded) {
-    m_renameReceipt = std::move(receipt);
-    m_historyRedo = job.historyReplay() == HistoryReplay::Undo;
-  } else if (
-      snapshot.error
-      && (snapshot.error->kind == luciole::FileErrorKind::Changed
-          || snapshot.error->kind == luciole::FileErrorKind::Missing
-          || snapshot.error->kind == luciole::FileErrorKind::NotDirectory)
-  ) {
-    m_renameReceipt.reset();
+  default:
+    break;
   }
 }
 

@@ -1309,7 +1309,7 @@ namespace {
     TEST_CHECK(inspection->service<luciole::PermissionService>().prepare(fixture.at("destination")));
     pump.until([&] { return !inspection->running(); });
     TEST_CHECK(workspace.hub.activities().empty());
-    for (unsigned index = 0; index < 16; ++index) {
+    for (unsigned index = 0; index < 52; ++index) {
       auto job = workspace.hub.create<luciole::CreateService>(workspace.page, JobScope::Page);
       auto& service = job->service<luciole::CreateService>();
       TEST_CHECK(service.prepare(fixture.at("destination"), luciole::CreateKind::EmptyFile));
@@ -1329,6 +1329,20 @@ namespace {
     TEST_CHECK(g_utf8_validate(results[0].report->data(), static_cast<gssize>(results[0].report->size()), nullptr));
     workspace.hub.clearFinishedActivities();
     TEST_CHECK(workspace.hub.activities().empty());
+    pump.until([&] { return !workspace.hub.busy(); });
+    for (unsigned index = 52; index > 2; --index) {
+      TEST_CHECK(workspace.hub.replayHistory(workspace.page, false));
+      pump.until([&] { return !workspace.hub.busy(); });
+      TEST_CHECK(!fs::exists(fixture.root / "destination" / std::to_string(index - 1)));
+    }
+    TEST_CHECK(!workspace.hub.canUndo() && workspace.hub.canRedo());
+    TEST_CHECK(fs::exists(fixture.root / "destination/0") && fs::exists(fixture.root / "destination/1"));
+    for (unsigned index = 2; index < 52; ++index) {
+      TEST_CHECK(workspace.hub.replayHistory(workspace.page, true));
+      pump.until([&] { return !workspace.hub.busy(); });
+      TEST_CHECK(fs::exists(fixture.root / "destination" / std::to_string(index)));
+    }
+    TEST_CHECK(workspace.hub.canUndo() && !workspace.hub.canRedo());
   }
   void boundedReports(Pump& pump) {
     Fixture fixture;

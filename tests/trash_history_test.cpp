@@ -124,7 +124,7 @@ namespace {
     remove(fixture.root);
     TEST_CHECK(!workspace.hub.canUndo());
   }
-  void anotherJobReplacesIt(const Fixture& fixture, Workspace& workspace) {
+  void mixedHistory(const Fixture& fixture, Workspace& workspace) {
     fixture.write("c");
     fixture.write("d");
     workspace.trash({fixture.at("c")});
@@ -136,17 +136,27 @@ namespace {
     TEST_CHECK(rename.rename("e"));
     workspace.until([&] { return !job->running(); });
     TEST_CHECK(workspace.hub.historyLabel(false) == "Undo Rename");
+    workspace.replay(false);
+    TEST_CHECK(fixture.exists("d") && !fixture.exists("c"));
+    TEST_CHECK(workspace.hub.canUndo() && workspace.hub.canRedo());
+    TEST_CHECK(workspace.hub.historyLabel(false) == "Undo Move to Trash");
+    TEST_CHECK(workspace.hub.historyLabel(true) == "Redo Rename");
+    workspace.replay(false);
+    TEST_CHECK(fixture.exists("c") && !workspace.hub.canUndo());
+    workspace.replay(true);
+    TEST_CHECK(!fixture.exists("c") && fixture.exists("d"));
+    workspace.replay(true);
+    TEST_CHECK(fixture.exists("e") && !workspace.hub.canRedo());
   }
 } // namespace
 
 int main() {
   try {
     const Fixture fixture;
-    Workspace workspace;
-    undoAndRedo(fixture, workspace);
-    retiresWhenTrashIsEmptied(fixture, workspace);
-    retiresWithItsDrive(fixture, workspace);
-    anotherJobReplacesIt(fixture, workspace);
+    for (const auto run : {undoAndRedo, retiresWhenTrashIsEmptied, retiresWithItsDrive, mixedHistory}) {
+      Workspace workspace;
+      run(fixture, workspace);
+    }
     std::println("trash-history checks passed");
     return 0;
   } catch (const std::exception& error) {

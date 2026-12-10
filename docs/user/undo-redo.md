@@ -1,10 +1,10 @@
 # Undo and redo
 
-Reverse the most recent file operation with `Ctrl+Z`, and reapply it with `Ctrl+Shift+Z`.
+Step back through file operations with `Ctrl+Z`. Step forward again with `Ctrl+Shift+Z`.
 
 ## What can be undone
 
-The main menu and the folder background menu name the pending action, such as **Undo Create Folder**. History holds one operation, shared by all tabs and windows of the running Luciole.
+The main menu and the folder background menu name the next action, such as **Undo Create Folder**. Luciole keeps up to 50 reversible operations in memory, shared by all tabs and windows.
 
 | Operation | Undo | Redo |
 |---|---|---|
@@ -39,7 +39,8 @@ Merely reading a file does not count as a change. An undone folder merge removes
 
 ## When history is cleared
 
-- Starting another file job that changes files clears history, including redo. Browsing and dialogs do not.
+- Starting another file job that changes files clears redo. Earlier Undo entries remain available while their recorded file identities and revisions still match.
+- Removing a drive drops history entries that use that drive.
 - Quitting Luciole clears it. It does not carry over between separate processes.
 - Undo and redo are unavailable while a file job is running.
 - Moves across file systems copy the data back, so they need free space and write access. Copy needs the source again for redo.

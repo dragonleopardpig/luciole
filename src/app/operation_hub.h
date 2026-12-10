@@ -180,7 +180,7 @@ public:
   bool historyReplayBusy() const;
   bool canUndo() const;
   bool canRedo() const;
-  bool batchRenameHistory() const { return m_batchRenameReceipt != nullptr; }
+  bool batchRenameHistory() const;
   std::string historyLabel(bool redo) const;
   bool replayHistory(luciole::TabId page, bool redo);
   std::vector<luciole::JobActivity> activities() const;
@@ -191,12 +191,17 @@ public:
   void clearFinishedActivities();
 
 private:
+  using HistoryReceipt = std::variant<
+      std::shared_ptr<const luciole::RenameReceipt>, std::shared_ptr<const luciole::BatchRenameReceipt>,
+      std::shared_ptr<const luciole::CreateReceipt>, std::shared_ptr<const luciole::MoveReceipt>,
+      std::shared_ptr<const luciole::CopyReceipt>, std::shared_ptr<const luciole::TrashReceipt>>;
+
   std::shared_ptr<OperationJob> add(luciole::TabId page, OperationJob::Service service, JobScope scope);
   void changed(OperationJob& job);
   void notify(luciole::TabId page, OperationJob& job);
   bool retained(const OperationJob& job) const;
-  bool hasHistory() const;
   void recordHistory(OperationJob& job);
+  void settleHistory(HistoryReplay replay, HistoryReceipt receipt, bool retire, bool redo);
   void notifyActivity();
 
   const luciole::TabWorkspace& m_workspace;
@@ -204,15 +209,8 @@ private:
   std::map<luciole::JobId, std::shared_ptr<OperationJob>> m_jobs;
   std::map<luciole::TabId, Owner*> m_owners;
   luciole::JobId m_next = 0;
-  std::shared_ptr<const luciole::RenameReceipt> m_renameReceipt;
-  std::shared_ptr<const luciole::BatchRenameReceipt> m_batchRenameReceipt;
-  std::shared_ptr<const luciole::CreateReceipt> m_createReceipt;
-  std::shared_ptr<const luciole::MoveReceipt> m_moveReceipt;
-  std::shared_ptr<const luciole::CopyReceipt> m_copyReceipt;
-  std::shared_ptr<const luciole::TrashReceipt> m_trashReceipt;
-  luciole::CreateKind m_createKind = luciole::CreateKind::Folder;
+  std::deque<HistoryReceipt> m_undo, m_redo;
   std::uint64_t m_historyGeneration = 0;
-  bool m_historyRedo = false;
   std::deque<luciole::JobActivity> m_finishedActivities;
   std::size_t m_historyProbes = 0;
   std::size_t m_historyRetirements = 0;
