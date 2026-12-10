@@ -255,6 +255,23 @@ namespace {
     TEST_CHECK(waitFor([&] { return log().contains("\x1b[6;"); }));
     TEST_CHECK(log() == "\x1b[8;24;80t\x1b[4;408;640t\x1b[6;17;8t");
   }
+
+  // The kernel reports a shell's directory resolved, so a pane opened through a symbolic link never found the shell
+  // it had started there and started another one each time, up to the tab limit.
+  void symbolicLinkDirectoryMatches() {
+    const auto directory = prepare("symlink", "idle");
+    std::filesystem::create_directory(directory / "real");
+    std::filesystem::create_directory_symlink("real", directory / "link");
+    Harness terminal;
+    TEST_CHECK(terminal.view->start(directory / "link"));
+    TEST_CHECK(waitFor([] { return exists("ready"); }));
+    TEST_CHECK(terminal.view->currentDirectory() == std::filesystem::canonical(directory / "real").native());
+    TEST_CHECK(terminal.view->inDirectory((directory / "link").native()));
+    TEST_CHECK(terminal.view->inDirectory((directory / "link/").native()));
+    TEST_CHECK(terminal.view->inDirectory((directory / "real").native()));
+    TEST_CHECK(!terminal.view->inDirectory(directory.native()));
+    TEST_CHECK(!terminal.view->inDirectory((directory / "gone").native()));
+  }
 } // namespace
 
 int main(int, char** argv) {
@@ -275,6 +292,7 @@ int main(int, char** argv) {
   closingEndsTheShell();
   dragsReportTheHeldButton();
   sizeQueriesAreAnswered();
+  symbolicLinkDirectoryMatches();
   std::filesystem::remove_all(g_root);
   std::println("Terminal view checks passed");
   return 0;

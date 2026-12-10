@@ -657,6 +657,10 @@ bool luciole::TerminalView::start(const std::string& directory) {
 
 std::string luciole::TerminalView::currentDirectory() const { return m_state->pty.currentDirectory(); }
 
+bool luciole::TerminalView::inDirectory(const std::string& directory) const {
+  return m_state->pty.inDirectory(directory);
+}
+
 void luciole::TerminalView::key(const KeyboardEvent& event) {
   auto& state = *m_state;
   if (event.preedit || !state.pty.running()) {

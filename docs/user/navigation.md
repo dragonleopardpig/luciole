@@ -51,7 +51,7 @@ The **Parent Folder** toolbar button returns keyboard focus to the file view. Af
 
 ## Open a terminal here
 
-Press `F4` to open or hide the embedded terminal in the active pane. Each split pane has its own shells. The terminal opens in the pane's current local folder, and reopening from another folder selects or starts a shell there. Drag the terminal's top edge to resize it.
+Press `F4` to open or hide the embedded terminal in the active pane. Each split pane has its own shells. The terminal opens in the pane's current local folder, and reopening from another folder selects or starts a shell there, also when a symbolic link leads to the folder. A pane keeps up to 12 shells; at that limit the terminal shows them, so you can close one. Drag the terminal's top edge to resize it.
 
 Closing a tab or window ends its shells; a reopened tab starts without them.
 

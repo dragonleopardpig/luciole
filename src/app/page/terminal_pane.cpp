@@ -115,13 +115,13 @@ bool luciole::TerminalPane::open(const Location& location) {
   if (!directory) {
     return false;
   }
-  if (auto* tab = current(); tab && tab->currentDirectory() == *directory) {
+  if (auto* tab = current(); tab && tab->inDirectory(*directory)) {
     show(true);
     select(m_index, true);
     return true;
   }
   for (std::size_t index = 0; index < m_tabs.size(); ++index) {
-    if (m_tabs[index].view->currentDirectory() == *directory) {
+    if (m_tabs[index].view->inDirectory(*directory)) {
       show(true);
       select(index, true);
       return true;
@@ -132,6 +132,9 @@ bool luciole::TerminalPane::open(const Location& location) {
 
 bool luciole::TerminalPane::add(std::string directory) {
   if (m_tabs.size() >= kMaxTabs) {
+    // Show the shells, so one can be closed.
+    show(true);
+    select(m_index, true);
     m_page.actionError(i18n::tr("terminal.error.tab-limit"));
     return true;
   }

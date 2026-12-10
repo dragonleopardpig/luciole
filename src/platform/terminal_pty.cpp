@@ -238,3 +238,13 @@ std::string luciole::TerminalPty::currentDirectory() const {
   const auto path = std::filesystem::read_symlink("/proc/" + std::to_string(m_child->pid) + "/cwd", error);
   return error ? std::string() : path.native();
 }
+
+bool luciole::TerminalPty::inDirectory(const std::string& directory) const {
+  if (!m_child) {
+    return false;
+  }
+  // The kernel reports the resolved path, so compare identities rather than the names.
+  std::error_code error;
+  return currentDirectory() == directory
+      || std::filesystem::equivalent("/proc/" + std::to_string(m_child->pid) + "/cwd", directory, error);
+}

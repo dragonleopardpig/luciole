@@ -25,6 +25,8 @@ namespace luciole {
     void close();
     [[nodiscard]] bool running() const { return m_fd.valid(); }
     [[nodiscard]] std::string currentDirectory() const;
+    // The shell's working directory is `directory`, also when either path goes through a symbolic link.
+    [[nodiscard]] bool inDirectory(const std::string& directory) const;
 
   private:
     struct Child;
