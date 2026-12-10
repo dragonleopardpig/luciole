@@ -19,4 +19,12 @@ namespace luciole {
   std::expected<Palette, std::string> parsePalette(std::string_view text, std::string_view source, ColorScheme scheme);
   // A missing file yields defaultPalette(scheme).
   std::expected<Palette, std::string> loadPalette(const std::filesystem::path& path, ColorScheme scheme);
+  // Light or Dark by the surface's luminance: what ColorScheme::Auto resolves `palette` to.
+  ColorScheme paletteMode(const Palette& palette);
+  // What Auto looks like now: the mode of colors.toml's [colors] (Noctalia's own mode), Dark if it cannot be read.
+  ColorScheme automaticColorScheme();
+  // The scheme after `current` on the toolbar theme button, given the scheme Automatic shows (`automatic`, Light or
+  // Dark). Leaving Automatic always changes the colors; the scheme matching Automatic comes last, since returning
+  // from it changes nothing on screen. With Noctalia dark: Automatic -> Light -> Dark -> Automatic.
+  ColorScheme nextColorScheme(ColorScheme current, ColorScheme automatic);
 } // namespace luciole

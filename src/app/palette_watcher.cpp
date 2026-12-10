@@ -42,9 +42,7 @@ void luciole::PaletteWatcher::reload() {
     kLog.warn("{}", palette.error());
     return;
   }
-  const auto mode = m_scheme == ColorScheme::Auto
-      ? (relativeLuminance(palette->surface) > 0.179F ? ColorScheme::Light : ColorScheme::Dark)
-      : m_scheme;
+  const auto mode = m_scheme == ColorScheme::Auto ? paletteMode(*palette) : m_scheme;
   const auto& selected = mode == ColorScheme::Light ? m_light : m_dark;
   const StrataPalette* chosen = nullptr;
   if (!selected.empty()) {

@@ -1976,15 +1976,14 @@
       "label": "Color Scheme",
       "light": "Light",
       "light-palette": "Light Palette",
-      "switch-dark": "Use dark colors",
-      "switch-light": "Use light colors"
+      "toggle": "Colors: {current}. Click for {next}"
     },
     "column-order": {
       "hint": "Drag a column header to move it",
       "label": "Column Order"
     },
     "column-width": {
-      "hint": "Preferred width; resized columns keep their own",
+      "hint": "Left and right columns; the middle one takes the rest",
       "label": "Column Width"
     },
     "column-widths": {
@@ -2271,7 +2270,7 @@
       "label": "Show Network"
     },
     "show-parents": {
-      "hint": "Include parent folders when entering Column view",
+      "hint": "Show the parent folder's column when entering Column view",
       "label": "Show Parent Folders"
     },
     "show-preview": {

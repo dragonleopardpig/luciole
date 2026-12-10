@@ -90,9 +90,31 @@ background = "#ffffff"
     TEST_CHECK(light != bundled.end() && light->mode == ColorScheme::Light && light->colors.surface == hex("#eff1f5"));
     TEST_CHECK(dark != bundled.end() && dark->mode == ColorScheme::Dark && dark->colors.surface == hex("#16161e"));
   }
+
+  // The toolbar theme button: all three schemes in turn, the first click from Automatic always changing the colors.
+  void testThemeButtonCycle() {
+    using luciole::nextColorScheme;
+    for (const auto automatic : {ColorScheme::Dark, ColorScheme::Light}) {
+      const auto other = automatic == ColorScheme::Dark ? ColorScheme::Light : ColorScheme::Dark;
+      TEST_CHECK(nextColorScheme(ColorScheme::Auto, automatic) == other);
+      TEST_CHECK(nextColorScheme(other, automatic) == automatic);
+      TEST_CHECK(nextColorScheme(automatic, automatic) == ColorScheme::Auto);
+    }
+    // Every scheme is reached from Automatic in three clicks, and the third returns to it.
+    std::set<ColorScheme> seen;
+    auto scheme = ColorScheme::Auto;
+    for (int click = 0; click < 3; ++click) {
+      scheme = nextColorScheme(scheme, ColorScheme::Dark);
+      seen.insert(scheme);
+    }
+    TEST_CHECK(scheme == ColorScheme::Auto && seen.size() == 3);
+    TEST_CHECK(luciole::paletteMode(defaultPalette(ColorScheme::Light)) == ColorScheme::Light);
+    TEST_CHECK(luciole::paletteMode(defaultPalette(ColorScheme::Dark)) == ColorScheme::Dark);
+  }
 } // namespace
 
 int main() {
+  testThemeButtonCycle();
   testSchemeTables();
   testColorsOnlyFile();
   testErrors();

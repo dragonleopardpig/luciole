@@ -423,6 +423,65 @@ namespace {
     const auto& parent = columns.active();
     TEST_CHECK(parent.model().selection().selected.contains(entry(parent, fixture.path.filename().string())));
   }
+  // HyprFM's Column view: only parent | current | next stay open. The upstream chain kept every ancestor up to a
+  // root and every folder entered, up to 16 columns scrolling sideways.
+  void windowedThreeColumns() {
+    Fixture fixture;
+    Pump pump;
+    const auto top = Location::fromPath(fixture.path.native());
+    const auto a = Location::fromPath((fixture.path / "a").native());
+    const auto nested = Location::fromPath((fixture.path / "a" / "nested").native());
+    BrowserController source({}, false);
+    source.open(a);
+    pump.ready(source);
+    MillerColumns columns;
+    columns.setWindowed(true);
+    // "a" is a root (a Place); the window still shows its parent, as HyprFM does above Home.
+    columns.setRootCallback([&](const Location& location) { return location == a; });
+    columns.start(source);
+    pump.loaded(columns);
+    TEST_CHECK(columns.columns().size() == 2 && columns.focused() == 1);
+    TEST_CHECK(columns.columns()[0]->location == top && columns.active().model().snapshot().location == a);
+    const auto& parent = *columns.columns()[0]->browser;
+    TEST_CHECK(parent.model().selection().selected.contains(entry(parent, "a")));
+    // Places loading later do not take the parent away.
+    columns.reroot();
+    TEST_CHECK(columns.columns().size() == 2 && columns.columns()[0]->location == top);
+
+    // A folder selected in the current column opens as the next column.
+    columns.active().model().select(entry(columns.active(), "nested"));
+    columns.synchronize();
+    TEST_CHECK(columns.columns().size() == 3 && columns.columns()[2]->location == nested && columns.focused() == 1);
+
+    // Into the next column (a click in it, or Right): the window moves one column right.
+    TEST_CHECK(columns.enter());
+    pump.loaded(columns);
+    TEST_CHECK(columns.columns().size() == 2 && columns.focused() == 1);
+    TEST_CHECK(columns.columns()[0]->location == a && columns.active().model().snapshot().location == nested);
+    columns.active().model().select(entry(columns.active(), "kept.txt"));
+    columns.synchronize();
+    TEST_CHECK(columns.columns().size() == 2);
+
+    // Back to the parent column (a click in it, or Left): its parent is added in front, and the folder just left
+    // stays as the next column, selected in the new current one.
+    TEST_CHECK(columns.focus(0));
+    pump.loaded(columns);
+    TEST_CHECK(columns.columns().size() == 3 && columns.focused() == 1);
+    TEST_CHECK(columns.columns()[0]->location == top && columns.columns()[2]->location == nested);
+    TEST_CHECK(columns.active().model().snapshot().location == a);
+    TEST_CHECK(columns.active().model().selection().selected.contains(entry(columns.active(), "nested")));
+
+    // Up from the top-level folder of the filesystem: no parent to add, the slot stays empty.
+    columns.focus(0);
+    for (int step = 0; step < 64 && columns.focused() > 0; ++step) {
+      columns.focus(0);
+    }
+    TEST_CHECK(
+        columns.columns().size() <= 3 && columns.columns()[columns.focused()]->location == Location::fromPath("/")
+    );
+    TEST_CHECK(columns.focused() == 0);
+  }
+
   // Columns count folders for a Size or Items sort like the other views, so the order holds when switching views.
   void columnsSortByFolderTotals() {
     for (const auto field : {luciole::SortField::Size, luciole::SortField::Items}) {
@@ -455,6 +514,7 @@ int main() {
     historySearchAndReplacement();
     resourceBoundAndIndependentPanes();
     rootsAndUp();
+    windowedThreeColumns();
     columnsSortByFolderTotals();
     std::println("Miller column checks passed");
     return 0;

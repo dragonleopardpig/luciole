@@ -55,6 +55,14 @@ private:
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
   void scroll(float offset);
+  void layoutWindow(Renderer& renderer);
+  void layoutColumn(
+      Renderer& renderer, ColumnView& view, const luciole::MillerColumns::Column& column, float x, float columnWidth,
+      float h, bool divider, bool& loadPending
+  );
+  // The width of the parent and next columns in the three-column window, for a view `total` wide.
+  static float clampSideWidth(float side, float total);
+  float sideWidth() const;
   std::size_t indexOf(std::uint64_t id) const;
   luciole::MillerColumns& m_columns;
   luciole::FileIconCache& m_icons;

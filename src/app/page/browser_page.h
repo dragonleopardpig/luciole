@@ -573,6 +573,8 @@ private:
   Button* m_menuButton = nullptr;
   Button* m_scratchpadButton = nullptr;
   Button* m_themeToggle = nullptr;
+  luciole::ColorScheme nextColorScheme(luciole::ColorScheme current) const;
+  void updateThemeToggle(luciole::ColorScheme current);
   Signal<>::ScopedConnection m_themeTogglePalette;
   Button* m_back = nullptr;
   Button* m_forward = nullptr;

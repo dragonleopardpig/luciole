@@ -8,6 +8,8 @@ The side preview is on by default. `F8` toggles it, and **Settings → Appearanc
 
 ![The side preview of an image with its details](assets/preview-side.webp)
 
+The preview fills the height of the pane above the file's name and Details. When the Details are taller than the pane, the preview keeps a smaller box and the pane scrolls.
+
 It shows essential facts such as size, dimensions, format and duration when available. Selecting a folder shows its calculated size and how many files and folders it holds. Large folders may take a moment or report a partial result.
 
 ## Open a quick preview

@@ -58,6 +58,7 @@
 #include "ui/dialogs/dialog_chrome.h"
 #include "ui/dialogs/name_dialog.h"
 #include "ui/palette.h"
+#include "ui/palette_file.h"
 #include "ui/style.h"
 #include "wayland/popup_surface.h"
 #include "wayland/text_input_service.h"
@@ -187,6 +188,8 @@ BrowserPage::BrowserPage(
     m_surface->requestUpdate();
   });
   m_miller.setFileActivatedCallback([this](const luciole::Location& target) { m_launcher.open(target); });
+  // HyprFM's Column view: parent | current | next, the current column being the page's location.
+  m_miller.setWindowed(true);
   m_miller.setRootCallback([this](const luciole::Location& location) {
     return m_pins.contains(location)
         || std::ranges::any_of(m_drives.drives(), [&](const auto& drive) { return drive.root == location; });
@@ -231,12 +234,20 @@ const luciole::BrowserController& BrowserPage::browser() const {
   return m_miller.enabled() ? m_miller.active() : m_browser;
 }
 
+// The deepest open folder, or with the three-column window the current (middle) one: the next column only
+// previews the folder selected in it.
 luciole::BrowserController& BrowserPage::locationBrowser() {
-  return m_miller.enabled() ? *m_miller.columns().back()->browser : m_browser;
+  if (!m_miller.enabled()) {
+    return m_browser;
+  }
+  return m_miller.windowed() ? m_miller.active() : *m_miller.columns().back()->browser;
 }
 
 const luciole::BrowserController& BrowserPage::locationBrowser() const {
-  return m_miller.enabled() ? *m_miller.columns().back()->browser : m_browser;
+  if (!m_miller.enabled()) {
+    return m_browser;
+  }
+  return m_miller.windowed() ? m_miller.active() : *m_miller.columns().back()->browser;
 }
 
 void BrowserPage::focusMiller(std::size_t index, bool reveal) {
@@ -1633,8 +1644,10 @@ void BrowserPage::dispatchAction(Action action) {
 }
 
 void BrowserPage::dispatchAction(Action action, const luciole::ActionRequest& request) {
-  // Location actions in Column view go to the deepest open folder, so that column takes the focus first.
+  // Location actions in Column view go to the deepest open folder, so that column takes the focus first. The
+  // three-column window's location is its current column, which has the focus already.
   if (m_miller.enabled()
+      && !m_miller.windowed()
       && luciole::ActionRegistry::definition(action).scope == luciole::ActionScope::Location
       && m_miller.focused() + 1 < m_miller.columns().size()
       && requestCurrent(request, luciole::ActionScope::Location)) {
@@ -2372,6 +2385,10 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
   const auto before = m_savedSettings;
   if (!force && before == settings) {
     return;
+  }
+  // Switching between Automatic and the scheme it already shows changes no colors, so no palette signal comes.
+  if (m_themeToggle && (force || before.colorScheme != settings.colorScheme)) {
+    updateThemeToggle(settings.colorScheme);
   }
 #ifdef LUCIOLE_EMBEDDED_TERMINAL
   if (!settings.embeddedTerminal) {
@@ -3422,6 +3439,31 @@ std::unique_ptr<Flex> BrowserPage::buildTitlebar() {
   );
 }
 
+// The toolbar theme button steps through all three schemes (luciole::nextColorScheme). Automatic's look comes from
+// colors.toml, not the palette shown: during a settings change that palette can still be the previous scheme's.
+luciole::ColorScheme BrowserPage::nextColorScheme(luciole::ColorScheme current) const {
+  return luciole::nextColorScheme(current, luciole::automaticColorScheme());
+}
+
+// The glyph names the scheme in use (sun-moon for Automatic); the tooltip also names the next one.
+void BrowserPage::updateThemeToggle(luciole::ColorScheme current) {
+  if (m_themeToggle == nullptr) {
+    return;
+  }
+  using luciole::ColorScheme;
+  const auto name = [](ColorScheme scheme) {
+    return i18n::tr(
+        scheme == ColorScheme::Auto        ? "settings.option.automatic"
+            : scheme == ColorScheme::Light ? "settings.color-scheme.light"
+                                           : "settings.color-scheme.dark"
+    );
+  };
+  m_themeToggle->setGlyph(current == ColorScheme::Auto ? "sun-moon" : current == ColorScheme::Light ? "sun" : "moon");
+  m_themeToggle->setTooltip(
+      i18n::tr("settings.color-scheme.toggle", "current", name(current), "next", name(nextColorScheme(current)))
+  );
+}
+
 std::unique_ptr<Flex> BrowserPage::buildToolbar() {
   auto clicks = std::make_unique<FallbackClickArea>();
   clicks->setFlexGrow(1.0F);
@@ -3566,21 +3608,15 @@ std::unique_ptr<Flex> BrowserPage::buildToolbar() {
            .visible = !choosing(),
            .participatesInLayout = !choosing(),
            .onClick = [this] {
-             const auto scheme = isLightPalette() ? luciole::ColorScheme::Dark : luciole::ColorScheme::Light;
-             m_preferences.submit({{luciole::BrowserPreference::ColorScheme, scheme}});
+             m_preferences.submit(
+                 {{luciole::BrowserPreference::ColorScheme, nextColorScheme(m_savedSettings.colorScheme)}}
+             );
            }}
       )
   };
   if (!choosing()) {
-    const auto updateThemeToggle = [this] {
-      const bool light = isLightPalette();
-      m_themeToggle->setGlyph(light ? "moon" : "sun");
-      m_themeToggle->setTooltip(
-          i18n::tr(light ? "settings.color-scheme.switch-dark" : "settings.color-scheme.switch-light")
-      );
-    };
-    updateThemeToggle();
-    m_themeTogglePalette = paletteChanged().connect(updateThemeToggle);
+    updateThemeToggle(m_savedSettings.colorScheme);
+    m_themeTogglePalette = paletteChanged().connect([this] { updateThemeToggle(m_savedSettings.colorScheme); });
   }
   for (std::size_t index = 0; index < items.size(); ++index) {
     m_toolbarItems[index] = m_toolbarContent->addChild(std::move(items[index]));

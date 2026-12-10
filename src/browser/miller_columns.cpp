@@ -107,7 +107,46 @@ void luciole::MillerColumns::buildChain(std::unique_ptr<Column> current) {
     dropFirst();
   }
   m_focused = m_columns.size() - 1;
+  keepWindow();
   notify();
+}
+
+void luciole::MillerColumns::setWindowed(bool windowed) {
+  if (m_windowed == windowed) {
+    return;
+  }
+  m_windowed = windowed;
+  if (keepWindow()) {
+    notify();
+  }
+}
+
+bool luciole::MillerColumns::keepWindow() {
+  if (!m_windowed || m_columns.empty()) {
+    return false;
+  }
+  bool changed = false;
+  while (m_focused > 1) {
+    dropFirst();
+    changed = true;
+  }
+  if (m_columns.size() > m_focused + 2) {
+    trim(m_focused + 2);
+    changed = true;
+  }
+  if (m_focused == 0 && m_showParents) {
+    auto& first = *m_columns.front();
+    auto parent = first.location.parent();
+    if (parent && *parent != first.location) {
+      auto column = makeColumn(*first.browser, *parent, false);
+      column->seedPath = true;
+      first.explicitPath = true;
+      m_columns.insert(m_columns.begin(), std::move(column));
+      m_focused = 1;
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 void luciole::MillerColumns::retire(std::unique_ptr<Column> column) {
@@ -142,6 +181,7 @@ bool luciole::MillerColumns::focus(std::size_t index) {
     return false;
   }
   m_focused = index;
+  keepWindow();
   notify();
   return true;
 }
@@ -287,6 +327,9 @@ void luciole::MillerColumns::synchronize() {
     notify();
     break;
   }
+  if (keepWindow()) {
+    notify();
+  }
   record();
 }
 
@@ -312,6 +355,7 @@ void luciole::MillerColumns::show(const Location& target) {
     trim(index + 1);
     m_columns[index]->browser->model().clearSelection();
     m_focused = index;
+    keepWindow();
     notify();
     return;
   }
@@ -352,6 +396,7 @@ bool luciole::MillerColumns::up() {
   m_columns.front()->explicitPath = true;
   m_columns.insert(m_columns.begin(), std::move(column));
   m_focused = 0;
+  keepWindow();
   notify();
   return true;
 }
@@ -362,7 +407,7 @@ bool luciole::MillerColumns::enter() {
 }
 
 void luciole::MillerColumns::reroot() {
-  if (!m_isRoot) {
+  if (!m_isRoot || m_windowed) {
     return;
   }
   const auto root = std::ranges::find_if(m_columns | std::views::reverse, [this](const auto& column) {

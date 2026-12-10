@@ -31,13 +31,15 @@ Grid filenames wrap to two lines. Tiles grow vertically with the system font so 
 
 ## Browse in columns
 
-Selecting a folder reveals its child column; selecting another folder replaces that branch. Drag the dividers to resize columns.
+Column view shows three columns: the parent folder on the left, the current folder in the middle and, when a folder is selected there, its contents on the right. Selecting another folder replaces the right column; selecting a file leaves it empty, with the file in the side preview.
 
 ![Columns view showing three folder levels](assets/views-columns.webp)
 
-`Right` or `Enter` moves into the selected folder with its first item selected. `Left`, `Backspace` or `Alt+Up` moves back to the parent column; in the first column it adds the parent folder's column in front. Back and Forward retrace the folders you opened, including ones opened by selecting them in a column. **Settings → Views → Show Parent Folders** is on by default: columns then start at the nearest folder in Places, such as Home, or at the drive it is on. Turn it off to start at the current folder alone. Columns keep their width; a short chain leaves empty space after the last column.
+`Right` or `Enter` moves into the selected folder with its first item selected, and clicking in the right column moves there too: the columns shift one place left. `Left`, `Backspace` or `Alt+Up`, or a click in the left column, moves back to the parent folder, whose own parent then fills the left column. Back and Forward retrace the folders you opened, including ones opened by selecting them in a column. **Settings → Views → Show Parent Folders** is on by default; turn it off to leave the left column empty for the folder you entered Column view in.
 
-The current folder is the deepest open column. The location bar and tab title show it. New Folder, New File, Paste, Open Terminal Here, Copy Path and Pin use that folder. Right-clicking the empty part of a column closes the columns after it, so its menu works on that column's folder.
+The left and right columns share one width, **Settings → Views → Column Width**, and the middle column takes the rest of the pane. Drag either divider to change it.
+
+The current folder is the middle column. The location bar and tab title show it. New Folder, New File, Paste, Open Terminal Here, Copy Path and Pin use that folder. Right-clicking the empty part of a column makes that column the current one, so its menu works on that column's folder.
 
 ## Sort items
 

@@ -38,7 +38,13 @@ namespace luciole {
     // Adds the first column's parent in front of it and focuses that.
     bool up();
     // Drops the columns above the nearest root folder, for roots that became known after the chain was built.
+    // Windowed columns keep their one parent instead.
     void reroot();
+    // HyprFM's Column view: only the focused folder's parent, the focused folder and the folder selected in it
+    // stay open. Focus moving right retires the leftmost column; focus reaching the first column adds its parent in
+    // front (above root folders too, unless parents are off); focus moving left retires the columns past the next.
+    void setWindowed(bool windowed);
+    [[nodiscard]] bool windowed() const { return m_windowed; }
     [[nodiscard]] bool enabled() const { return !m_columns.empty(); }
     [[nodiscard]] std::size_t focused() const { return m_focused; }
     [[nodiscard]] BrowserController& active() const { return *m_columns[m_focused]->browser; }
@@ -57,10 +63,13 @@ namespace luciole {
     void retire(std::unique_ptr<Column> column);
     void dropFirst();
     void notify() const;
+    // Applies the windowed limits after a change of focus or columns; true when it changed the columns.
+    bool keepWindow();
     std::vector<std::unique_ptr<Column>> m_columns, m_retired;
     std::size_t m_focused = 0;
     std::uint64_t m_nextId = 0;
     bool m_showParents = true;
+    bool m_windowed = false;
     std::vector<Location> m_history;
     std::size_t m_historyIndex = 0;
     std::function<void()> m_changed;

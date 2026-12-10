@@ -8,6 +8,8 @@
 #include "ui/browser/file_view_metrics.h"
 #include "ui/builders.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 MillerView::MillerView(
@@ -26,9 +28,10 @@ MillerView::MillerView(
       return;
     }
     if (data.button == BTN_RIGHT && context) {
-      // Empty space after the columns belongs to the deepest folder.
+      // Empty space after the columns belongs to the deepest folder; in the three-column window, to the current one
+      // (focusing the next column would move the window).
       if (focus) {
-        focus(m_columns.columns().size() - 1);
+        focus(m_columns.windowed() ? m_columns.focused() : m_columns.columns().size() - 1);
       }
       context(std::nullopt, data.sceneX, data.sceneY);
     } else if (data.button == BTN_LEFT) {
@@ -242,7 +245,20 @@ void MillerView::synchronize() {
       if (data.button != BTN_LEFT || index >= m_columns.columns().size()) {
         return;
       }
-      if (data.pressed) {
+      if (data.pressed && m_columns.windowed()) {
+        m_resizing = id;
+        m_resizeStart = data.sceneX;
+        m_resizeWidth = m_resizePreferredWidth = sideWidth();
+        markLayoutDirty();
+      } else if (m_columns.windowed()) {
+        if (m_resizing == id) {
+          m_resizing.reset();
+          if (std::abs(m_columns.defaultWidth - m_resizePreferredWidth) >= 0.5F && resized) {
+            resized(static_cast<int>(std::lround(m_columns.defaultWidth)));
+          }
+          markLayoutDirty();
+        }
+      } else if (data.pressed) {
         m_resizing = id;
         m_resizeStart = data.sceneX;
         auto& column = *m_columns.columns()[index];
@@ -271,13 +287,23 @@ void MillerView::synchronize() {
       }
       float x = 0, y = 0;
       Node::absolutePosition(handle, x, y);
+      if (m_columns.windowed()) {
+        // The parent's divider widens both side columns as it moves right; the current column's, as it moves left.
+        const float delta = (x + data.localX - m_resizeStart) * (Style::rtl() ? -1 : 1);
+        m_columns.defaultWidth =
+            clampSideWidth(m_resizeWidth + (index == m_columns.focused() ? -delta : delta), width());
+        markLayoutDirty();
+        return;
+      }
       m_columns.columns()[index]->width =
           std::clamp(m_resizeWidth + (x + data.localX - m_resizeStart) * (Style::rtl() ? -1 : 1), 180.0F, 800.0F);
       markLayoutDirty();
     });
     handle->setOnCancel([this, id] {
       const auto index = indexOf(id);
-      if (m_resizing == id && index < m_columns.columns().size()) {
+      if (m_resizing == id && m_columns.windowed()) {
+        m_columns.defaultWidth = m_resizePreferredWidth;
+      } else if (m_resizing == id && index < m_columns.columns().size()) {
         m_columns.columns()[index]->width = m_resizePreferredWidth;
         m_columns.columns()[index]->fixedWidth = m_resizeFixedWidth;
       }
@@ -287,6 +313,23 @@ void MillerView::synchronize() {
     handle->setOnKeyDown([this, id](const InputArea::KeyData& key) {
       const auto index = indexOf(id);
       if (index >= m_columns.columns().size() || key.modifiers != 0) {
+        return;
+      }
+      if (m_columns.windowed()) {
+        float value = m_columns.defaultWidth;
+        if (KeySymbol::isLeft(key.sym) || KeySymbol::isRight(key.sym)) {
+          const bool wider = (KeySymbol::isRight(key.sym) != Style::rtl()) != (index == m_columns.focused());
+          value = clampSideWidth(sideWidth() + (wider ? 16.0F : -16.0F), width());
+        } else if (KeySymbol::isHome(key.sym)) {
+          value = 260;
+        } else {
+          return;
+        }
+        m_columns.defaultWidth = value;
+        if (resized) {
+          resized(static_cast<int>(std::lround(value)));
+        }
+        markLayoutDirty();
         return;
       }
       auto& column = *m_columns.columns()[index];
@@ -369,7 +412,99 @@ LayoutSize MillerView::doMeasure(Renderer&, const LayoutConstraints& constraints
   );
 }
 void MillerView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
+float MillerView::clampSideWidth(float side, float total) {
+  // The current column keeps at least 30% of the view.
+  return std::clamp(side, std::min(120.0F, total * 0.2F), std::max(120.0F, total * 0.35F));
+}
+
+float MillerView::sideWidth() const { return clampSideWidth(m_columns.defaultWidth, width()); }
+
+void MillerView::layoutColumn(
+    Renderer& renderer, ColumnView& view, const luciole::MillerColumns::Column& column, float x, float columnWidth,
+    float h, bool divider, bool& loadPending
+) {
+  const auto& model = column.browser->model();
+  view.root->setVisible(true);
+  view.grid->setAdapter(view.adapter.get());
+  view.adapter->setDetailsColumns(
+      {.showType = false, .showSize = false, .showModified = false, .nameWidth = columnWidth - 16}
+  );
+  view.root->setPosition(x, 0);
+  view.root->setFrameSize(columnWidth, h);
+  view.grid->arrange(renderer, {0, 0, columnWidth, h});
+  const auto& snapshot = model.snapshot();
+  loadPending = loadPending || snapshot.status == luciole::DirectoryStatus::Idle;
+  const bool empty = model.rows().empty();
+  const bool network = snapshot.location && snapshot.location->isNetworkDiscovery();
+  const bool deviceRoot = snapshot.location && snapshot.location->isDeviceRoot();
+  const bool loading =
+      snapshot.status == luciole::DirectoryStatus::Loading || snapshot.status == luciole::DirectoryStatus::Idle;
+  view.notice->setText(
+      loading              ? i18n::tr(network ? "view.placeholder.finding-network" : "view.placeholder.loading")
+          : snapshot.error ? snapshot.error->message
+          : network        ? i18n::tr("view.placeholder.no-network")
+          : deviceRoot     ? i18n::tr("view.placeholder.device-locked")
+                           : i18n::tr("view.placeholder.empty-folder")
+  );
+  view.notice->setVisible(empty);
+  if (empty) {
+    view.notice->arrange(renderer, {12, 28, std::max(0.0F, columnWidth - 24), 100});
+  }
+  view.line->setFill(colorSpecFromRole(
+      view.divider->hovered() || view.divider->focused() || m_resizing == column.id ? ColorRole::Primary
+                                                                                    : ColorRole::OutlineVariant
+  ));
+  view.divider->setVisible(divider);
+  view.divider->arrange(renderer, {Style::rtl() ? 0.0F : columnWidth - 6, 0, 6, h});
+  view.line->arrange(renderer, {2, 0, 1, h});
+}
+
+// HyprFM's layout: three fixed slots filling the view, parent | current | next, with the side columns sharing
+// the Column width setting and the current one taking the rest. A missing parent or next column leaves its slot
+// empty, so the current column never moves.
+void MillerView::layoutWindow(Renderer& renderer) {
+  const auto& columns = m_columns.columns();
+  const float total = width();
+  const float side = sideWidth();
+  const std::array<float, 3> widths{side, std::max(0.0F, total - side * 2), side};
+  const float h = height();
+  m_offset = 0;
+  m_extent = total;
+  m_reveal = false;
+  m_revealColumn.reset();
+  m_viewport->setFrameSize(total, h);
+  m_wheel->setFrameSize(total, h);
+  bool loadPending = false;
+  const auto focused = m_columns.focused();
+  for (std::size_t i = 0; i < columns.size(); ++i) {
+    const auto& column = *columns[i];
+    auto& view = m_views.at(column.id);
+    // Slot 0 is the focused column's parent, 1 the focused column, 2 the next one.
+    const auto slot = static_cast<std::ptrdiff_t>(i) - static_cast<std::ptrdiff_t>(focused) + 1;
+    if (slot < 0 || slot > 2) {
+      view.root->setVisible(false);
+      view.grid->setAdapter(nullptr);
+      continue;
+    }
+    float start = 0;
+    for (std::ptrdiff_t s = 0; s < slot; ++s) {
+      start += widths[static_cast<std::size_t>(s)];
+    }
+    const float columnWidth = widths[static_cast<std::size_t>(slot)];
+    const float x = Style::rtl() ? total - start - columnWidth : start;
+    layoutColumn(renderer, view, column, x, columnWidth, h, slot < 2, loadPending);
+  }
+  m_scrollbar->setVisible(false);
+  if (loadPending && requestUpdate) {
+    requestUpdate();
+  }
+}
+
 void MillerView::doLayout(Renderer& renderer) {
+  if (m_columns.windowed()) {
+    layoutWindow(renderer);
+    return;
+  }
   const auto& columns = m_columns.columns();
   std::vector<float> widths;
   widths.reserve(columns.size());
@@ -444,38 +579,10 @@ void MillerView::doLayout(Renderer& renderer) {
       start += columnWidth;
       continue;
     }
-    const auto& model = column.browser->model();
-    view.adapter->setDetailsColumns(
-        {.showType = false, .showSize = false, .showModified = false, .nameWidth = columnWidth - 16}
+    layoutColumn(
+        renderer, view, column, x, columnWidth, h,
+        !last || columnWidth <= column.width + 0.5F || m_resizing == column.id, loadPending
     );
-    view.root->setPosition(x, 0);
-    view.root->setFrameSize(columnWidth, h);
-    view.grid->arrange(renderer, {0, 0, columnWidth, h});
-    const auto& snapshot = model.snapshot();
-    loadPending = loadPending || snapshot.status == luciole::DirectoryStatus::Idle;
-    const bool empty = model.rows().empty();
-    const bool network = snapshot.location && snapshot.location->isNetworkDiscovery();
-    const bool deviceRoot = snapshot.location && snapshot.location->isDeviceRoot();
-    const bool loading =
-        snapshot.status == luciole::DirectoryStatus::Loading || snapshot.status == luciole::DirectoryStatus::Idle;
-    view.notice->setText(
-        loading              ? i18n::tr(network ? "view.placeholder.finding-network" : "view.placeholder.loading")
-            : snapshot.error ? snapshot.error->message
-            : network        ? i18n::tr("view.placeholder.no-network")
-            : deviceRoot     ? i18n::tr("view.placeholder.device-locked")
-                             : i18n::tr("view.placeholder.empty-folder")
-    );
-    view.notice->setVisible(empty);
-    if (empty) {
-      view.notice->arrange(renderer, {12, 28, std::max(0.0F, columnWidth - 24), 100});
-    }
-    view.line->setFill(colorSpecFromRole(
-        view.divider->hovered() || view.divider->focused() || m_resizing == column.id ? ColorRole::Primary
-                                                                                      : ColorRole::OutlineVariant
-    ));
-    view.divider->setVisible(!last || columnWidth <= column.width + 0.5F || m_resizing == column.id);
-    view.divider->arrange(renderer, {Style::rtl() ? 0.0F : columnWidth - 6, 0, 6, h});
-    view.line->arrange(renderer, {2, 0, 1, h});
     start += columnWidth;
   }
   m_scrollbar->setVisible(maximum > 0);

@@ -365,10 +365,15 @@ namespace {
     // Expanded, a quick text preview grows past the compact cap; the docked pane ignores the flag.
     TEST_CHECK(luciole::previewStage(600, 700, true, true).height > luciole::previewStage(600, 700, true).height);
     TEST_CHECK(luciole::previewStage(600, 620, false, true).height == luciole::previewStage(600, 620, false).height);
-    // A portrait image is bounded by the stage height, a landscape one by the narrow pane's width.
+    // The docked stage grows into the height its facts leave over (FilePreviewView::arrangeFilling), so its texture
+    // is sized for the whole pane: a tall image in a narrow pane is bounded by the width, not the compact stage...
     const auto stage = luciole::previewStage(320, 1300, false);
     const int portrait = luciole::previewImagePixels(1000, 3000, 320, 1300, 1, false);
-    TEST_CHECK(std::abs(portrait - static_cast<int>(std::ceil(stage.height))) <= 1);
+    TEST_CHECK(portrait > static_cast<int>(stage.height) + 100);
+    TEST_CHECK(std::abs(portrait - static_cast<int>(std::ceil(3000.0F * stage.width / 1000.0F))) <= 1);
+    // ...and in a wide, short pane by the pane height.
+    const int tall = luciole::previewImagePixels(1000, 3000, 800, 900, 1, false);
+    TEST_CHECK(std::abs(tall - static_cast<int>(std::ceil(900.0F - luciole::kPreviewImageInset * 2))) <= 1);
     TEST_CHECK(luciole::previewImagePixels(3840, 2160, 320, 1300, 1, false) <= 320);
     const int retina = luciole::previewImagePixels(3840, 2160, 800, 720, 2, false);
     TEST_CHECK(retina > 1024 && retina <= 2048);

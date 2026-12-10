@@ -160,6 +160,23 @@ luciole::parsePalette(std::string_view text, std::string_view source, ColorSchem
   return result;
 }
 
+luciole::ColorScheme luciole::paletteMode(const Palette& palette) {
+  return relativeLuminance(palette.surface) > 0.179F ? ColorScheme::Light : ColorScheme::Dark;
+}
+
+luciole::ColorScheme luciole::automaticColorScheme() {
+  const auto palette = loadPalette(palettePath(), ColorScheme::Auto);
+  return palette ? paletteMode(*palette) : ColorScheme::Dark;
+}
+
+luciole::ColorScheme luciole::nextColorScheme(ColorScheme current, ColorScheme automatic) {
+  const auto other = automatic == ColorScheme::Light ? ColorScheme::Dark : ColorScheme::Light;
+  if (current == ColorScheme::Auto) {
+    return other;
+  }
+  return current == automatic ? ColorScheme::Auto : automatic;
+}
+
 std::expected<Palette, std::string> luciole::loadPalette(const std::filesystem::path& path, ColorScheme scheme) {
   std::ifstream file(path, std::ios::binary);
   if (!file) {

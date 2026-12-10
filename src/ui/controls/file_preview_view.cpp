@@ -390,6 +390,32 @@ FilePreviewView::FilePreviewView(
       )
   );
 }
+void FilePreviewView::setStageHeight(float height) {
+  m_stage->setMinHeight(height);
+  m_stage->setMaxHeight(height);
+  m_page->setMinHeight(height);
+  m_page->setMaxHeight(height);
+  if (m_stageImage) {
+    m_image->setPreviewHeight(std::max(1.0F, height - luciole::kPreviewImageInset * 2));
+  }
+}
+
+void FilePreviewView::arrangeFilling(Renderer& renderer, const LayoutRect& rect) {
+  arrange(renderer, rect);
+  if (m_quick || !m_stage->visible()) {
+    return;
+  }
+  // The stage stopped at 4:3 or half the pane, leaving the pane empty below Details. Grow it by what is left over;
+  // when the facts are taller than the pane, it keeps the size sync() gave it and the body scrolls as before.
+  const float slack = m_scroll->contentViewportHeight() - m_scroll->content()->height();
+  const float target = std::max(m_baseStageHeight, m_stage->height() + slack);
+  if (std::abs(target - m_stage->height()) < 0.5F) {
+    return;
+  }
+  setStageHeight(target);
+  arrange(renderer, rect);
+}
+
 void FilePreviewView::sync(
     const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel,
     luciole::TimeFormat timeFormat, bool expanded
@@ -439,6 +465,8 @@ void FilePreviewView::sync(
   const auto stage = luciole::previewStage(width, height - controlsHeight, m_quick, expanded);
   // The stage holds the image box plus room for its shadow; the text page fills all of it.
   const float stageHeight = stage.height + luciole::kPreviewImageInset * 2;
+  m_baseStageHeight = stageHeight;
+  m_stageImage = pixels != nullptr;
   m_stage->setMinHeight(stageHeight);
   m_stage->setMaxHeight(stageHeight);
   m_page->setMinHeight(stageHeight);

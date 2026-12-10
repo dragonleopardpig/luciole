@@ -35,9 +35,13 @@ namespace luciole {
     return {stageWidth, std::min(stageWidth * 0.75F, cap)};
   }
 
-  // Texture side to request for a source image contained in the stage.
+  // Texture side to request for a source image contained in the stage. The docked stage grows into the height its
+  // facts leave over (FilePreviewView::arrangeFilling), so it may be as tall as the pane.
   inline int previewImagePixels(int sourceWidth, int sourceHeight, float width, float height, float scale, bool quick) {
-    const auto stage = previewStage(width, height, quick);
+    auto stage = previewStage(width, height, quick);
+    if (!quick) {
+      stage.height = std::max(stage.height, height - kPreviewImageInset * 2);
+    }
     float extent = std::max(stage.width, stage.height);
     if (sourceWidth > 0 && sourceHeight > 0) {
       const float fit =

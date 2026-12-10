@@ -14,7 +14,7 @@ Change the color scheme, background opacity and corner roundness in **Settings â
 
 Automatic uses the palette in `[colors]`. Dark and Light select their own variants. For a declarative setup, set [`browser.color_scheme`](configuration.md#browser-preferences) in `config.toml`.
 
-Use the sun or moon in the browsing toolbar to switch to Light or Dark. Select **Automatic** in Settings to follow Noctalia again.
+The theme button in the browsing toolbar steps through Automatic, Light and Dark. Its picture shows the scheme in use: a sun and moon for Automatic, a sun for Light and a moon for Dark. The first click from Automatic switches to the scheme it is not showing, and the tooltip names the next one. With Noctalia in dark mode the order is Automatic, Light, Dark.
 
 ## Choose a Strata palette
 

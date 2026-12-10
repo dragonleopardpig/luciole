@@ -333,7 +333,7 @@ void PreviewController::layoutPane(bool show) {
     if (!m_view->showsImage()) {
       m_view->clear(surface.renderTarget().renderer());
     }
-    m_view->arrange(surface.renderTarget().renderer(), *m_bounds);
+    m_view->arrangeFilling(surface.renderTarget().renderer(), *m_bounds);
   } else if (m_view) {
     m_view->setVisible(false);
     m_view->clear(surface.renderTarget().renderer());

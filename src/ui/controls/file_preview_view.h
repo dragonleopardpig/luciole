@@ -26,6 +26,9 @@ public:
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false
   );
+  // The docked pane's arrange: after laying out, the stage takes the height left under the facts (never less than
+  // the size sync() gave it), so the preview reaches the bottom of the pane like HyprFM's preview column.
+  void arrangeFilling(Renderer& renderer, const LayoutRect& rect);
   // False while the image row is hidden (no selection, or a text preview); only then may its texture be released.
   [[nodiscard]] bool showsImage() const;
   void clear(Renderer& renderer);
@@ -39,6 +42,7 @@ private:
   void setZoom(int zoom);
   int zoom() const;
   void stepDocument(int direction);
+  void setStageHeight(float height);
 
   luciole::FileIcon* m_image;
   Label *m_heading, *m_name, *m_status;
@@ -53,6 +57,9 @@ private:
   Button* m_edit = nullptr;
   Button* m_sourceToggle = nullptr;
   bool m_expanded = false;
+  // The stage height sync() set, and whether the stage shows an image (sized to the stage) or an icon.
+  float m_baseStageHeight = 0.0F;
+  bool m_stageImage = false;
   bool m_showSource = false;
   // The fixed preview box, the text page shown in it in place of the image, and the status badge on Details.
   Flex *m_details, *m_stage, *m_page, *m_statusPill;
