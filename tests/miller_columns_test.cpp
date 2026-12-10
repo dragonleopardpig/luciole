@@ -4,6 +4,7 @@
 #include "test_check.h"
 
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <print>
@@ -483,6 +484,40 @@ namespace {
   }
 
   // Columns count folders for a Size or Items sort like the other views, so the order holds when switching views.
+  // HyprFM sizes Column view's three columns as shares of the view, and each divider moves only itself. A shared
+  // side width used to move both dividers when either was dragged, so the columns seemed to resize on their own.
+  void windowFractions() {
+    using M = luciole::MillerColumns;
+    const auto near = [](float a, float b) { return std::abs(a - b) < 1e-5F; };
+    const M::Fractions defaults;
+    TEST_CHECK(near(defaults.parent, 0.2F) && near(defaults.current, 0.5F));
+
+    // The current|next line: the parent keeps its share, the third column takes the difference.
+    auto moved = M::dragFractions(defaults, false, 0.1F);
+    TEST_CHECK(near(moved.parent, 0.2F) && near(moved.current, 0.6F));
+    // The parent|current line: the third column keeps its share.
+    moved = M::dragFractions(defaults, true, 0.1F);
+    TEST_CHECK(near(moved.parent, 0.3F) && near(moved.current, 0.4F));
+    TEST_CHECK(near(1.0F - moved.parent - moved.current, 0.3F));
+
+    // Every column stays at least kMinFraction wide however far a line is dragged.
+    for (const float delta : {-2.0F, -0.5F, 0.5F, 2.0F}) {
+      for (const bool parentLine : {true, false}) {
+        const auto f = M::dragFractions(defaults, parentLine, delta);
+        TEST_CHECK(f.parent >= M::kMinFraction - 1e-6F && f.current >= M::kMinFraction - 1e-6F);
+        TEST_CHECK(1.0F - f.parent - f.current >= M::kMinFraction - 1e-5F);
+      }
+    }
+    moved = M::dragFractions(defaults, true, -1.0F);
+    TEST_CHECK(near(moved.parent, M::kMinFraction) && near(moved.parent + moved.current, 0.7F));
+
+    // Saved shares out of range or not numbers clamp as HyprFM's do.
+    auto clamped = M::clampFractions(0.9F, 0.9F);
+    TEST_CHECK(near(clamped.parent, 1.0F - 2 * M::kMinFraction) && near(clamped.current, M::kMinFraction));
+    clamped = M::clampFractions(std::nanf(""), 0.5F);
+    TEST_CHECK(near(clamped.parent, 0.2F) && near(clamped.current, 0.5F));
+  }
+
   void columnsSortByFolderTotals() {
     for (const auto field : {luciole::SortField::Size, luciole::SortField::Items}) {
       Fixture fixture;
@@ -515,6 +550,7 @@ int main() {
     resourceBoundAndIndependentPanes();
     rootsAndUp();
     windowedThreeColumns();
+    windowFractions();
     columnsSortByFolderTotals();
     std::println("Miller column checks passed");
     return 0;

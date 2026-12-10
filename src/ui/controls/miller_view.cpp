@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 MillerView::MillerView(
     luciole::MillerColumns& columns, luciole::FileIconCache& icons, luciole::ThumbnailService& thumbnails
@@ -246,15 +247,18 @@ void MillerView::synchronize() {
         return;
       }
       if (data.pressed && m_columns.windowed()) {
+        if (!windowDivider(index)) {
+          return;
+        }
         m_resizing = id;
         m_resizeStart = data.sceneX;
-        m_resizeWidth = m_resizePreferredWidth = sideWidth();
+        m_resizeFractions = m_columns.fractions;
         markLayoutDirty();
       } else if (m_columns.windowed()) {
         if (m_resizing == id) {
           m_resizing.reset();
-          if (std::abs(m_columns.defaultWidth - m_resizePreferredWidth) >= 0.5F && resized) {
-            resized(static_cast<int>(std::lround(m_columns.defaultWidth)));
+          if (m_columns.fractions != m_resizeFractions && fractionsChanged) {
+            fractionsChanged(m_columns.fractions);
           }
           markLayoutDirty();
         }
@@ -288,11 +292,13 @@ void MillerView::synchronize() {
       float x = 0, y = 0;
       Node::absolutePosition(handle, x, y);
       if (m_columns.windowed()) {
-        // The parent's divider widens both side columns as it moves right; the current column's, as it moves left.
-        const float delta = (x + data.localX - m_resizeStart) * (Style::rtl() ? -1 : 1);
-        m_columns.defaultWidth =
-            clampSideWidth(m_resizeWidth + (index == m_columns.focused() ? -delta : delta), width());
-        markLayoutDirty();
+        // As in HyprFM, each line moves only itself: the parent|current line keeps the third column's width.
+        const auto divider = windowDivider(index);
+        if (divider) {
+          const float delta = (x + data.localX - m_resizeStart) * (Style::rtl() ? -1 : 1) / std::max(1.0F, width());
+          m_columns.fractions = luciole::MillerColumns::dragFractions(m_resizeFractions, *divider == 0, delta);
+          markLayoutDirty();
+        }
         return;
       }
       m_columns.columns()[index]->width =
@@ -302,7 +308,7 @@ void MillerView::synchronize() {
     handle->setOnCancel([this, id] {
       const auto index = indexOf(id);
       if (m_resizing == id && m_columns.windowed()) {
-        m_columns.defaultWidth = m_resizePreferredWidth;
+        m_columns.fractions = m_resizeFractions;
       } else if (m_resizing == id && index < m_columns.columns().size()) {
         m_columns.columns()[index]->width = m_resizePreferredWidth;
         m_columns.columns()[index]->fixedWidth = m_resizeFixedWidth;
@@ -316,20 +322,26 @@ void MillerView::synchronize() {
         return;
       }
       if (m_columns.windowed()) {
-        float value = m_columns.defaultWidth;
+        const auto divider = windowDivider(index);
+        if (!divider) {
+          return;
+        }
+        auto value = m_columns.fractions;
         if (KeySymbol::isLeft(key.sym) || KeySymbol::isRight(key.sym)) {
-          const bool wider = (KeySymbol::isRight(key.sym) != Style::rtl()) != (index == m_columns.focused());
-          value = clampSideWidth(sideWidth() + (wider ? 16.0F : -16.0F), width());
+          const float step = ((KeySymbol::isRight(key.sym) != Style::rtl()) ? 16.0F : -16.0F) / std::max(1.0F, width());
+          value = luciole::MillerColumns::dragFractions(value, *divider == 0, step);
         } else if (KeySymbol::isHome(key.sym)) {
-          value = 260;
+          value = {};
         } else {
           return;
         }
-        m_columns.defaultWidth = value;
-        if (resized) {
-          resized(static_cast<int>(std::lround(value)));
+        if (value != m_columns.fractions) {
+          m_columns.fractions = value;
+          if (fractionsChanged) {
+            fractionsChanged(value);
+          }
+          markLayoutDirty();
         }
-        markLayoutDirty();
         return;
       }
       auto& column = *m_columns.columns()[index];
@@ -412,12 +424,16 @@ LayoutSize MillerView::doMeasure(Renderer&, const LayoutConstraints& constraints
   );
 }
 void MillerView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
-float MillerView::clampSideWidth(float side, float total) {
-  // The current column keeps at least 30% of the view.
-  return std::clamp(side, std::min(120.0F, total * 0.2F), std::max(120.0F, total * 0.35F));
+std::optional<std::size_t> MillerView::windowDivider(std::size_t index) const {
+  const auto slot = static_cast<std::ptrdiff_t>(index) - static_cast<std::ptrdiff_t>(m_columns.focused()) + 1;
+  return slot == 0 || slot == 1 ? std::optional(static_cast<std::size_t>(slot)) : std::nullopt;
 }
 
-float MillerView::sideWidth() const { return clampSideWidth(m_columns.defaultWidth, width()); }
+void MillerView::setPreviewReserved(bool reserved) {
+  if (std::exchange(m_previewReserved, reserved) != reserved) {
+    markLayoutDirty();
+  }
+}
 
 void MillerView::layoutColumn(
     Renderer& renderer, ColumnView& view, const luciole::MillerColumns::Column& column, float x, float columnWidth,
@@ -465,9 +481,12 @@ void MillerView::layoutColumn(
 void MillerView::layoutWindow(Renderer& renderer) {
   const auto& columns = m_columns.columns();
   const float total = width();
-  const float side = sideWidth();
-  const std::array<float, 3> widths{side, std::max(0.0F, total - side * 2), side};
+  const auto shares = luciole::MillerColumns::clampFractions(m_columns.fractions.parent, m_columns.fractions.current);
+  const float parent = std::floor(total * shares.parent);
+  const float current = std::floor(total * shares.current);
+  const std::array<float, 3> widths{parent, current, std::max(0.0F, total - parent - current)};
   const float h = height();
+  m_previewSlot = LayoutRect{Style::rtl() ? 0.0F : parent + current, 0.0F, widths[2], h};
   m_offset = 0;
   m_extent = total;
   m_reveal = false;
@@ -481,7 +500,7 @@ void MillerView::layoutWindow(Renderer& renderer) {
     auto& view = m_views.at(column.id);
     // Slot 0 is the focused column's parent, 1 the focused column, 2 the next one.
     const auto slot = static_cast<std::ptrdiff_t>(i) - static_cast<std::ptrdiff_t>(focused) + 1;
-    if (slot < 0 || slot > 2) {
+    if (slot < 0 || slot > 2 || (slot == 2 && m_previewReserved)) {
       view.root->setVisible(false);
       view.grid->setAdapter(nullptr);
       continue;
@@ -505,6 +524,7 @@ void MillerView::doLayout(Renderer& renderer) {
     layoutWindow(renderer);
     return;
   }
+  m_previewSlot.reset();
   const auto& columns = m_columns.columns();
   std::vector<float> widths;
   widths.reserve(columns.size());

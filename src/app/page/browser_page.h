@@ -201,6 +201,8 @@ public:
   // Mouse Back/Forward while an overlay covers the page: Disk Usage walks its own folder history.
   void overlayNavigate(bool back);
   bool previewVisible() const;
+  // Column view shows the preview in its third column, as HyprFM does, instead of the window's side pane.
+  bool previewInColumns() const;
   int previewWidth() const;
   float previewAreaWidth() const;
   void savePreviewWidth(int width);
@@ -239,6 +241,7 @@ public:
   void keyboard(const KeyboardEvent& event);
 
 private:
+  std::optional<LayoutRect> columnPreviewBounds() const;
   // The preview preference of this window kind: file picker windows remember theirs separately.
   bool previewEnabled() const;
   void togglePreview();

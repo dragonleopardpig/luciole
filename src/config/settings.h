@@ -87,6 +87,10 @@ namespace luciole {
     int chooserCompactIconSize = 0;
     int previewWidth = kDefaultPreviewWidth;
     int millerColumnWidth = 260;
+    // Column view's three columns as HyprFM sizes them: parent and current shares of the view; the third takes the
+    // rest.
+    double millerParentFraction = 0.2;
+    double millerCurrentFraction = 0.5;
     bool millerShowParents = true;
     DetailsColumnVisibility columns{};
     DetailsColumnOrder columnOrder = kDefaultDetailsColumnOrder;
@@ -195,6 +199,8 @@ namespace luciole {
     ChooserCompactIconSize,
     PreviewWidth,
     MillerColumnWidth,
+    MillerParentFraction,
+    MillerCurrentFraction,
     MillerShowParents,
     ShowTypeColumn,
     ShowSizeColumn,
@@ -330,6 +336,8 @@ namespace luciole {
     static constexpr PreferenceKey<int> ChooserCompactIconSize{Id::ChooserCompactIconSize};
     static constexpr PreferenceKey<int> PreviewWidth{Id::PreviewWidth};
     static constexpr PreferenceKey<int> MillerColumnWidth{Id::MillerColumnWidth};
+    static constexpr PreferenceKey<double> MillerParentFraction{Id::MillerParentFraction};
+    static constexpr PreferenceKey<double> MillerCurrentFraction{Id::MillerCurrentFraction};
     static constexpr PreferenceKey<bool> MillerShowParents{Id::MillerShowParents};
     static constexpr PreferenceKey<bool> ShowTypeColumn{Id::ShowTypeColumn};
     static constexpr PreferenceKey<bool> ShowSizeColumn{Id::ShowSizeColumn};

@@ -21,6 +21,21 @@ namespace luciole {
     static constexpr std::size_t maxColumns = 16;
     static constexpr std::size_t maxHistory = 128;
     float defaultWidth = 260;
+    // HyprFM's window widths as shares of the view: parent and current; the next column takes the rest.
+    static constexpr float kDefaultParentFraction = 0.2F;
+    static constexpr float kDefaultCurrentFraction = 0.5F;
+    static constexpr float kMinFraction = 0.12F;
+    struct Fractions {
+      float parent = kDefaultParentFraction;
+      float current = kDefaultCurrentFraction;
+      bool operator==(const Fractions&) const = default;
+    };
+    // Keeps every column at least kMinFraction wide: parent first, then current, and the rest for the next one.
+    [[nodiscard]] static Fractions clampFractions(float parent, float current);
+    // A divider moved by `delta` (a share of the view). The parent|current line keeps the next column's width; the
+    // current|next line keeps the parent's.
+    [[nodiscard]] static Fractions dragFractions(Fractions start, bool parentDivider, float delta);
+    Fractions fractions;
     // Starts from `source`'s folder and its history.
     void start(BrowserController& source, bool showParents = true);
     void clear();

@@ -183,6 +183,9 @@ BrowserPage::BrowserPage(
     m_propertiesController.refreshFolderIcon(folder);
   });
   m_miller.defaultWidth = settings.millerColumnWidth;
+  m_miller.fractions = luciole::MillerColumns::clampFractions(
+      static_cast<float>(settings.millerParentFraction), static_cast<float>(settings.millerCurrentFraction)
+  );
   m_miller.setChangedCallback([this] {
     m_browserDirty = true;
     m_surface->requestUpdate();
@@ -708,7 +711,32 @@ bool BrowserPage::previewEnabled() const {
 bool BrowserPage::previewVisible() const {
   return (previewEnabled() || m_scratchpad.docked() || m_previewController.editorDocked())
       && !overlay()
-      && !inComputer();
+      && !inComputer()
+      && !previewInColumns();
+}
+
+bool BrowserPage::previewInColumns() const {
+  return m_viewMode == luciole::ViewMode::Miller && m_miller.enabled() && m_miller.windowed() && !inComputer();
+}
+
+std::optional<LayoutRect> BrowserPage::columnPreviewBounds() const {
+  // HyprFM's third column lists the selected folder or previews the selection; the scratchpad and source editor
+  // dock there too.
+  if (!previewInColumns() || overlay() || !m_millerView || !m_millerView->visible()) {
+    return std::nullopt;
+  }
+  const bool editor = m_scratchpad.docked() || m_previewController.editorDocked();
+  const bool nextFolderOpen = m_miller.focused() + 1 < m_miller.columns().size();
+  if (!editor && (nextFolderOpen || m_miller.active().model().selectedIds().empty())) {
+    return std::nullopt;
+  }
+  const auto slot = m_millerView->previewSlot();
+  if (!slot || slot->width < 1 || slot->height < 1) {
+    return std::nullopt;
+  }
+  float x = 0, y = 0;
+  Node::absolutePosition(m_millerView, x, y);
+  return LayoutRect{x + slot->x, y + slot->y, slot->width, slot->height};
 }
 
 void BrowserPage::togglePreview() {
@@ -785,6 +813,12 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
   m_paneHeader->setParticipatesInLayout(split);
   m_paneTitle->setText(title());
   m_paneTitle->setColor(colorSpecFromRole(active ? ColorRole::Primary : ColorRole::OnSurfaceVariant));
+  if (m_millerView) {
+    // The scratchpad or source editor docked in Column view covers the third column's listing.
+    m_millerView->setPreviewReserved(
+        previewInColumns() && (m_scratchpad.docked() || m_previewController.editorDocked())
+    );
+  }
   prepareFrame(true, true);
   stampFocusKeys(*m_root);
   stampFocusKeys(*m_toolbar);
@@ -808,8 +842,14 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
   } else if (!active && m_active) {
     deactivate();
   }
+  if (previewInColumns()) {
+    const auto column = columnPreviewBounds();
+    m_previewController.setBounds(column, true);
+  }
   m_previewController.sync();
-  m_previewController.layoutPane(active && previewVisible() && !m_scratchpad.docked());
+  m_previewController.layoutPane(
+      active && (previewVisible() || previewInColumns()) && m_previewController.bounds() && !m_scratchpad.docked()
+  );
   m_scratchpad.layout(m_previewController.bounds());
 }
 
@@ -2454,6 +2494,16 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
       column->browser->setFolderSizeEnabled(settings.calculateFolderSizes);
     }
   }
+  if (force
+      || before.millerParentFraction != settings.millerParentFraction
+      || before.millerCurrentFraction != settings.millerCurrentFraction) {
+    m_miller.fractions = luciole::MillerColumns::clampFractions(
+        static_cast<float>(settings.millerParentFraction), static_cast<float>(settings.millerCurrentFraction)
+    );
+    if (m_millerView) {
+      m_millerView->markLayoutDirty();
+    }
+  }
   if (force || before.millerColumnWidth != settings.millerColumnWidth) {
     m_miller.defaultWidth = static_cast<float>(settings.millerColumnWidth);
     if (m_settingsController.open() && m_miller.enabled()) {
@@ -3288,7 +3338,12 @@ void BrowserPage::layoutFrame(Renderer& renderer) {
     m_body->arrange(renderer, m_pageBounds);
     m_detailsHeader.layoutHeader(renderer);
   }
-  m_statusBar.arrange(renderer, m_pageBounds.width, m_pageBounds.height);
+  // Column view's preview fills the third column: the status keeps to the columns beside it.
+  const auto columnPreview = columnPreviewBounds();
+  const float previewShare = columnPreview ? std::min(columnPreview->width, m_pageBounds.width) : 0.0F;
+  m_statusBar.arrange(
+      renderer, m_pageBounds.width - previewShare, m_pageBounds.height, Style::rtl() ? previewShare : 0.0F
+  );
   const bool columnHoverDirty = m_detailsHeader.takeHoverDirty();
   if (columnOrderChanged || columnHoverDirty) {
     dispatcher().syncPointerHover();
@@ -3746,6 +3801,13 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
     m_miller.defaultWidth = static_cast<float>(width);
     m_preferences.submit({{luciole::BrowserPreference::MillerColumnWidth, width}});
   };
+  miller->fractionsChanged = [this](luciole::MillerColumns::Fractions fractions) {
+    m_miller.fractions = fractions;
+    m_preferences.submit(
+        {{luciole::BrowserPreference::MillerParentFraction, static_cast<double>(fractions.parent)},
+         {luciole::BrowserPreference::MillerCurrentFraction, static_cast<double>(fractions.current)}}
+    );
+  };
   miller->textInputClient = &m_fileKeys;
   miller->requestUpdate = [this] { m_surface->requestUpdate(); };
   content->addChild(std::move(miller));
@@ -3772,7 +3834,7 @@ void BrowserPage::dismissPopup() {
 void BrowserPage::closePopup() {
   m_submenus.menuClosed();
   m_launcher.cancelApplications();
-  if (!m_previewController.bounds() || !previewVisible()) {
+  if (!m_previewController.bounds() || !(previewVisible() || previewInColumns())) {
     m_preview.clear();
   }
   m_dialogDropdown.reset();

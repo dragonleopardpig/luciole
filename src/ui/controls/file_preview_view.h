@@ -22,6 +22,8 @@ public:
   // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
   // otherwise the flush docked pane. Both show the file facts in a Details card.
   FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, int& imageZoom, Actions actions);
+  // The docked pane's close button; Column view's preview column has none, as in HyprFM.
+  void setClosable(bool closable);
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false
@@ -55,6 +57,7 @@ private:
   Button *m_previousPage, *m_nextPage, *m_zoomOut, *m_zoomReset, *m_zoomIn;
   Button* m_expandPreview = nullptr;
   Button* m_edit = nullptr;
+  Button* m_close = nullptr;
   Button* m_sourceToggle = nullptr;
   bool m_expanded = false;
   // The stage height sync() set, and whether the stage shows an image (sized to the stage) or an icon.

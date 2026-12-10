@@ -46,7 +46,7 @@ public:
   // Layout hook in BrowserPage::prepareFrame(): free space shows only in a pane at least that wide.
   void layout(float paneWidth);
   // Docks the tab to the bottom edge of the page body (`width` x `height`, body coordinates) at the trailing side.
-  void arrange(Renderer& renderer, float width, float height);
+  void arrange(Renderer& renderer, float width, float height, float start = 0.0F);
   // True while the notice replaces the file list.
   bool noticeShown() const;
   // Scene rectangle of the status text, where the input method places its candidates.

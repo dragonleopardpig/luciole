@@ -141,7 +141,9 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `chooser_show_hidden` | `false` | Show hidden items in file picker windows |
 | `chooser_grid_icon_size`, `chooser_list_icon_size`, `chooser_compact_icon_size` | as the corresponding browser view | Zoom of file picker windows, kept apart from the browser's |
 | `preview_width` | `320` | Preferred side preview width in logical pixels. At least `208`, with the shown width fitted to the window. |
-| `miller_column_width` | `260` | Width of the left and right columns in Column view, integer `180` through `800`; the middle column takes the rest and keeps at least 30% of the pane |
+| `miller_parent_fraction` | `0.2` | Share of the pane for Column view's parent column, `0.12` through `0.76` |
+| `miller_current_fraction` | `0.5` | Share of the pane for Column view's current column, `0.12` through `0.76`; the right column takes the rest and keeps at least `0.12` |
+| `miller_column_width` | `260` | No longer used by Column view, which sizes its columns by the two shares above; integer `180` through `800` is still accepted |
 | `miller_show_parents` | `true` | Show the parent folder's column when entering Column view |
 
 ### List columns

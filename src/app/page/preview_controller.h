@@ -53,7 +53,11 @@ public:
 
   // Pane rectangle the workspace reserves; empty while no pane fits.
   const std::optional<LayoutRect>& bounds() const { return m_bounds; }
-  void setBounds(std::optional<LayoutRect> bounds) { m_bounds = bounds; }
+  // `column`: the bounds are Column view's third column, where the preview has no close button.
+  void setBounds(std::optional<LayoutRect> bounds, bool column = false) {
+    m_bounds = bounds;
+    m_column = column;
+  }
 
 private:
   void openPreviewed(bool with);
@@ -80,5 +84,6 @@ private:
   int m_sideDocumentPage = 1, m_quickDocumentPage = 1;
   std::optional<luciole::Location> m_documentLocation;
   std::optional<LayoutRect> m_bounds;
+  bool m_column = false;
   std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 };

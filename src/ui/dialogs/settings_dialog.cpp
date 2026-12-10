@@ -454,10 +454,6 @@ void SettingsDialog::addViewsPage() {
       P::ShowModifiedCaption, i18n::tr("settings.modified-caption.label"), i18n::tr("settings.modified-caption.hint")
   );
   card(i18n::tr("settings.card.column-view"));
-  addNumber(
-      P::MillerColumnWidth, i18n::tr("settings.column-width.label"), {180, 208, 240, 260, 300, 360, 480, 640, 800},
-      "px", i18n::tr("settings.column-width.hint")
-  );
   addBool(P::MillerShowParents, i18n::tr("settings.show-parents.label"), i18n::tr("settings.show-parents.hint"));
 }
 

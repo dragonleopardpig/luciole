@@ -525,6 +525,14 @@ namespace {
           P::MillerColumnWidth, "miller_column_width", [](S& s) -> auto& { return s.millerColumnWidth; },
           {between<180, 800>, "expected integer column width from 180 to 800"}
       ),
+      describe(
+          P::MillerParentFraction, "miller_parent_fraction", [](S& s) -> auto& { return s.millerParentFraction; },
+          {0.12, 0.76, "expected a number from 0.12 to 0.76"}
+      ),
+      describe(
+          P::MillerCurrentFraction, "miller_current_fraction", [](S& s) -> auto& { return s.millerCurrentFraction; },
+          {0.12, 0.76, "expected a number from 0.12 to 0.76"}
+      ),
       describe(P::MillerShowParents, "miller_show_parents", [](S& s) -> auto& { return s.millerShowParents; }),
       describe(P::ShowTypeColumn, "show_type_column", [](S& s) -> auto& { return s.columns.type; }),
       describe(P::ShowSizeColumn, "show_size_column", [](S& s) -> auto& { return s.columns.size; }),

@@ -326,6 +326,7 @@ void PreviewController::layoutPane(bool show) {
     }
     const auto& snapshot = m_preview.snapshot();
     m_view->setVisible(true);
+    m_view->setClosable(!m_column);
     m_view->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(m_page.settings().backgroundOpacity)));
     m_view->sync(
         snapshot, m_bounds->width, m_bounds->height,

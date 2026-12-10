@@ -1,6 +1,7 @@
 #include "browser/miller_columns.h"
 
 #include <algorithm>
+#include <cmath>
 #include <ranges>
 
 void luciole::MillerColumns::notify() const {
@@ -109,6 +110,29 @@ void luciole::MillerColumns::buildChain(std::unique_ptr<Column> current) {
   m_focused = m_columns.size() - 1;
   keepWindow();
   notify();
+}
+
+luciole::MillerColumns::Fractions luciole::MillerColumns::clampFractions(float parent, float current) {
+  if (!std::isfinite(parent)) {
+    parent = kDefaultParentFraction;
+  }
+  if (!std::isfinite(current)) {
+    current = kDefaultCurrentFraction;
+  }
+  parent = std::clamp(parent, kMinFraction, 1.0F - 2 * kMinFraction);
+  current = std::clamp(current, kMinFraction, 1.0F - kMinFraction - parent);
+  return {.parent = parent, .current = current};
+}
+
+luciole::MillerColumns::Fractions
+luciole::MillerColumns::dragFractions(Fractions start, bool parentDivider, float delta) {
+  start = clampFractions(start.parent, start.current);
+  if (!parentDivider) {
+    return clampFractions(start.parent, start.current + delta);
+  }
+  const float pair = start.parent + start.current;
+  const float parent = std::clamp(start.parent + delta, kMinFraction, pair - kMinFraction);
+  return clampFractions(parent, pair - parent);
 }
 
 void luciole::MillerColumns::setWindowed(bool windowed) {

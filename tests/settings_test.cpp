@@ -475,6 +475,32 @@ namespace {
         restored.saveOverrides(reset) == luciole::AtomicWriteState::Durable
         && restored.settings().browser.millerColumnWidth == 300
     );
+
+    // Column view's dividers save HyprFM's shares; the defaults are 0.2 and 0.5.
+    TEST_CHECK(
+        restored.settings().browser.millerParentFraction == 0.2
+        && restored.settings().browser.millerCurrentFraction == 0.5
+    );
+    const std::array shares{
+        luciole::OverrideEdit{P::MillerParentFraction, 0.25}, luciole::OverrideEdit{P::MillerCurrentFraction, 0.45}
+    };
+    TEST_CHECK(restored.saveOverrides(shares) == luciole::AtomicWriteState::Durable);
+    luciole::ConfigService reread(fixture.paths());
+    TEST_CHECK(
+        reread.reload()
+        && reread.settings().browser.millerParentFraction == 0.25
+        && reread.settings().browser.millerCurrentFraction == 0.45
+    );
+    const auto saved = read(fixture.paths().overrides);
+    for (const double share : {0.05, 0.9}) {
+      const std::array invalid{luciole::OverrideEdit{P::MillerParentFraction, share}};
+      TEST_CHECK(
+          reread.saveOverrides(invalid) == luciole::AtomicWriteState::NotCommitted
+          && read(fixture.paths().overrides) == saved
+      );
+      fixture.write("config.toml", std::format("[browser]\nmiller_current_fraction = {}\n", share));
+      TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
+    }
   }
 
   void testMillerParents() {

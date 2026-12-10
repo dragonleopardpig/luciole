@@ -539,7 +539,10 @@ namespace {
        .labelKey = "actions.preview.show",
        .glyph = "eye-filled",
        .keybind = K::TogglePreview,
-       .rule = [](const C& c, const R&) { return checked(c.showPreview); }},
+       .rule = [](const C& c, const R&) {
+         return c.viewMode == luciole::ViewMode::Miller ? unavailable("actions.preview.in-columns")
+                                                        : checked(c.showPreview);
+       }},
       {.action = A::QuickPreview,
        .labelKey = "actions.preview.label",
        .glyph = "eye",

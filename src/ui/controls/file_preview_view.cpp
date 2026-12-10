@@ -187,7 +187,8 @@ FilePreviewView::FilePreviewView(
     }
     heading->addChild(
         ui::button(
-            {.glyph = "x",
+            {.out = &m_close,
+             .glyph = "x",
              .glyphSize = Style::baseGlyphSize,
              .controlHeight = 24.0F,
              .variant = ButtonVariant::Ghost,
@@ -414,6 +415,13 @@ void FilePreviewView::arrangeFilling(Renderer& renderer, const LayoutRect& rect)
   }
   setStageHeight(target);
   arrange(renderer, rect);
+}
+
+void FilePreviewView::setClosable(bool closable) {
+  if (m_close && m_close->visible() != closable) {
+    m_close->setVisible(closable);
+    m_close->setParticipatesInLayout(closable);
+  }
 }
 
 void FilePreviewView::sync(

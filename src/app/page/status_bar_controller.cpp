@@ -315,7 +315,7 @@ void StatusBarController::layout(float paneWidth) {
   m_freeSpace->setParticipatesInLayout(showFreeSpace);
 }
 
-void StatusBarController::arrange(Renderer& renderer, float width, float height) {
+void StatusBarController::arrange(Renderer& renderer, float width, float height, float start) {
   if (!m_pill->visible()) {
     return;
   }
@@ -338,7 +338,8 @@ void StatusBarController::arrange(Renderer& renderer, float width, float height)
   const auto size = m_pill->measure(renderer, constraints);
   const float pillWidth = std::min(size.width, maximum);
   m_pill->arrange(
-      renderer, {Style::rtl() ? trailing : width - trailing - pillWidth, height - size.height, pillWidth, size.height}
+      renderer,
+      {start + (Style::rtl() ? trailing : width - trailing - pillWidth), height - size.height, pillWidth, size.height}
   );
 }
 

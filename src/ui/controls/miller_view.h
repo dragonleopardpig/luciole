@@ -34,6 +34,12 @@ public:
   std::function<void(const std::vector<luciole::EntryId>&)> drag;
   std::function<void()> cancelDrag;
   std::function<void(int)> resized;
+  // Column view's dividers changed the window's shares; called once a drag or key step ends.
+  std::function<void(luciole::MillerColumns::Fractions)> fractionsChanged;
+  // The window's third column, in this view's coordinates, after layout: the next folder's listing or a preview.
+  [[nodiscard]] std::optional<LayoutRect> previewSlot() const { return m_previewSlot; }
+  // Something else (the scratchpad or source editor) occupies the third column: its listing hides.
+  void setPreviewReserved(bool reserved);
   std::function<void()> requestUpdate;
   TextInputClient* textInputClient = nullptr;
   luciole::BrowsePresentation presentation;
@@ -60,9 +66,8 @@ private:
       Renderer& renderer, ColumnView& view, const luciole::MillerColumns::Column& column, float x, float columnWidth,
       float h, bool divider, bool& loadPending
   );
-  // The width of the parent and next columns in the three-column window, for a view `total` wide.
-  static float clampSideWidth(float side, float total);
-  float sideWidth() const;
+  // Which window divider a column's handle is: 0 parent|current, 1 current|next, nullopt none.
+  std::optional<std::size_t> windowDivider(std::size_t index) const;
   std::size_t indexOf(std::uint64_t id) const;
   luciole::MillerColumns& m_columns;
   luciole::FileIconCache& m_icons;
@@ -78,6 +83,9 @@ private:
   float m_resizeStart = 0, m_resizeWidth = 0;
   float m_resizePreferredWidth = 0;
   bool m_resizeFixedWidth = false;
+  luciole::MillerColumns::Fractions m_resizeFractions;
+  bool m_previewReserved = false;
+  std::optional<LayoutRect> m_previewSlot;
   float m_layoutWidth = 0;
   std::optional<luciole::EntryId> m_renamingEntry;
 };
