@@ -23,7 +23,7 @@ Compact view scrolls sideways with the mouse wheel or a horizontal touchpad gest
 
 ## Zoom
 
-`Ctrl`+wheel, `Ctrl+Plus` and `Ctrl+Minus` change the icon size in every view. `Ctrl+0` resets it. Each view keeps its own size.
+`Ctrl`+wheel, `Ctrl+Plus` and `Ctrl+Minus` change the icon size in every view. `Ctrl+0` resets it. Each view keeps its own size. **Computer**, the drive overview, has no zoom, so these keys leave the file views' sizes unchanged there.
 
 The status bar shows the zoom for its own pane. It appears when that pane is zoomed away from 100%.
 

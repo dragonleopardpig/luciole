@@ -2786,7 +2786,9 @@ void BrowserPage::resetZoom() {
 }
 
 bool BrowserPage::zoomFromKey(const KeyboardEvent& event) {
-  if (m_list == nullptr) {
+  // Computer shows drives, not the file view: its zoom would change, and be saved, out of sight. Ctrl+scroll is
+  // ignored there too.
+  if (m_list == nullptr || inComputer()) {
     return false;
   }
   int zoom = zoomStep();
