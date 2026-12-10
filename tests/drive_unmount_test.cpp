@@ -56,6 +56,15 @@ namespace {
   struct MockMonitorClass {
     GNativeVolumeMonitorClass parent;
   };
+  // A share as GVfs presents it with gvfsd-fuse running: not native, yet with a path under /run/user/<uid>/gvfs.
+  struct MockRemoteFile {
+    GObject parent;
+    char* uri;
+  };
+  struct MockRemoteFileClass {
+    GObjectClass parent;
+  };
+  std::string remoteFusePath;
 
   GVolumeMonitor* activeMonitor = nullptr;
   std::vector<GVolume*> currentVolumes;
@@ -64,12 +73,16 @@ namespace {
 
   void mountInterface(GMountIface* iface);
   void volumeInterface(GVolumeIface* iface);
+  void remoteFileInterface(GFileIface* iface);
 
   // GObject requires these generated C entry-point names.
   // NOLINTBEGIN(readability-identifier-naming)
   G_DEFINE_TYPE_WITH_CODE(MockMount, mock_mount, G_TYPE_OBJECT, G_IMPLEMENT_INTERFACE(G_TYPE_MOUNT, mountInterface))
   G_DEFINE_TYPE_WITH_CODE(MockVolume, mock_volume, G_TYPE_OBJECT, G_IMPLEMENT_INTERFACE(G_TYPE_VOLUME, volumeInterface))
   G_DEFINE_TYPE(MockMonitor, mock_monitor, G_TYPE_NATIVE_VOLUME_MONITOR)
+  G_DEFINE_TYPE_WITH_CODE(
+      MockRemoteFile, mock_remote_file, G_TYPE_OBJECT, G_IMPLEMENT_INTERFACE(G_TYPE_FILE, remoteFileInterface)
+  )
 
   void mock_mount_init(MockMount*) {}
   void mock_mount_class_init(MockMountClass* klass) {
@@ -90,6 +103,14 @@ namespace {
       g_free(volume->unixDevice);
       g_clear_object(&volume->mount);
       G_OBJECT_CLASS(mock_volume_parent_class)->finalize(object);
+    };
+  }
+
+  void mock_remote_file_init(MockRemoteFile*) {}
+  void mock_remote_file_class_init(MockRemoteFileClass* klass) {
+    G_OBJECT_CLASS(klass)->finalize = +[](GObject* object) {
+      g_free(reinterpret_cast<MockRemoteFile*>(object)->uri);
+      G_OBJECT_CLASS(mock_remote_file_parent_class)->finalize(object);
     };
   }
 
@@ -175,6 +196,35 @@ namespace {
     };
   }
 
+  GFile* makeRemoteFile(GVfs*, const char* uri, gpointer) {
+    auto* file = reinterpret_cast<MockRemoteFile*>(g_object_new(mock_remote_file_get_type(), nullptr));
+    file->uri = g_strdup(uri);
+    return G_FILE(file);
+  }
+
+  void remoteFileInterface(GFileIface* iface) {
+    iface->dup = [](GFile* file) {
+      return makeRemoteFile(nullptr, reinterpret_cast<MockRemoteFile*>(file)->uri, nullptr);
+    };
+    iface->hash = [](GFile* file) { return g_str_hash(reinterpret_cast<MockRemoteFile*>(file)->uri); };
+    iface->equal = [](GFile* a, GFile* b) -> gboolean {
+      return g_str_equal(reinterpret_cast<MockRemoteFile*>(a)->uri, reinterpret_cast<MockRemoteFile*>(b)->uri);
+    };
+    iface->is_native = [](GFile*) -> gboolean { return FALSE; };
+    iface->has_uri_scheme = [](GFile* file, const char* scheme) -> gboolean {
+      const luciole::GString own(g_uri_parse_scheme(reinterpret_cast<MockRemoteFile*>(file)->uri));
+      return own && g_ascii_strcasecmp(own.get(), scheme) == 0;
+    };
+    iface->get_uri_scheme = [](GFile* file) {
+      return g_uri_parse_scheme(reinterpret_cast<MockRemoteFile*>(file)->uri);
+    };
+    iface->get_basename = [](GFile*) { return g_path_get_basename(remoteFusePath.c_str()); };
+    iface->get_path = [](GFile*) { return g_strdup(remoteFusePath.c_str()); };
+    iface->get_uri = [](GFile* file) { return g_strdup(reinterpret_cast<MockRemoteFile*>(file)->uri); };
+    iface->get_parse_name = [](GFile* file) { return g_strdup(reinterpret_cast<MockRemoteFile*>(file)->uri); };
+    iface->get_parent = [](GFile*) -> GFile* { return nullptr; };
+  }
+
   luciole::GioPtr<GMount> makeMount(const char* name, const char* uri, GVolume* volume = nullptr) {
     auto* mount = reinterpret_cast<MockMount*>(g_object_new(mock_mount_get_type(), nullptr));
     mount->name = g_strdup(name);
@@ -228,6 +278,8 @@ namespace {
     std::string unmountErrorMessage;
     bool holdUnmount = false;
     int unmountCalls = 0;
+    // Every privileged fallback starts by looking up UDisks2's filesystems.
+    int managedObjectsCalls = 0;
     bool sawNoUserInteractionFalse = false;
     bool sawInteractiveFlag = false;
     std::string lastObjectPath;
@@ -281,6 +333,7 @@ namespace {
               GDBusMethodInvocation* invocation, gpointer data) {
             TEST_CHECK(std::string_view(method) == "GetManagedObjects");
             auto* self = static_cast<MockUdisks*>(data);
+            ++self->managedObjectsCalls;
             GVariantBuilder objectsBuilder{};
             g_variant_builder_init(&objectsBuilder, G_VARIANT_TYPE("a{oa{sa{sv}}}"));
             for (const auto& entry : self->objects) {
@@ -403,6 +456,9 @@ int main() {
       G_NATIVE_VOLUME_MONITOR_EXTENSION_POINT_NAME, mock_monitor_get_type(), "luciole-unmount-test", 10000
   );
   g_setenv("GIO_USE_VOLUME_MONITOR", "luciole-unmount-test", TRUE);
+  TEST_CHECK(
+      g_vfs_register_uri_scheme(g_vfs_get_default(), "smb", makeRemoteFile, nullptr, nullptr, nullptr, nullptr, nullptr)
+  );
 
   const luciole::GString tmpDir(g_dir_make_tmp("luciole-unmount-XXXXXX", nullptr));
   TEST_CHECK(tmpDir != nullptr);
@@ -421,6 +477,7 @@ int main() {
   fs::create_directories(trickyMount);
 
   const fs::path pkexecLog = root / "pkexec.log";
+  remoteFusePath = (root / "gvfs" / "smb-share:server=nas.local,share=share").native();
   const char* inheritedPath = g_getenv("PATH");
   const std::string savedPath = inheritedPath ? inheritedPath : "";
   g_setenv("PATH", (binDir.native() + ":" + savedPath).c_str(), TRUE);
@@ -613,6 +670,10 @@ int main() {
       const auto result = runRemove(drives, fstabKey);
       TEST_CHECK(result.cancelled && result.error.empty() && !fs::exists(pkexecLog));
     }
+    // A GVfs share has a path under gvfsd-fuse, yet no local umount applies to it.
+    const auto share = luciole::Location::fromUri("smb://nas.local/share/");
+    TEST_CHECK(!share.isNative() && share.nativePath() == remoteFusePath);
+    const auto lookups = udisks.managedObjectsCalls;
     nextUnmountReply = {.succeed = false, .errorCode = G_IO_ERROR_PERMISSION_DENIED, .errorMessage = "Denied"};
     {
       const auto remoteResult = runRemove(drives, remoteKey);
@@ -621,6 +682,12 @@ int main() {
       TEST_CHECK(!blockResult.cancelled && blockResult.error == "Denied" && !fs::exists(pkexecLog));
       TEST_CHECK(udisks.unmountCalls == 6);
     }
+    nextUnmountReply = {.succeed = false, .errorCode = G_IO_ERROR_FAILED, .errorMessage = "Permission denied"};
+    {
+      const auto remoteResult = runRemove(drives, remoteKey);
+      TEST_CHECK(!remoteResult.cancelled && remoteResult.error == "Permission denied" && !fs::exists(pkexecLog));
+    }
+    TEST_CHECK(udisks.managedObjectsCalls == lookups);
 
     // 9. Destroying DriveMonitor while an elevated unmount is waiting on Polkit drops the callback safely.
     udisks.holdUnmount = true;

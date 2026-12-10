@@ -1088,7 +1088,9 @@ struct luciole::DriveMonitor::State::RemoveRequest {
 void luciole::DriveMonitor::remove(const std::string& key, std::function<void(DriveRemoveResult)> done) {
   const auto* drive = find(key);
   const auto handle = m_state->handles.find(key);
-  const auto nativePath = drive && drive->root ? drive->root->nativePath() : std::nullopt;
+  // A GVfs share's root (sftp://, smb://) has a path under gvfsd-fuse, but no local umount or fusermount applies to
+  // it: only native roots, home FUSE mounts included, get a mount path and with it the fallbacks that use one.
+  const auto nativePath = drive && drive->root && drive->root->isNative() ? drive->root->nativePath() : std::nullopt;
   const auto* mounted =
       nativePath ? mountedFilesystemAt(*nativePath, m_state->systemMounts.mountedFilesystems()) : nullptr;
   const bool fuse = drive && drive->removal == DriveRemoval::Unmount && mounted && mounted->homeFuse;
