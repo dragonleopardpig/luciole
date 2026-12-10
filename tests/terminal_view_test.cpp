@@ -245,6 +245,16 @@ namespace {
     TEST_CHECK(waitFor([&] { return log().contains("\x1b[<0;6;5m"); }));
     TEST_CHECK(log() == "\x1b[<0;3;4M\x1b[<32;6;5M\x1b[<0;6;5m");
   }
+
+  // Programs size their layout and images with XTWINOPS; an unanswered query leaves them waiting for a timeout.
+  void sizeQueriesAreAnswered() {
+    const auto directory = prepare("size", "size");
+    Harness terminal;
+    TEST_CHECK(terminal.view->start(directory));
+    const auto log = [] { return readFile(g_directory / "input.log"); };
+    TEST_CHECK(waitFor([&] { return log().contains("\x1b[6;"); }));
+    TEST_CHECK(log() == "\x1b[8;24;80t\x1b[4;408;640t\x1b[6;17;8t");
+  }
 } // namespace
 
 int main(int, char** argv) {
@@ -264,6 +274,7 @@ int main(int, char** argv) {
   g_free(root);
   closingEndsTheShell();
   dragsReportTheHeldButton();
+  sizeQueriesAreAnswered();
   std::filesystem::remove_all(g_root);
   std::println("Terminal view checks passed");
   return 0;

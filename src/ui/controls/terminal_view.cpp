@@ -219,6 +219,20 @@ struct luciole::TerminalView::State {
             static_cast<State*>(self)->pty.send({reinterpret_cast<const char*>(data), bytes});
           })
       );
+      // Answers XTWINOPS (CSI 14/16/18 t) and in-band size reports, which programs use to lay out and to size images.
+      ghostty_terminal_set(
+          terminal.get(), GHOSTTY_TERMINAL_OPT_SIZE,
+          reinterpret_cast<const void*>(+[](GhosttyTerminal, void* self, GhosttySizeReportSize* out) {
+            const auto& state = *static_cast<const State*>(self);
+            *out = {
+                .rows = state.size.rows,
+                .columns = state.size.columns,
+                .cell_width = static_cast<std::uint32_t>(state.cellWidth),
+                .cell_height = static_cast<std::uint32_t>(state.cellHeight),
+            };
+            return true;
+          })
+      );
       applyColors();
       palette = paletteChanged().connect([this] { applyColors(); });
     }
