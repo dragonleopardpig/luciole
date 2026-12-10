@@ -64,6 +64,9 @@ namespace luciole {
     // through ID_MEDIA_PLAYER_ICON_NAME; the UI shows the glyph of that name, if any, in place of `glyph`.
     std::string iconName;
     DriveKind kind = DriveKind::Local;
+    std::string deviceSource = {};
+    std::string filesystemType = {};
+    bool locked = false;
     bool operator==(const Drive&) const = default;
   };
 

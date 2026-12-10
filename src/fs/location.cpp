@@ -43,6 +43,13 @@ luciole::Location luciole::Location::fromUri(const std::string& uri) {
   if (!scheme || !g_uri_is_valid(uri.c_str(), G_URI_FLAGS_ENCODED, nullptr)) {
     throw std::invalid_argument("expected an absolute URI");
   }
+  if (g_ascii_strcasecmp(scheme.get(), "computer") == 0) {
+    const auto path = std::string_view(uri).substr(uri.find(':') + 1);
+    if (path.empty() || path == "/" || path == "///") {
+      return computer();
+    }
+    throw std::invalid_argument(i18n::tr("computer.invalid-location"));
+  }
   const bool admin = g_ascii_strcasecmp(scheme.get(), "admin") == 0;
   const auto address = admin ? "admin:" + uri.substr(uri.find(':') + 1) : uri;
   if (admin && !Location(address).isAdmin()) {
@@ -69,7 +76,7 @@ luciole::Location luciole::Location::fromCanonicalNativeUri(std::string uri) {
 }
 
 std::optional<std::string> luciole::Location::nativePath() const {
-  if (isTrash() || isRecent() || m_uri.starts_with("admin:")) {
+  if (isTrash() || isRecent() || isComputer() || m_uri.starts_with("admin:")) {
     return std::nullopt;
   }
   const GString path(g_file_get_path(gioFile(*this).get()));
@@ -85,6 +92,8 @@ std::optional<std::string> luciole::Location::nativeFileUri() const {
 luciole::Location luciole::Location::trash() { return Location("trash:///"); }
 luciole::Location luciole::Location::network() { return Location("network:///"); }
 luciole::Location luciole::Location::recent() { return Location("recent:///"); }
+luciole::Location luciole::Location::computer() { return Location("computer:///"); }
+bool luciole::Location::isComputer() const { return m_uri == "computer:///"; }
 bool luciole::Location::isNetworkDiscovery() const {
   return m_uri.starts_with("network:") || m_uri.starts_with("dns-sd:") || m_uri.starts_with("wsdd:");
 }
@@ -93,7 +102,7 @@ bool luciole::Location::isDeviceRoot() const {
 }
 bool luciole::Location::isTrash() const { return trashUri(m_uri); }
 bool luciole::Location::isRecent() const { return g_ascii_strncasecmp(m_uri.c_str(), "recent:", 7) == 0; }
-bool luciole::Location::isNative() const { return g_file_is_native(gioFile(*this).get()) != FALSE; }
+bool luciole::Location::isNative() const { return !isComputer() && g_file_is_native(gioFile(*this).get()) != FALSE; }
 
 bool luciole::uriSchemeSupported(const char* scheme) {
   const auto* schemes = g_vfs_get_supported_uri_schemes(g_vfs_get_default());
@@ -127,6 +136,9 @@ std::optional<luciole::Location> luciole::Location::unprivilegedLocation() const
 }
 
 std::optional<luciole::Location> luciole::Location::parent() const {
+  if (isComputer()) {
+    return std::nullopt;
+  }
   const GioPtr<GFile> parent(g_file_get_parent(gioFile(*this).get()));
   return parent ? std::optional(locationFromFile(parent.get())) : std::nullopt;
 }

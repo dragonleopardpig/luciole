@@ -331,6 +331,31 @@ namespace {
     TEST_CHECK(!browser.message().empty() && browser.model().snapshot().status == DirectoryStatus::Ready);
   }
 
+  void testComputerNavigation() {
+    Fixture fixture;
+    Pump pump;
+    BrowserController browser({}, false);
+    const auto folder = Location::fromPath(fixture.path.native());
+    const auto computer = Location::computer();
+    browser.open(folder);
+    pump.ready(browser);
+    TEST_CHECK(browser.openTypedText("computer:", {}));
+    const auto& snapshot = browser.model().snapshot();
+    TEST_CHECK(snapshot.location == computer && snapshot.status == DirectoryStatus::Ready);
+    TEST_CHECK(snapshot.entries.empty() && snapshot.metadata.filesystem.readOnly && !snapshot.metadataLoading);
+    TEST_CHECK(!computer.parent() && !computer.nativePath() && !browser.up());
+    TEST_CHECK(!browser.openText("computer:///child"));
+    browser.setSearchQuery("anything");
+    TEST_CHECK(browser.searchQuery().empty());
+    browser.refresh();
+    TEST_CHECK(browser.model().snapshot().status == DirectoryStatus::Ready);
+    TEST_CHECK(browser.back());
+    pump.ready(browser);
+    TEST_CHECK(browser.model().snapshot().location == folder && browser.canForward());
+    TEST_CHECK(browser.forward());
+    TEST_CHECK(browser.model().snapshot().location == computer);
+  }
+
   void testFailureAndLiveUpdates() {
     Fixture fixture;
     Pump pump;
@@ -1302,6 +1327,7 @@ int main() {
     testProviderShortcutNavigation();
     testDuplicatedTabs();
     testNavigation();
+    testComputerNavigation();
     testFailureAndLiveUpdates();
     testTypedFilePaths();
     testRecursiveSearch();

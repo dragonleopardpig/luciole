@@ -122,7 +122,9 @@ std::unique_ptr<Flex> StatusBarController::buildNotice() {
   );
 }
 
-void StatusBarController::sync(bool miller, std::optional<int> zoomPercent) {
+void StatusBarController::sync(
+    bool miller, std::optional<int> zoomPercent, std::size_t drives, std::size_t selectedDrives
+) {
   const auto& browser = m_page.browser();
   const auto& model = browser.model();
   const auto& snapshot = model.snapshot();
@@ -164,6 +166,12 @@ void StatusBarController::sync(bool miller, std::optional<int> zoomPercent) {
   } else if (snapshot.error) {
     message = snapshot.error->message;
     role = ColorRole::Error;
+  } else if (snapshot.location && snapshot.location->isComputer()) {
+    needed = alwaysShow || selectedDrives > 0;
+    status = i18n::trp(
+        selectedDrives ? "computer.selected" : "computer.drives",
+        static_cast<long>(selectedDrives ? selectedDrives : drives)
+    );
   } else if (!m_page.browser().searchQuery().empty()) {
     status = loading                                             ? i18n::tr("status-bar.search.in-progress") + " · "
         : snapshot.status == luciole::DirectoryStatus::Cancelled ? i18n::tr("status-bar.search.stopped") + " · "

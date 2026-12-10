@@ -36,6 +36,7 @@ public:
     ArchivePassword,
     Mount,
     DriveRemoval,
+    DriveDetails,
     RunProgram,
     Operations,
     OperationDetails,

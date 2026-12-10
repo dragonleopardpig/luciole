@@ -920,6 +920,14 @@ struct luciole::DirectorySession::State : std::enable_shared_from_this<State> {
     snapshot.status = DirectoryStatus::Loading;
     snapshot.contentTypesPending = false;
     snapshot.error.reset();
+    if (snapshot.location->isComputer()) {
+      icons.setLocalFolder(nullptr);
+      invalidateMetadata(false);
+      snapshot.metadata.filesystem.readOnly = true;
+      snapshot.status = DirectoryStatus::Ready;
+      notify();
+      return;
+    }
     invalidateMetadata(true);
     scan = std::make_shared<Scan>();
     scan->parent = gioFile(*snapshot.location);

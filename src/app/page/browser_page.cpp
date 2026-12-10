@@ -43,6 +43,7 @@
 #include "render/scene/rect_node.h"
 #include "thumbnails/preview_service.h"
 #include "ui/browser/action_shortcuts.h"
+#include "ui/browser/computer_view.h"
 #include "ui/browser/file_icon.h"
 #include "ui/browser/file_view.h"
 #include "ui/browser/file_view_metrics.h"
@@ -485,6 +486,7 @@ luciole::BrowserSettings BrowserPage::options() const {
 }
 
 std::optional<luciole::Location> BrowserPage::location() const { return locationBrowser().model().snapshot().location; }
+bool BrowserPage::inComputer() const { return location() == luciole::Location::computer(); }
 
 std::string BrowserPage::title() const {
   if (!location()) {
@@ -503,6 +505,9 @@ void BrowserPage::placesChanged() {
   m_sidebar.markDirty();
   m_miller.reroot();
   m_browserDirty = true;
+  if (inComputer()) {
+    m_drives.refreshUsage();
+  }
   m_surface->requestUpdate();
 }
 
@@ -512,6 +517,7 @@ void BrowserPage::driveUsageChanged() {
     return;
   }
   m_sidebar.updateDriveUsage();
+  m_browserDirty |= inComputer();
   m_surface->requestUpdate();
 }
 
@@ -682,7 +688,9 @@ bool BrowserPage::previewEnabled() const {
 }
 
 bool BrowserPage::previewVisible() const {
-  return (previewEnabled() || m_scratchpad.docked() || m_previewController.editorDocked()) && !overlay();
+  return (previewEnabled() || m_scratchpad.docked() || m_previewController.editorDocked())
+      && !overlay()
+      && !inComputer();
 }
 
 void BrowserPage::togglePreview() {
@@ -1189,6 +1197,9 @@ void BrowserPage::pointerOverlay(InputDispatcher& input, const PointerEvent& eve
 }
 
 bool BrowserPage::millerPointer(const PointerEvent& event, float x, float y) {
+  if (inComputer()) {
+    return false;
+  }
   if (m_miller.enabled()
       && event.type == PointerEvent::Type::Button
       && event.pressed
@@ -1246,6 +1257,7 @@ void BrowserPage::dispatchPointer(InputDispatcher& input, const PointerEvent& ev
       break;
     }
     if (page
+        && !inComputer()
         && m_viewMode == luciole::ViewMode::List
         && m_filePane->containsScenePoint(x, y)
         && (event.axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL
@@ -1253,7 +1265,7 @@ void BrowserPage::dispatchPointer(InputDispatcher& input, const PointerEvent& ev
       m_detailsHeader.scrollWheel(event);
       break;
     }
-    if (page && zoomFromScroll(event)) {
+    if (page && !inComputer() && zoomFromScroll(event)) {
       break;
     }
     input.pointerAxis(
@@ -1322,6 +1334,14 @@ void BrowserPage::keyboard(const KeyboardEvent& event) {
   if (m_archiveController.key(event) || m_diskUsageController.key(event)) {
     return;
   }
+  const bool computer = inComputer();
+  if (computer
+      && event.pressed
+      && !event.preedit
+      && dispatcher().focusedArea() == m_computer->focusArea()
+      && m_computer->key(event.sym, event.modifiers)) {
+    return;
+  }
   if (choosing()
       && event.pressed
       && !event.preedit
@@ -1351,7 +1371,7 @@ void BrowserPage::keyboard(const KeyboardEvent& event) {
   if (event.pressed && !event.preedit && shortcutKey(event)) {
     return;
   }
-  if (m_fileKeys.typeKey(event)) {
+  if (!computer && m_fileKeys.typeKey(event)) {
     m_renameController.cancelPendingResume();
     return;
   }
@@ -1752,7 +1772,13 @@ void BrowserPage::runAction(
       {Action::Up, [](BrowserPage& page, const Call&) { page.leaveFolder(); }},
       {Action::Home, [](BrowserPage& page, const Call&) { page.browser().home(); }},
       {Action::Root, [](BrowserPage& page, const Call&) { page.browser().open(luciole::Location::fromPath("/")); }},
-      {Action::Refresh, [](BrowserPage& page, const Call&) { page.browser().refresh(); }},
+      {Action::Refresh, [](BrowserPage& page, const Call&) {
+         if (page.inComputer()) {
+           page.m_drives.refreshUsage();
+         } else {
+           page.browser().refresh();
+         }
+       }},
       {Action::Stop, [](BrowserPage& page, const Call&) { page.browser().stop(); }},
       {Action::EditLocation, [](BrowserPage& page, const Call&) { page.m_locationBar.beginLocationEdit(); }},
       {Action::Search, [](BrowserPage& page, const Call&) { page.m_locationBar.openFilter(); }},
@@ -1864,7 +1890,7 @@ void BrowserPage::runAction(
       {Action::RunProgram, [](BrowserPage& page, const Call& call) { page.m_programs.run(call.request, false); }},
       {Action::RunInTerminal, [](BrowserPage& page, const Call& call) { page.m_programs.run(call.request, true); }},
       {Action::Scripts, [](BrowserPage& page, const Call&) {
-        page.m_submenus.open(luciole::ActionRegistry::menuId(Action::Scripts), false);
+         page.m_submenus.open(luciole::ActionRegistry::menuId(Action::Scripts), false);
       }},
       {Action::Undo, [](BrowserPage& page, const Call&) { (void)page.m_hub.replayHistory(page.m_workspaceId, false); }},
       {Action::Redo, [](BrowserPage& page, const Call&) { (void)page.m_hub.replayHistory(page.m_workspaceId, true); }},
@@ -1872,13 +1898,19 @@ void BrowserPage::runAction(
       {Action::TargetTerminal,
        [](BrowserPage& page, const Call& call) { page.openTerminal(call.targets.front().location()); }},
       {Action::OpenAdmin, [](BrowserPage& page, const Call& call) {
-        if (const auto target = call.targets.front().location().administratorLocation()) { page.browser().open(*target); }
+         if (const auto target = call.targets.front().location().administratorLocation()) {
+           page.browser().open(*target);
+         }
       }},
       {Action::OpenCurrentAdmin, [](BrowserPage& page, const Call& call) {
-        if (const auto target = call.request.folder->administratorLocation()) { page.browser().open(*target); }
+         if (const auto target = call.request.folder->administratorLocation()) {
+           page.browser().open(*target);
+         }
       }},
       {Action::LeaveAdmin, [](BrowserPage& page, const Call& call) {
-        if (const auto target = call.request.folder->unprivilegedLocation()) { page.browser().open(*target); }
+         if (const auto target = call.request.folder->unprivilegedLocation()) {
+           page.browser().open(*target);
+         }
       }},
       {Action::DiskUsage,
        [](BrowserPage& page, const Call& call) { page.m_diskUsageController.open(*call.request.folder); }},
@@ -2599,8 +2631,8 @@ void BrowserPage::applyViewMode() {
     m_regularList->setVisible(false);
     m_regularList->setParticipatesInLayout(false);
     m_regularList->setAdapter(nullptr);
-    m_millerView->setVisible(true);
-    m_millerView->setParticipatesInLayout(true);
+    m_millerView->setVisible(!inComputer());
+    m_millerView->setParticipatesInLayout(!inComputer());
     m_appliedViewMode = m_viewMode;
     return;
   }
@@ -2808,6 +2840,10 @@ void BrowserPage::syncBrowser() {
   );
   const auto& model = browser().model();
   const auto& snapshot = model.snapshot();
+  const bool computer = snapshot.location && snapshot.location->isComputer();
+  const bool wasComputer = m_computer->visible();
+  const auto* previousFocus = wasComputer ? m_computer->focusArea() : m_list->focusArea();
+  const bool transferFocus = wasComputer != computer && dispatcher().focusedArea() == previousFocus;
   const bool moved = std::exchange(m_viewLocation, snapshot.location) != snapshot.location;
   // Focusing another Miller column keeps that column's own scroll position.
   const bool sameView = std::exchange(m_viewModel, &model) == &model;
@@ -2912,11 +2948,28 @@ void BrowserPage::syncBrowser() {
                                                  : luciole::fileRowIconSize(0);
   const float iconSize = grid ? gridIconSize() : rowIconSize();
   const auto zoomPercent = static_cast<int>(std::lround(100.0F * iconSize / defaultIconSize));
-  m_statusBar.sync(m_miller.enabled(), choosing() ? std::nullopt : std::optional{zoomPercent});
+  m_computer->setVisible(computer);
+  m_computer->setParticipatesInLayout(computer);
+  if (computer) {
+    if (!wasComputer) {
+      m_drives.refreshUsage();
+    }
+    m_computer->sync(m_drives.drives(), m_viewMode, m_activationMode);
+  }
+  m_statusBar.sync(
+      m_miller.enabled() || computer, choosing() || computer ? std::nullopt : std::optional{zoomPercent},
+      computer ? m_computer->driveCount() : 0, computer ? m_computer->selectionCount() : 0
+  );
   const bool empty = model.rows().empty();
-  if (!m_miller.enabled()) {
-    m_list->setVisible(!empty);
-    m_list->setParticipatesInLayout(!empty);
+  if (m_miller.enabled()) {
+    m_millerView->setVisible(!computer);
+    m_millerView->setParticipatesInLayout(!computer);
+  } else {
+    m_list->setVisible(!computer && !empty);
+    m_list->setParticipatesInLayout(!computer && !empty);
+  }
+  if (transferFocus && !m_popupSurface && !overlay()) {
+    focusFileList();
   }
   std::optional<std::size_t> focus;
   if (model.selection().focused) {
@@ -3204,7 +3257,7 @@ void BrowserPage::layoutFrame(Renderer& renderer) {
   m_body->arrange(renderer, m_pageBounds);
   m_archiveController.layout(renderer, m_pageBounds);
   m_diskUsageController.layout(renderer, m_pageBounds);
-  if (m_detailsHeader.layoutColumns(m_miller.enabled())) {
+  if (m_detailsHeader.layoutColumns(m_miller.enabled() || inComputer())) {
     m_root->arrange(renderer, {0, 0, static_cast<float>(m_surface->width()), static_cast<float>(m_surface->height())});
     m_body->arrange(renderer, m_pageBounds);
     m_detailsHeader.layoutHeader(renderer);
@@ -3608,6 +3661,17 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
       )
   );
   m_regularList = m_list;
+  auto computer = std::make_unique<luciole::ComputerView>();
+  m_computer = computer.get();
+  computer->setVisible(false);
+  computer->setParticipatesInLayout(false);
+  computer->modifiers = [this] { return m_connection.keyboardModifiers(); };
+  computer->open = [this](const std::string& key) { m_sidebar.openDrive(key); };
+  computer->properties = [this](const std::string& key) { m_sidebar.showDriveDetails(key); };
+  computer->openBeside = [this](const std::string& key, bool split) { m_sidebar.openDriveBeside(key, split); };
+  computer->menu = [this](const std::string& key, float x, float y) { m_sidebar.openDriveMenu(key, x, y, true); };
+  computer->selectionChanged = [this] { requestSync(); };
+  content->addChild(std::move(computer));
   auto miller = std::make_unique<MillerView>(m_miller, m_icons, m_thumbnails);
   m_millerView = miller.get();
   miller->setVisible(false);
@@ -3729,7 +3793,7 @@ Node& BrowserPage::sceneRoot() { return *m_root; }
 void BrowserPage::focusFileList() {
   // The window has one focus: an inactive pane must not take it from the active one.
   if (m_list && m_active) {
-    dispatcher().setFocus(m_list->focusArea());
+    dispatcher().setFocus(inComputer() ? m_computer->focusArea() : m_list->focusArea());
   }
 }
 

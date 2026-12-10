@@ -70,10 +70,13 @@ std::string luciole::driveRemovalLabel(DriveRemoval removal) {
   return {};
 }
 
-std::string luciole::driveSpaceText(const DriveUsage& usage) {
+std::string luciole::driveSpaceText(const DriveUsage& usage, bool showPercent) {
   const auto used = std::min(usage.used, usage.size);
   const GString freeText(g_format_size_full(usage.size - used, G_FORMAT_SIZE_IEC_UNITS));
   const GString sizeText(g_format_size_full(usage.size, G_FORMAT_SIZE_IEC_UNITS));
+  if (!showPercent) {
+    return i18n::tr("computer.free-space", "free", freeText.get(), "size", sizeText.get());
+  }
   const auto percent = std::llround(100.0 * static_cast<double>(used) / static_cast<double>(usage.size));
   return i18n::tr(
       "sidebar.drive.usage", "free", freeText ? freeText.get() : "?", "size", sizeText ? sizeText.get() : "?",
@@ -516,6 +519,7 @@ void luciole::PlacesSidebar::addRow(
     } else if (luciole::keybindMatches(luciole::KeybindCommand::Rename, key.sym, key.modifiers)) {
       if (m_rename
           && !bookmark.location.isTrash()
+          && !bookmark.location.isComputer()
           && bookmark.location != Location::network()
           && bookmark.location != Location::recent()) {
         m_rename(bookmark);
@@ -680,6 +684,10 @@ void luciole::PlacesSidebar::rebuild() {
     );
   };
   heading(i18n::tr("sidebar.section.places"), &m_heading);
+  addRow(
+      {.label = i18n::tr("computer.title"), .location = Location::computer(), .iconName = {}}, "device-desktop",
+      std::nullopt
+  );
   // Where a dragged separator would land; drawn over the rows, outside the layout.
   m_separatorDrag.reset();
   content->addChild(makeListDropIndicator(1.0F, &m_separatorIndicator));

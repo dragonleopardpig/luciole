@@ -301,6 +301,10 @@ struct luciole::DriveMonitor::State : std::enable_shared_from_this<State> {
          .usage = std::nullopt,
          .iconName = {}}
     );
+    if (const auto* mounted = mountedFilesystemAt("/", systemMounts.mountedFilesystems())) {
+      drives.back().deviceSource = mounted->source;
+      drives.back().filesystemType = mounted->type;
+    }
   }
 
   void add(Handle handle) {
@@ -385,6 +389,16 @@ struct luciole::DriveMonitor::State : std::enable_shared_from_this<State> {
                       : (mount ? g_mount_get_symbolic_icon(mount) : nullptr)
     );
     const auto iconName = themedName(icon.get());
+    drive.deviceSource = mountedEntry ? mountedEntry->source
+        : unixDevice                  ? std::string(unixDevice.get())
+        : configuredEntry             ? configuredEntry->source
+                                      : std::string{};
+    drive.filesystemType = mountedEntry ? mountedEntry->type : configuredEntry ? configuredEntry->type : std::string{};
+    if (!drive.root && icon && G_IS_EMBLEMED_ICON(icon.get())) {
+      for (auto* emblem = g_emblemed_icon_get_emblems(G_EMBLEMED_ICON(icon.get())); emblem; emblem = emblem->next) {
+        drive.locked |= themedName(g_emblem_get_icon(G_EMBLEM(emblem->data))) == "emblem-locked";
+      }
+    }
     const auto kind = deviceGlyph(iconName);
     if (!kind.empty()) {
       drive.glyph = kind;
@@ -503,7 +517,9 @@ struct luciole::DriveMonitor::State : std::enable_shared_from_this<State> {
            .usage = std::nullopt,
            .activation = mount.configuration.automount ? std::optional(target) : std::nullopt,
            .iconName = {},
-           .kind = DriveKind::Network}
+           .kind = DriveKind::Network,
+           .deviceSource = mount.configuration.source,
+           .filesystemType = mount.configuration.type}
       );
     }
     mergeRemovableMounts(drives, systemMounts.mountedFilesystems(), systemMounts.configuredFilesystems());
@@ -544,6 +560,9 @@ struct luciole::DriveMonitor::State : std::enable_shared_from_this<State> {
       });
       if (old != previous.end()) {
         drive.usage = old->usage;
+        if (drive.filesystemType.empty()) {
+          drive.filesystemType = old->filesystemType;
+        }
       }
     }
     if (drives != previous && changed) {
@@ -644,8 +663,16 @@ void luciole::DriveMonitor::refreshUsage() {
     const auto drive = std::ranges::find_if(state->drives, [&](const Drive& candidate) {
       return candidate.key == request->key && candidate.root == request->root;
     });
-    if (drive == state->drives.end() || drive->usage == usage) {
+    if (drive == state->drives.end()) {
       return;
+    }
+    const auto* type = info ? g_file_info_get_attribute_string(info.get(), G_FILE_ATTRIBUTE_FILESYSTEM_TYPE) : nullptr;
+    const bool learnedType = type && *type && drive->filesystemType.empty();
+    if (!learnedType && drive->usage == usage) {
+      return;
+    }
+    if (learnedType) {
+      drive->filesystemType = type;
     }
     drive->usage = usage;
     if (state->usageChanged) {
@@ -658,7 +685,8 @@ void luciole::DriveMonitor::refreshUsage() {
     }
     g_file_query_filesystem_info_async(
         gioFile(*drive.root).get(),
-        G_FILE_ATTRIBUTE_FILESYSTEM_SIZE "," G_FILE_ATTRIBUTE_FILESYSTEM_USED "," G_FILE_ATTRIBUTE_FILESYSTEM_FREE,
+        G_FILE_ATTRIBUTE_FILESYSTEM_SIZE "," G_FILE_ATTRIBUTE_FILESYSTEM_USED "," G_FILE_ATTRIBUTE_FILESYSTEM_FREE
+                                         "," G_FILE_ATTRIBUTE_FILESYSTEM_TYPE,
         G_PRIORITY_DEFAULT, nullptr, finished, new Request{m_state, drive.key, *drive.root}
     );
   }
@@ -1156,6 +1184,9 @@ void luciole::mergeRemovableMounts(
         volume->root = root;
         volume->kind = DriveKind::Removable;
         volume->glyph = "device-usb";
+        volume->deviceSource = entry.source;
+        volume->filesystemType = entry.type;
+        volume->locked = false;
       }
       continue;
     }
@@ -1172,6 +1203,8 @@ void luciole::mergeRemovableMounts(
         .usage = std::nullopt,
         .iconName = {},
         .kind = network ? DriveKind::Network : DriveKind::Removable,
+        .deviceSource = entry.source,
+        .filesystemType = entry.type,
     });
   }
 }

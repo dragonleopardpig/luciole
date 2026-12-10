@@ -404,6 +404,7 @@ ui_lib = static_library('luciole-ui',
   files(
     'src/ui/browser/action_shortcuts.cpp',
     'src/ui/browser/drive_glyph.cpp',
+    'src/ui/browser/computer_view.cpp',
     'src/ui/browser/file_icon.cpp',
     'src/ui/browser/file_tooltip.cpp',
     'src/ui/browser/file_view.cpp',

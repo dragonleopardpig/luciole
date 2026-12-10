@@ -42,7 +42,7 @@ public:
   std::unique_ptr<Flex> buildNotice();
 
   // BrowserPage::syncBrowser(): status text, free space and the notice for an empty list.
-  void sync(bool miller, std::optional<int> zoomPercent);
+  void sync(bool miller, std::optional<int> zoomPercent, std::size_t drives = 0, std::size_t selectedDrives = 0);
   // Layout hook in BrowserPage::prepareFrame(): free space shows only in a pane at least that wide.
   void layout(float paneWidth);
   // Docks the tab to the bottom edge of the page body (`width` x `height`, body coordinates) at the trailing side.

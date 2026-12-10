@@ -532,6 +532,9 @@ bool DragDropController::dragCurrent() const {
 }
 
 bool DragDropController::validDropFolder(const luciole::Location& destination) const {
+  if (destination.isComputer()) {
+    return false;
+  }
   if (!m_externalHover && m_drag && m_drag->copyOnly && destination.isTrash()) {
     return false;
   }

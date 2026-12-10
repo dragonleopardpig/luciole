@@ -8,6 +8,7 @@
 #include "model/directory_options.h"
 #include "render/scene/input_dispatcher.h"
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <optional>
@@ -35,6 +36,7 @@ class PageContext;
 class PropertiesController;
 class RenameController;
 class Renderer;
+class SelectableLabel;
 class Flex;
 class Button;
 struct KeyboardEvent;
@@ -87,6 +89,10 @@ public:
   void markDirty() { m_placesDirty = true; }
   // Drive usage changed: updates the usage bars in place.
   void updateDriveUsage();
+  void openDrive(const std::string& key);
+  void openDriveBeside(const std::string& key, bool split);
+  void openDriveMenu(const std::string& key, float x, float y, bool overview = false);
+  void showDriveDetails(std::string key);
   // A Trash, Restore or Empty Trash job settled: recounts the trash once per job.
   void refreshTrashAvailabilityAfterJob(luciole::JobId jobId);
   // Focuses the entry for `location` once no popup or overlay is open.
@@ -123,10 +129,9 @@ private:
   void revealDrawer();
   void focusDrawer();
   void resize(int width, bool persist);
-  void openDrive(const std::string& key);
   void removeDrive(const std::string& key);
   void beginDriveRemoval(const luciole::Drive& selected);
-  void openDriveMenu(const std::string& key, float x, float y);
+  void refreshDriveDetails();
   // Recounts the trash for the trash place's empty or full icon.
   void refreshTrashAvailability();
 
@@ -156,6 +161,8 @@ private:
   bool m_showNetwork = true;
   bool m_showRecent = true;
   bool m_removingDrive = false;
+  std::string m_detailsKey;
+  std::array<SelectableLabel*, 7> m_driveDetails{};
   int m_sidebarStartWidth = luciole::kDefaultSidebarWidth;
   int m_sidebarStartVisibleWidth = luciole::kDefaultSidebarWidth;
   // Expires with this controller so drive callbacks that finish later do nothing.

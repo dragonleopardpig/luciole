@@ -83,6 +83,10 @@
 #include <string>
 #include <utility>
 
+namespace luciole {
+  class ComputerView;
+}
+
 class BrowserPage final : public PageContext, public OperationHub::Owner {
 public:
   using Action = luciole::BrowserAction;
@@ -145,6 +149,7 @@ public:
 
   luciole::BrowserSettings options() const;
   std::optional<luciole::Location> location() const;
+  bool inComputer() const;
   std::string title() const;
   std::optional<luciole::FileTooltipTarget> fileTooltipAt(float x, float y) const;
   void preferencesChanged(const std::string& error);
@@ -418,6 +423,7 @@ private:
   luciole::MillerColumns m_miller;
   MillerView* m_millerView = nullptr;
   VirtualGridView* m_regularList = nullptr;
+  luciole::ComputerView* m_computer = nullptr;
   bool m_millerFocusPending = false;
   bool m_restartMiller = false;
   // The focused view's folder and model; a folder change within the same view resets the file view.

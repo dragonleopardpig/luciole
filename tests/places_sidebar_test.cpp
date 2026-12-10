@@ -505,8 +505,8 @@ namespace {
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Places", "Home", "Trash", "Drives", "File System", "Games", "Arch ISO", "Debian ISO", "Backup.zip",
-             "Remote", "Network"}
+            {"Places", "Computer", "Home", "Trash", "Drives", "File System", "Games", "Arch ISO", "Debian ISO",
+             "Backup.zip", "Remote", "Network"}
         )
     );
     // Recent follows Home once shown, and is a row, not a pin.
@@ -514,11 +514,12 @@ namespace {
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Places", "Home", "Recent", "Trash", "Drives", "File System", "Games", "Arch ISO", "Debian ISO",
-             "Backup.zip", "Remote", "Network"}
+            {"Places", "Computer", "Home", "Recent", "Trash", "Drives", "File System", "Games", "Arch ISO",
+             "Debian ISO", "Backup.zip", "Remote", "Network"}
         )
     );
     TEST_CHECK(!pins.contains(luciole::Location::recent()));
+    TEST_CHECK(!pins.contains(luciole::Location::computer()));
     // Without a Home pin, Recent leads Places.
     const luciole::Bookmark homePin{
         .label = "Home", .location = luciole::Location::fromPath(g_get_home_dir()), .iconName = {}
@@ -532,7 +533,8 @@ namespace {
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Places", "Home", "Trash", "Drives", "File System", "Games", "Arch ISO", "Debian ISO", "Backup.zip"}
+            {"Places", "Computer", "Home", "Trash", "Drives", "File System", "Games", "Arch ISO", "Debian ISO",
+             "Backup.zip"}
         )
     );
     sidebar.setShowNetwork(true);
@@ -576,10 +578,11 @@ namespace {
     TEST_CHECK(drives.find("volume:nas.local:/export/archive")->kind == luciole::DriveKind::Network);
     TEST_CHECK(drives.find("mount:smb://nas.local/filmes/")->glyph == "server");
 
-    const std::vector<std::string> expectedSidebarLabels{
-        "Places",    "Home",    "Trash", "Drives", "File System", "Games", "Arch ISO", "Backup.zip", "Removable",
-        "USB Drive", "SD Card", "Phone", "Remote", "Network",     "TV",    "Archive",  "Cloud",      "Filmes"
-    };
+    const std::vector<std::string> expectedSidebarLabels{"Places",     "Computer",    "Home",      "Trash",
+                                                         "Drives",     "File System", "Games",     "Arch ISO",
+                                                         "Backup.zip", "Removable",   "USB Drive", "SD Card",
+                                                         "Phone",      "Remote",      "Network",   "TV",
+                                                         "Archive",    "Cloud",       "Filmes"};
     TEST_CHECK(sidebarLabels(sidebar) == expectedSidebarLabels);
 
     // Mounting and unmounting entries keeps each row in its original slot even if GIO reorders its volume list.
@@ -603,8 +606,8 @@ namespace {
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Folders", "Home", "Trash", "File System", "Arch ISO", "Backup.zip", "USB Drive", "SD Card", "Phone",
-             "Network", "Archive", "Filmes"}
+            {"Folders", "Computer", "Home", "Trash", "File System", "Arch ISO", "Backup.zip", "USB Drive", "SD Card",
+             "Phone", "Network", "Archive", "Filmes"}
         )
     );
     sidebar.setTreeEnabled(false);
@@ -627,17 +630,19 @@ namespace {
 
     // Show Drives hides Drives, Removable, and remote shares; Remote still shows Network while Show Network is on.
     sidebar.setShowDrives(false);
-    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Places", "Home", "Trash", "Remote", "Network"}));
+    TEST_CHECK(
+        sidebarLabels(sidebar) == std::vector<std::string>({"Places", "Computer", "Home", "Trash", "Remote", "Network"})
+    );
     sidebar.setShowNetwork(false);
-    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Places", "Home", "Trash"}));
+    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Places", "Computer", "Home", "Trash"}));
 
     // Show Network hides only Network; Drives, Removable, and remote shares stay visible under Show Drives.
     sidebar.setShowDrives(true);
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Places", "Home", "Trash", "Drives", "File System", "Games", "Arch ISO", "Backup.zip", "Removable",
-             "USB Drive", "SD Card", "Phone", "Remote", "TV", "Archive", "Cloud", "Filmes"}
+            {"Places", "Computer", "Home", "Trash", "Drives", "File System", "Games", "Arch ISO", "Backup.zip",
+             "Removable", "USB Drive", "SD Card", "Phone", "Remote", "TV", "Archive", "Cloud", "Filmes"}
         )
     );
 
@@ -647,18 +652,19 @@ namespace {
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Folders", "Home", "Trash", "File System", "Backup.zip", "USB Drive", "Phone", "Network", "Filmes"}
+            {"Folders", "Computer", "Home", "Trash", "File System", "Backup.zip", "USB Drive", "Phone", "Network",
+             "Filmes"}
         )
     );
     sidebar.setShowDrives(false);
-    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Home", "Trash", "Network"}));
+    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Computer", "Home", "Trash", "Network"}));
     sidebar.setShowNetwork(false);
-    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Home", "Trash"}));
+    TEST_CHECK(sidebarLabels(sidebar) == std::vector<std::string>({"Folders", "Computer", "Home", "Trash"}));
     sidebar.setShowDrives(true);
     TEST_CHECK(
         sidebarLabels(sidebar)
         == std::vector<std::string>(
-            {"Folders", "Home", "Trash", "File System", "Backup.zip", "USB Drive", "Phone", "Filmes"}
+            {"Folders", "Computer", "Home", "Trash", "File System", "Backup.zip", "USB Drive", "Phone", "Filmes"}
         )
     );
 

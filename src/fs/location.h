@@ -14,6 +14,8 @@ namespace luciole {
     static Location trash();
     static Location network();
     static Location recent();
+    static Location computer();
+    bool isComputer() const;
     bool isNetworkDiscovery() const;
     // MTP or PTP device root; GVFS lists it empty while the device is locked or not in file transfer mode.
     bool isDeviceRoot() const;

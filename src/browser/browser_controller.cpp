@@ -347,6 +347,10 @@ bool luciole::BrowserController::openTypedText(
     return false;
   }
   m_typedTextToken.cancel();
+  if (location->isComputer()) {
+    open(*location);
+    return true;
+  }
   m_typedTextToken = CancelToken{};
   const auto token = m_typedTextToken;
   const std::weak_ptr<int> lifetime = m_lifetime;
@@ -558,7 +562,7 @@ void luciole::BrowserController::publishPendingSearch() {
 }
 
 void luciole::BrowserController::editSearchQuery(std::string text) {
-  if (m_query == text) {
+  if (m_query == text || m_model.snapshot().location == Location::computer()) {
     return;
   }
   m_restoring = false;
@@ -610,6 +614,9 @@ void luciole::BrowserController::setSearchComposing(bool composing) {
 }
 
 void luciole::BrowserController::setSearchQuery(std::string text) {
+  if (m_model.snapshot().location == Location::computer()) {
+    return;
+  }
   if (m_query == text) {
     submitSearchQuery();
     return;

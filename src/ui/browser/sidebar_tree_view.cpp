@@ -230,6 +230,7 @@ void luciole::SidebarTreeView::setRoots(
     entry.setDisplayName(label);
     entries.push_back(std::move(entry));
   };
+  addRoot(Location::computer(), i18n::tr("computer.title"), "device-desktop");
   const auto recentAfter = showRecent ? pinBeforeRecent(pins.bookmarks()) : std::nullopt;
   if (showRecent && !recentAfter) {
     addRoot(Location::recent(), i18n::tr("sidebar.tree.recent"), "history");

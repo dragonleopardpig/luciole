@@ -13,7 +13,7 @@ namespace luciole {
   // The action name for removing a drive this way: "Safely Remove", "Eject" or "Unmount"; empty for None.
   std::string driveRemovalLabel(DriveRemoval removal);
   // "X free of Y (Z% used)" for a drive's usage; `usage.size` must be nonzero.
-  std::string driveSpaceText(const DriveUsage& usage);
+  std::string driveSpaceText(const DriveUsage& usage, bool showPercent = true);
 
   class PlacesSidebar final : public Flex {
   public:

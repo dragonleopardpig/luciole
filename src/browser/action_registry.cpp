@@ -1288,6 +1288,9 @@ luciole::ActionRegistry::state(BrowserAction action, const ActionContext& c, con
   if ((row.scope == ActionScope::Targets || row.scope == ActionScope::Selection) && !c.model.selectionAvailable()) {
     return unavailable("actions.selection.listing-unavailable");
   }
+  if (r.folder && r.folder->isComputer() && (row.scope != ActionScope::Global || action == A::Search)) {
+    return unavailable("computer.drive-actions-only");
+  }
   if (r.folder && r.folder->isRecent()) {
     if (!recentAction(action)) {
       return unavailable("actions.recent.files-only");

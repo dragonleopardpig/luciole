@@ -8,8 +8,9 @@
 #include "app/page/page_context.h"
 #include "app/page/properties_controller.h"
 #include "app/page/rename_controller.h"
-#include "app/page/sidebar_controller.h"
+#include "app/workspace_command.h"
 #include "browser/browser_controller.h"
+#include "browser/location_presentation.h"
 #include "browser/places.h"
 #include "config/settings.h"
 #include "config/view_preference_writer.h"
@@ -18,11 +19,14 @@
 #include "fs/directory_entries.h"
 #include "fs/drive_monitor.h"
 #include "fs/file_metadata.h"
+#include "fs/gio_ptr.h"
 #include "fs/location.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
 #include "render/animation/animation_manager.h"
 #include "ui/browser/action_shortcuts.h"
+#include "ui/browser/computer_view.h"
+#include "ui/browser/drive_glyph.h"
 #include "ui/browser/places_sidebar.h"
 #include "ui/builders.h"
 #include "ui/dialogs/dialog_chrome.h"
@@ -218,7 +222,7 @@ void SidebarController::configureCallbacks() {
     m_page.setActionMessage({});
     m_page.browser().open(location);
     dismissDrawer();
-    m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
+    m_page.focusFileList();
   });
   m_places->setContextCallback([this](const luciole::Bookmark& bookmark, float x, float y) {
     m_menus.openPlaceMenu(bookmark, x, y);
@@ -246,7 +250,7 @@ void SidebarController::openDrive(const std::string& key) {
       m_page.actionError(i18n::tr("sidebar.mount.failed", "error", error));
       return;
     }
-    m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
+    m_page.focusFileList();
   });
   dismissDrawer();
 }
@@ -397,7 +401,94 @@ void SidebarController::beginDriveRemoval(const luciole::Drive& selected) {
   );
 }
 
-void SidebarController::openDriveMenu(const std::string& key, float x, float y) {
+void SidebarController::openDriveBeside(const std::string& key, bool split) {
+  const auto* drive = m_drives.find(key);
+  if (drive && drive->root && !m_page.choosing()) {
+    m_page.requestWorkspace(split ? WorkspaceCommand::OpenOther : WorkspaceCommand::OpenTab, drive->root, std::nullopt);
+  }
+}
+
+void SidebarController::showDriveDetails(std::string key) {
+  const auto* drive = m_drives.find(key);
+  if (!drive) {
+    return;
+  }
+  m_page.dismissPopup();
+  auto root = ui::column({.align = FlexAlign::Stretch});
+  Label* title = nullptr;
+  const auto close = [this] { m_page.dismissPopup(); };
+  root->addChild(luciole::dialogHeader(drive->label, luciole::driveGlyph(*drive), close, &title));
+  title->setUseMarkup(false);
+  title->setMaxLines(2);
+  const std::array keys{
+      "computer.status",   "computer.device", "common.file-system", "computer.mount-point",
+      "computer.capacity", "computer.used",   "computer.available",
+  };
+  auto fields = ui::column({.align = FlexAlign::Stretch, .gap = Style::spaceSm});
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    fields->addChild(
+        ui::row(
+            {.align = FlexAlign::Start, .gap = Style::spaceSm},
+            ui::label(
+                {.text = i18n::tr(keys[i]),
+                 .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+                 .minWidth = 112.0F,
+                 .maxWidth = 112.0F,
+                 .maxLines = 2}
+            ),
+            ui::selectableLabel({.out = &m_driveDetails[i], .label = {.maxLines = 3, .flexGrow = 1}})
+        )
+    );
+  }
+  root->addChild(std::move(fields));
+  root->addChild(
+      ui::row(
+          {.justify = FlexJustify::End},
+          ui::button({.text = i18n::tr("common.close"), .variant = ButtonVariant::Default, .onClick = close})
+      )
+  );
+  m_detailsKey = std::move(key);
+  refreshDriveDetails();
+  luciole::applyDialogStyle(*root);
+  m_page.showDialog(std::move(root), DialogWidth::Medium);
+  if (m_page.popupSurface()) {
+    m_page.activePopup().bind(ActivePopup::Kind::DriveDetails, [this] { m_detailsKey.clear(); });
+    m_drives.refreshUsage();
+  } else {
+    m_detailsKey.clear();
+  }
+}
+
+void SidebarController::refreshDriveDetails() {
+  if (m_detailsKey.empty()) {
+    return;
+  }
+  const auto* drive = m_drives.find(m_detailsKey);
+  const auto unknown = i18n::tr("common.unknown");
+  const auto field = [&unknown](std::string_view value) { return value.empty() ? unknown : std::string(value); };
+  const auto format = [](std::uint64_t bytes) {
+    const luciole::GString value(g_format_size_full(bytes, G_FORMAT_SIZE_IEC_UNITS));
+    return std::string(value.get());
+  };
+  const auto usage = drive ? drive->usage : std::nullopt;
+  const auto used = usage ? std::min(usage->used, usage->size) : 0;
+  const std::array values{
+      drive ? luciole::driveStatusText(*drive) : i18n::tr("mounts.drive.unavailable"),
+      drive ? field(drive->deviceSource) : unknown,
+      drive ? field(drive->filesystemType) : unknown,
+      drive && drive->root ? luciole::locationEditText(*drive->root) : unknown,
+      usage ? format(usage->size) : unknown,
+      usage ? format(used) : unknown,
+      usage ? format(usage->size - used) : unknown,
+  };
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    if (m_driveDetails[i]->displayedText() != values[i]) {
+      m_driveDetails[i]->setText(values[i]);
+    }
+  }
+}
+
+void SidebarController::openDriveMenu(const std::string& key, float x, float y, bool overview) {
   const auto* drive = m_drives.find(key);
   if (drive == nullptr) {
     return;
@@ -407,13 +498,21 @@ void SidebarController::openDriveMenu(const std::string& key, float x, float y) 
        .label = drive->root || drive->activation ? i18n::tr("common.open") : i18n::tr("sidebar.mount.open-action"),
        .glyph = "folder-open"}
   };
+  if (overview && !m_page.choosing()) {
+    entries.push_back(
+        {.id = 5, .label = i18n::tr("computer.open-in-tab"), .enabled = drive->root.has_value(), .glyph = "browser-plus"}
+    );
+    entries.push_back(
+        {.id = 6, .label = i18n::tr("computer.open-in-split"), .enabled = drive->root.has_value(), .glyph = "columns-2"}
+    );
+  }
   if (drive->removal != luciole::DriveRemoval::None) {
     entries.push_back(
         {.id = 2, .label = std::string(luciole::driveRemovalLabel(drive->removal)), .glyph = "player-eject"}
     );
   }
-  const bool canShowProperties = drive->root.has_value();
-  const bool canAnalyzeUsage = drive->root.has_value() && drive->root->isNative();
+  const bool canShowProperties = overview || drive->root.has_value();
+  const bool canAnalyzeUsage = !m_page.choosing() && drive->root.has_value() && drive->root->isNative();
   if (canShowProperties) {
     entries.push_back({.label = "", .separator = true});
     if (canAnalyzeUsage) {
@@ -423,7 +522,7 @@ void SidebarController::openDriveMenu(const std::string& key, float x, float y) 
   }
   m_menus.showContextMenu(
       std::move(entries),
-      [this, key](int action) {
+      [this, key, overview](int action) {
         if (action == 1) {
           openDrive(key);
         } else if (action == 2) {
@@ -434,6 +533,10 @@ void SidebarController::openDriveMenu(const std::string& key, float x, float y) 
             return;
           }
           m_page.openDiskUsage(*target->root);
+        } else if (action == 5 || action == 6) {
+          openDriveBeside(key, action == 6);
+        } else if (action == 3 && overview) {
+          showDriveDetails(key);
         } else if (action == 3) {
           const auto* target = m_drives.find(key);
           if (target == nullptr || !target->root) {
@@ -609,6 +712,7 @@ void SidebarController::refreshTrashAvailabilityAfterJob(luciole::JobId jobId) {
 }
 
 void SidebarController::onFrame() {
+  refreshDriveDetails();
   m_sidebarResizeLine->setFill(colorSpecFromRole(
       m_resizingSidebar || m_sidebarResize->focused() ? ColorRole::Primary
           : m_sidebarResize->hovered()                ? ColorRole::OnSurfaceVariant

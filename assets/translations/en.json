@@ -612,6 +612,29 @@
     "unknown": "Unknown",
     "unknown-error": "Unknown error."
   },
+  "computer": {
+    "title": "Computer",
+    "invalid-location": "Computer has no subfolders. Open a drive to browse its files.",
+    "drive-actions-only": "Select a drive to see its available actions.",
+    "capacity-unavailable": "Capacity unavailable",
+    "free-space": "{free} free of {size}",
+    "mounted": "Mounted",
+    "not-mounted": "Not mounted",
+    "automount": "Mounts on access",
+    "locked": "Locked",
+    "status": "Status",
+    "device": "Device",
+    "mount-point": "Mount point",
+    "capacity": "Capacity",
+    "used": "Used",
+    "available": "Available",
+    "open-in-tab": "Open in New Tab",
+    "open-in-split": "Open in Split View",
+    "drives": "{count} drive",
+    "drives-plural": "{count} drives",
+    "selected": "{count} drive selected",
+    "selected-plural": "{count} drives selected"
+  },
   "create": {
     "dialog": {
       "save": "Save"

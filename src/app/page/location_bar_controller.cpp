@@ -358,11 +358,14 @@ void LocationBarController::focusResults() {
 }
 
 void LocationBarController::syncLocation(const std::optional<luciole::Location>& location, bool viewMoved) {
+  const bool searchVisible = !location || !location->isComputer();
+  m_searchArea->setVisible(searchVisible);
+  m_searchArea->setParticipatesInLayout(searchVisible);
   // The filter belongs to the focused view; it stays open while only the deepest Miller column changes.
   if (viewMoved) {
     m_filterOpen = false;
     if (m_page.dispatcher().focusedArea() == m_filterInput->inputArea()) {
-      m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
+      m_page.focusFileList();
     }
   }
   const auto uri = location ? location->uri() : std::string{};
@@ -374,7 +377,7 @@ void LocationBarController::syncLocation(const std::optional<luciole::Location>&
     m_lastBreadcrumb.reset();
   }
   if (m_editingLocation) {
-    m_page.dispatcher().setFocus(m_page.fileList()->focusArea());
+    m_page.focusFileList();
   }
   m_editingLocation = false;
   m_breadcrumbsDirty = true;

@@ -10,6 +10,9 @@
 #include <stdexcept>
 
 std::vector<luciole::Breadcrumb> luciole::locationBreadcrumbs(const Location& location) {
+  if (location.isComputer()) {
+    return {{.location = location, .label = i18n::tr("computer.title")}};
+  }
   std::vector<Breadcrumb> result;
   const char* homePath = g_get_home_dir();
   const auto home =
