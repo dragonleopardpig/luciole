@@ -102,8 +102,12 @@ private:
     bool copyOnly = false;
   };
   struct MountProbe;
-  luciole::DragAction
-  dropAction(const luciole::Location& destination, bool forcedMove, const std::vector<luciole::Location>& sources);
+  // `release` decides the drop itself: it keeps the last same-mount answer for these paths however old, so the
+  // drop does what the cursor showed, and starts no new probe.
+  luciole::DragAction dropAction(
+      const luciole::Location& destination, bool forcedMove, const std::vector<luciole::Location>& sources,
+      bool release = false
+  );
   struct DropTarget {
     luciole::Location location;
     LayoutRect rect;

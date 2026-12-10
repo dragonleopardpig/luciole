@@ -96,7 +96,7 @@ struct DragDropController::MountProbe {
 };
 
 luciole::DragAction DragDropController::dropAction(
-    const luciole::Location& destination, bool forcedMove, const std::vector<luciole::Location>& sources
+    const luciole::Location& destination, bool forcedMove, const std::vector<luciole::Location>& sources, bool release
 ) {
   using luciole::DragAction;
   const auto modifiers = m_connection.keyboardModifiers();
@@ -111,7 +111,9 @@ luciole::DragAction DragDropController::dropAction(
   }
   if (m_mountProbe) {
     const bool samePaths = m_mountProbe->destination == destination && m_mountProbe->sources == sources;
-    const bool fresh = std::chrono::steady_clock::now() - m_mountProbe->completed < std::chrono::seconds(1);
+    // Hovering asks again after a second, in case a mount changed; a pointer resting longer before the release
+    // still showed this answer.
+    const bool fresh = release || std::chrono::steady_clock::now() - m_mountProbe->completed < std::chrono::seconds(1);
     if (samePaths && fresh && m_mountProbe->sameMount) {
       return *m_mountProbe->sameMount ? DragAction::Move : DragAction::Copy;
     }
@@ -121,6 +123,10 @@ luciole::DragAction DragDropController::dropAction(
       }
       return DragAction::Copy;
     }
+  }
+  if (release) {
+    // No answer for these paths was shown yet, so the cursor showed Copy.
+    return DragAction::Copy;
   }
   // A path's lexical mount can disprove a same-mount move, but symlinked parents require a descriptor check.
   m_mountProbe = std::make_shared<MountProbe>(MountProbe{destination, sources, {}});
@@ -1009,7 +1015,7 @@ void DragDropController::finishDrag() {
   const bool ontoFolder =
       current && target && previous && target->location == previous->location && target->entry == previous->entry;
   const bool fromTrash = !drag.entries.empty() && drag.entries.front().location.isTrash();
-  const auto action = ontoFolder && !drag.copyOnly ? dropAction(target->location, fromTrash, drag.locations)
+  const auto action = ontoFolder && !drag.copyOnly ? dropAction(target->location, fromTrash, drag.locations, true)
                                                    : luciole::DragAction::Copy;
   cancelDrag();
   if (!current) {
