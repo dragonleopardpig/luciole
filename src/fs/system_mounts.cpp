@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <fcntl.h>
@@ -463,6 +464,16 @@ std::vector<luciole::ConfiguredFilesystem> luciole::readConfiguredFilesystems() 
   return result;
 }
 
+std::optional<std::uint32_t> luciole::fuseMountOwner(std::string_view options) {
+  const auto value = option(options, "user_id");
+  std::uint32_t user = 0;
+  if (!value || value->empty()) {
+    return std::nullopt;
+  }
+  const auto [end, error] = std::from_chars(value->data(), value->data() + value->size(), user);
+  return error == std::errc{} && end == value->data() + value->size() ? std::optional(user) : std::nullopt;
+}
+
 std::vector<luciole::MountedFilesystem> luciole::readMountedFilesystems() {
   std::vector<MountedFilesystem> result;
   // These names also support the project's GLib 2.76 minimum.
@@ -480,7 +491,8 @@ std::vector<luciole::MountedFilesystem> luciole::readMountedFilesystems() {
           {.path = std::string(normalizeMountPath(path)),
            .source = source,
            .type = type,
-           .bind = bindMount(root ? root : "", options ? options : "")}
+           .bind = bindMount(root ? root : "", options ? options : ""),
+           .fuseOwner = fuseMountOwner(options ? options : "")}
       );
     }
   }

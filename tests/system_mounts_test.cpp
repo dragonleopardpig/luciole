@@ -22,6 +22,7 @@
 #include <print>
 #include <source_location>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
   using namespace std::chrono_literals;
@@ -108,6 +109,9 @@ namespace {
         << "/source /mnt/recursive none rw,rbind 0 0\n"
         << "UUID=abc /mnt/Hidden\\040disk/ auto defaults,x-gvfs-hide 0 0\n"
         << "cloud: /home/test/hidden fuse.rclone x-gvfs-hide 0 0\n";
+    // fusermount unmounts only the caller's own FUSE mounts: root's or another user's are no home FUSE drives.
+    const std::uint32_t user = ::getuid();
+    const std::uint32_t other = user == 0 ? 1 : 0;
     std::vector<MountedFilesystem> mounts{
         {.path = "/", .source = "/dev/root", .type = "ext4"},
         {.path = "/boot", .source = "/dev/boot", .type = "vfat"},
@@ -125,16 +129,18 @@ namespace {
         {.path = "/mnt/network", .source = "/dev/remote", .type = "fuse.sshfs"},
         {.path = "/mnt/other", .source = "file", .type = "ext4"},
         {.path = "/mnt/root-alias", .source = "/dev/root", .type = "ext4"},
-        {.path = "/home/test", .source = "cloud:", .type = "fuse.rclone"},
-        {.path = "/home/test/Cloud Drive", .source = "cloud:", .type = "fuse.rclone"},
-        {.path = "/home/test/plain", .source = "encrypted", .type = "fuse"},
-        {.path = "/home/test-other/Cloud", .source = "cloud:", .type = "fuse.rclone"},
-        {.path = "/home/test/hidden", .source = "cloud:", .type = "fuse.rclone"},
-        {.path = "/home/test/doc", .source = "portal", .type = "fuse.portal"},
-        {.path = "/home/test/gvfs", .source = "gvfsd", .type = "fuse.gvfsd-fuse"},
-        {.path = "/home/test/overmounted", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test", .source = "cloud:", .type = "fuse.rclone", .fuseOwner = user},
+        {.path = "/home/test/Cloud Drive", .source = "cloud:", .type = "fuse.rclone", .fuseOwner = user},
+        {.path = "/home/test/plain", .source = "encrypted", .type = "fuse", .fuseOwner = user},
+        {.path = "/home/test/system", .source = "server:/", .type = "fuse.sshfs", .fuseOwner = other},
+        {.path = "/home/test/unknown", .source = "cloud:", .type = "fuse.rclone"},
+        {.path = "/home/test-other/Cloud", .source = "cloud:", .type = "fuse.rclone", .fuseOwner = user},
+        {.path = "/home/test/hidden", .source = "cloud:", .type = "fuse.rclone", .fuseOwner = user},
+        {.path = "/home/test/doc", .source = "portal", .type = "fuse.portal", .fuseOwner = user},
+        {.path = "/home/test/gvfs", .source = "gvfsd", .type = "fuse.gvfsd-fuse", .fuseOwner = user},
+        {.path = "/home/test/overmounted", .source = "cloud:", .type = "fuse.rclone", .fuseOwner = user},
         {.path = "/home/test/overmounted", .source = "overlay", .type = "tmpfs"},
-        {.path = "/home/test/alias", .source = "cloud:", .type = "fuse.rclone", .bind = true},
+        {.path = "/home/test/alias", .source = "cloud:", .type = "fuse.rclone", .bind = true, .fuseOwner = user},
     };
     std::vector<std::string> probed;
     luciole::annotateMountedDevices(
@@ -152,6 +158,10 @@ namespace {
     TEST_CHECK(std::ranges::count(mounts, true, &MountedFilesystem::homeFuse) == 2);
     TEST_CHECK(luciole::mountedFilesystemAt("/home/test/Cloud Drive", mounts)->homeFuse);
     TEST_CHECK(luciole::mountedFilesystemAt("/home/test/plain", mounts)->homeFuse);
+    TEST_CHECK(luciole::fuseMountOwner("rw,nosuid,nodev,relatime,user_id=1000,group_id=100") == 1000U);
+    TEST_CHECK(luciole::fuseMountOwner("rw,user_id=0") == 0U);
+    TEST_CHECK(!luciole::fuseMountOwner("rw,relatime") && !luciole::fuseMountOwner("user_id"));
+    TEST_CHECK(!luciole::fuseMountOwner("user_id=-1") && !luciole::fuseMountOwner("xuser_id=5,user_id=x"));
     TEST_CHECK(luciole::bindMount("/", "bind,rw"));
     TEST_CHECK(luciole::bindMount("", "rbind"));
     TEST_CHECK(!luciole::bindMount("", "rw"));

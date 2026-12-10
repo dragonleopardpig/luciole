@@ -8,6 +8,7 @@
 #include <mntent.h>
 #include <set>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace {
   // GUnixMountPoint omits fstab bind entries, and mountinfo cannot distinguish a whole-filesystem bind from its source.
@@ -51,11 +52,14 @@ namespace {
         && luciole::removableBlockDevice(block.st_rdev);
   }
 
+  // fusermount unmounts only its caller's own mounts; root's or another user's keep GIO's removal and its privileged
+  // fallback.
   bool homeFuseMount(const luciole::MountedFilesystem& entry, std::string_view home) {
     while (home.ends_with('/')) {
       home.remove_suffix(1);
     }
     return !home.empty()
+        && entry.fuseOwner == static_cast<std::uint32_t>(::getuid())
         && entry.path.size() > home.size() + 1
         && entry.path.starts_with(home)
         && entry.path[home.size()] == '/'

@@ -37,6 +37,8 @@ namespace luciole {
     std::string source;
     std::string type;
     bool bind = false;
+    // FUSE's user_id= option: the user who mounted it, the only one besides root whom fusermount lets unmount it.
+    std::optional<std::uint32_t> fuseOwner = std::nullopt;
     bool removable = false;
     bool removableFallback = false;
     bool homeFuse = false;
@@ -68,12 +70,15 @@ namespace luciole {
   bool sameMountSource(std::string_view left, std::string_view right);
   // A bind mount exposes a directory already reachable elsewhere; a btrfs subvolume mount also has a non-root root.
   bool bindMount(std::string_view root, std::string_view options);
+  // The numeric user_id= option FUSE reports for its mounts.
+  std::optional<std::uint32_t> fuseMountOwner(std::string_view options);
   std::vector<MountConfiguration> readFstabMounts();
   std::vector<MountConfiguration>
   mergeMountConfiguration(std::vector<MountConfiguration> result, std::span<const MountConfiguration> native);
   std::vector<ConfiguredFilesystem> readConfiguredFilesystems();
   std::vector<MountedFilesystem> readMountedFilesystems();
-  // Worker-only. Mark visible user FUSE mounts and probe block sources in /dev, without accessing mount targets.
+  // Worker-only. Mark visible FUSE mounts inside home that the current user owns, and probe block sources in /dev,
+  // without accessing mount targets.
   void annotateMountedDevices(
       std::span<MountedFilesystem> mounted, std::string_view home,
       const std::function<bool(const std::string&)>& probe = {}, const char* fstab = "/etc/fstab"
