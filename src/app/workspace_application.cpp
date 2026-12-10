@@ -529,6 +529,8 @@ bool WorkspaceApplication::running() {
     if (!live) {
       page->shutdown();
     } else if (!m_model.owner(id)) {
+      // The page of a closed tab or window stays for Reopen; its shells end now, as a terminal's do.
+      page->closeTerminal();
       for (auto& [window, host] : m_hosts) {
         if (host->surface.isRunning()) {
           (void)window;

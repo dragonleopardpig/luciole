@@ -348,6 +348,13 @@ void BrowserPage::shutdown() {
   m_transferController.cancelPaste();
   m_transferController.cancelExtraction();
   m_launcher.cancelApplications();
+  closeTerminal();
+}
+
+void BrowserPage::closeTerminal() {
+#ifdef LUCIOLE_EMBEDDED_TERMINAL
+  m_terminalPane.closeAll();
+#endif
 }
 
 void BrowserPage::jobChanged(OperationJob& job) {

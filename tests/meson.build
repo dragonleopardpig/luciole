@@ -102,6 +102,13 @@ test_table = [
   {'name': 'palette-file', 'deps': [ui_dep]},
   {'name': 'text-editor-view', 'deps': [ui_dep]},
 ]
+# The embedded terminal exists only with libghostty-vt; its checks run shells on a real PTY.
+if terminal_sources.length() > 0
+  test_table += [
+    {'name': 'terminal-view', 'deps': [ui_dep, fs_dep] + terminal_deps, 'env': ['G_DEBUG=fatal-warnings'],
+      'sources': files('../src/platform/terminal_pty.cpp', '../src/ui/controls/terminal_view.cpp')},
+  ]
+endif
 
 # Suites that publish through renameat2 flags run again as if on NFS or a FUSE filesystem that rejects them.
 rename_flags_unsupported = shared_module('rename-flags-unsupported',

@@ -134,6 +134,8 @@ public:
   // True while page-local work that outlives the window runs: launching, saving places or preferences, a paste.
   bool busy() const;
   void shutdown();
+  // Ends the embedded terminal's shells. A closed tab keeps its page for Reopen, but not its shells.
+  void closeTerminal();
   // OperationHub::Owner: hands the job to the controller of its kind.
   void jobChanged(OperationJob& job) override;
   void activityChanged() override { m_operations.markDirty(); }

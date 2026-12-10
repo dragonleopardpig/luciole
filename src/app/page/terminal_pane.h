@@ -24,6 +24,8 @@ namespace luciole {
     std::unique_ptr<Flex> build();
     bool open(const Location& location);
     bool hide();
+    // Ends every shell, for a page that left its window.
+    void closeAll();
     bool key(const KeyboardEvent& event);
     void setAvailableHeight(float height);
 

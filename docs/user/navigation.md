@@ -53,6 +53,8 @@ The **Parent Folder** toolbar button returns keyboard focus to the file view. Af
 
 Press `F4` to open or hide the embedded terminal in the active pane. Each split pane has its own shells. The terminal opens in the pane's current local folder, and reopening from another folder selects or starts a shell there. Drag the terminal's top edge to resize it.
 
+Closing a tab or window ends its shells; a reopened tab starts without them.
+
 The folder background menu offers **Open Terminal Here**. A folder's own menu offers **Open in Terminal** for that folder. Turn off **Embedded Terminal** in Settings to open the configured external terminal. [Terminal selection](opening-files.md)
 
 | Terminal action | Shortcut |

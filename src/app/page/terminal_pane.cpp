@@ -175,6 +175,20 @@ bool luciole::TerminalPane::add(std::string directory) {
   return true;
 }
 
+void luciole::TerminalPane::closeAll() {
+  if (m_tabs.empty()) {
+    return;
+  }
+  // Removing a view ends its shell.
+  for (const auto& tab : m_tabs) {
+    m_content->removeChild(tab.view);
+  }
+  m_tabs.clear();
+  m_index = 0;
+  m_panel->setVisible(false);
+  m_panel->setParticipatesInLayout(false);
+}
+
 luciole::TerminalView* luciole::TerminalPane::current() const {
   return m_tabs.empty() ? nullptr : m_tabs[m_index].view;
 }
