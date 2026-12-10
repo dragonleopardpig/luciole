@@ -13,6 +13,7 @@
 #include <fstream>
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #include <limits>
+#include <pango/pango.h>
 #include <print>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -232,6 +233,33 @@ namespace {
     const auto& paged = inspect("paged.html", "<p>First page</p>\f<p>Second page</p>\n", PreviewSource::Html);
     TEST_CHECK(markup(paged).contains("First page") && markup(paged).contains("Second page"));
     TEST_CHECK(!markup(paged).contains('\f') && !preview.snapshot().text.contains('\f'));
+
+    // A long code block is laid out over several labels, each far below the 500 lines a label shows, without losing a
+    // line. Tags open across a split close at its end and reopen in the next label.
+    std::string code = "<!doctype html><html><body><pre><code>";
+    for (int i = 0; i < 600; ++i) {
+      code += std::format("{}row {} &lt;tag&gt;\n{}", i == 100 ? "<b>" : "", i, i == 140 ? "</b>" : "");
+    }
+    code += "</code></pre><p>After the listing</p></body></html>";
+    const auto& listing = inspect("listing.html", code, PreviewSource::Html);
+    TEST_CHECK(!listing.truncated);
+    std::string listed;
+    std::size_t labels = 0;
+    for (const auto& block : listing.blocks) {
+      if (const auto* text = std::get_if<std::string>(&block)) {
+        ++labels;
+        TEST_CHECK(std::ranges::count(*text, '\n') < 200);
+        GError* error = nullptr;
+        TEST_CHECK(pango_parse_markup(text->c_str(), -1, 0, nullptr, nullptr, nullptr, &error));
+        g_clear_error(&error);
+        listed += *text + "\n";
+      }
+    }
+    TEST_CHECK(labels >= 5 && listed.contains("After the listing"));
+    for (int i = 0; i < 600; ++i) {
+      TEST_CHECK(listed.contains(std::format("row {} &lt;tag&gt;", i)));
+    }
+    TEST_CHECK(listed.contains("<tt><tt><b>row 120 "));
 
     const luciole::GString pandoc(g_find_program_in_path("pandoc"));
     const luciole::GString sandbox(g_find_program_in_path("bwrap"));

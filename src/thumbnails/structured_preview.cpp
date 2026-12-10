@@ -33,6 +33,11 @@ namespace {
   constexpr std::size_t kMaxAssetBytes = 2U * 1024U * 1024U;
   constexpr std::size_t kMaxAssets = 12;
   constexpr std::size_t kMaxBlocks = 160;
+  // A text label shows at most 500 lines, wrapped lines included. Long code is laid out over several labels, each
+  // ending after this many lines or bytes of markup; a longer line is split into pieces of at most kMaxPieceBytes.
+  constexpr std::size_t kMaxLabelLines = 120;
+  constexpr std::size_t kMaxLabelBytes = 4096;
+  constexpr std::size_t kMaxPieceBytes = 1024;
 
   std::string_view trim(std::string_view text) {
     const auto first = text.find_first_not_of(" \t\r\n");
@@ -499,6 +504,58 @@ namespace {
         m_result.blocks.emplace_back(std::move(m_markup));
         m_markup.clear();
       }
+      m_lines = 0;
+    }
+
+    void openTag(std::string_view tag) {
+      m_markup += '<';
+      m_markup += tag;
+      m_markup += '>';
+      m_open.push_back(tag);
+    }
+
+    void closeTag() {
+      m_markup += "</";
+      m_markup += m_open.back();
+      m_markup += '>';
+      m_open.pop_back();
+    }
+
+    // Ends the label inside a block: its open tags close here and reopen at the start of the next label.
+    bool splitLabel() {
+      if (m_result.blocks.size() >= kMaxBlocks) {
+        m_result.truncated = true;
+        return false;
+      }
+      if (m_markup.ends_with('\n')) {
+        m_markup.pop_back();
+      }
+      const auto open = m_open;
+      while (!m_open.empty()) {
+        closeTag();
+      }
+      flush();
+      for (const auto tag : open) {
+        openTag(tag);
+      }
+      return true;
+    }
+
+    void appendPreformatted(std::string_view text) {
+      while (!text.empty()) {
+        if (m_total + m_markup.size() >= kMaxMarkupBytes) {
+          m_result.truncated = true;
+          return;
+        }
+        if ((m_lines >= kMaxLabelLines || m_markup.size() >= kMaxLabelBytes) && !splitLabel()) {
+          return;
+        }
+        const auto end = text.find('\n');
+        const auto piece = utf8Prefix(text.substr(0, end == text.npos ? end : end + 1), kMaxPieceBytes);
+        m_markup += escape(piece);
+        m_lines += piece.ends_with('\n') ? 1 : 0;
+        text.remove_prefix(piece.size());
+      }
     }
 
     void newline() {
@@ -512,7 +569,7 @@ namespace {
 
     void appendText(std::string_view text) {
       if (m_preformatted) {
-        m_markup += escape(text);
+        appendPreformatted(text);
         return;
       }
       for (std::size_t i = 0; i < text.size();) {
@@ -618,9 +675,9 @@ namespace {
         m_markup += ")";
       } else if (tag == "msqrt" || tag == "mroot") {
         if (tag == "mroot" && second) {
-          m_markup += "<sup>";
+          openTag("sup");
           walk(second, depth + 1);
-          m_markup += "</sup>";
+          closeTag();
         }
         m_markup += "√(";
         if (tag == "mroot") {
@@ -632,13 +689,13 @@ namespace {
       } else if (second) {
         walk(first, depth + 1);
         const bool lower = tag != "msup" && tag != "mover";
-        m_markup += lower ? "<sub>" : "<sup>";
+        openTag(lower ? "sub" : "sup");
         walk(second, depth + 1);
-        m_markup += lower ? "</sub>" : "</sup>";
+        closeTag();
         if (third) {
-          m_markup += "<sup>";
+          openTag("sup");
           walk(third, depth + 1);
-          m_markup += "</sup>";
+          closeTag();
         }
       } else {
         children(node, depth);
@@ -749,18 +806,14 @@ namespace {
       const auto style = inlineStyle(tag);
       if (!style.empty()) {
         ++m_styles;
-        m_markup += "<";
-        m_markup += style;
-        m_markup += ">";
+        openTag(style);
       }
       const bool preformatted = m_preformatted;
       m_preformatted |= tag == "pre";
       children(node, depth);
       m_preformatted = preformatted;
       if (!style.empty()) {
-        m_markup += "</";
-        m_markup += style;
-        m_markup += ">";
+        closeTag();
         --m_styles;
       }
       if (block) {
@@ -775,6 +828,10 @@ namespace {
     Fd m_directory;
     GCancellable* m_cancel;
     std::string m_markup;
+    // Inline tags open at the end of m_markup, outermost first. Names point into the document or static strings.
+    std::vector<std::string_view> m_open;
+    // Preformatted lines in the current label.
+    std::size_t m_lines = 0;
     std::size_t m_total = 0;
     std::size_t m_assets = 0;
     unsigned m_styles = 0;
