@@ -186,7 +186,8 @@ struct luciole::TerminalView::State {
   RectNode* background;
   RectNode* cursor;
   bool dirty = true, selecting = false;
-  std::optional<GhosttyPointCoordinate> anchor;
+  // Follows its cell when output or the scrollback moves the text during a drag selection.
+  GhosttyPtr<GhosttyTrackedGridRef, ghostty_tracked_grid_ref_free> anchor{nullptr, ghostty_tracked_grid_ref_free};
   // Pressed buttons, indexed by GhosttyMouseButton, so motion reports carry the held button.
   std::array<bool, GHOSTTY_MOUSE_BUTTON_MIDDLE + 1> held{};
   float wheel = 0.0F;
@@ -334,6 +335,12 @@ struct luciole::TerminalView::State {
     };
   }
 
+  void startSelection(GhosttyPointCoordinate cell) {
+    GhosttyTrackedGridRef handle = nullptr;
+    const GhosttyPoint start{.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = cell}};
+    anchor.reset(ghostty_terminal_grid_ref_track(terminal.get(), start, &handle) == GHOSTTY_SUCCESS ? handle : nullptr);
+  }
+
   void select(GhosttyPointCoordinate cell, bool block) {
     if (!anchor) {
       return;
@@ -341,9 +348,8 @@ struct luciole::TerminalView::State {
     GhosttySelection selection{};
     selection.size = sizeof(selection);
     selection.rectangle = block;
-    const GhosttyPoint start{.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = *anchor}};
     const GhosttyPoint end{.tag = GHOSTTY_POINT_TAG_VIEWPORT, .value = {.coordinate = cell}};
-    if (ghostty_terminal_grid_ref(terminal.get(), start, &selection.start) == GHOSTTY_SUCCESS
+    if (ghostty_tracked_grid_ref_snapshot(anchor.get(), &selection.start) == GHOSTTY_SUCCESS
         && ghostty_terminal_grid_ref(terminal.get(), end, &selection.end) == GHOSTTY_SUCCESS) {
       ghostty_terminal_set(terminal.get(), GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
       repaint();
@@ -607,12 +613,13 @@ luciole::TerminalView::TerminalView(TextClipboard& clipboard, Actions actions)
       return;
     }
     if (event.pressed) {
-      state.anchor = state.cellAt(event);
+      state.startSelection(state.cellAt(event));
       state.selecting = true;
       ghostty_terminal_set(state.terminal.get(), GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
       state.repaint();
     } else {
       state.selecting = false;
+      state.anchor.reset();
     }
   });
   setOnMotion([this](const PointerData& event) {
@@ -626,6 +633,7 @@ luciole::TerminalView::TerminalView(TextClipboard& clipboard, Actions actions)
   setOnCancel([this] {
     auto& state = *m_state;
     state.selecting = false;
+    state.anchor.reset();
     state.held = {};
   });
   setOnAxisHandler([this](const PointerData& event) {

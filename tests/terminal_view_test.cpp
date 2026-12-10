@@ -299,6 +299,25 @@ namespace {
       TEST_CHECK(terminal.errors.empty());
     }
   }
+
+  // Output that scrolls the text during a drag selection must not move where the selection started.
+  void dragAnchorFollowsScrolledText() {
+    const auto directory = prepare("scroll", "scroll");
+    Harness terminal;
+    TEST_CHECK(terminal.view->start(directory));
+    TEST_CHECK(waitFor([] { return exists("ready"); }));
+    // Thirty lines and the cursor line leave a07 at the top, so row 3 holds a10.
+    terminal.press(0, 3, true);
+    terminal.key('x', 'x', 0);
+    TEST_CHECK(waitFor([] { return exists("scrolled"); }));
+    // Five more lines scrolled the text up by five rows: row 10 now holds a22.
+    terminal.move(2, 10);
+    terminal.press(2, 10, false);
+    terminal.key(XKB_KEY_C, 'C', KeyMod::Ctrl | KeyMod::Shift);
+    TEST_CHECK(terminal.clipboard.text.has_value());
+    TEST_CHECK(terminal.clipboard.text->starts_with("a10\n"));
+    TEST_CHECK(terminal.clipboard.text->ends_with("a21\na22"));
+  }
 } // namespace
 
 int main(int, char** argv) {
@@ -321,6 +340,7 @@ int main(int, char** argv) {
   sizeQueriesAreAnswered();
   symbolicLinkDirectoryMatches();
   startFailuresAreReported();
+  dragAnchorFollowsScrolledText();
   std::filesystem::remove_all(g_root);
   std::println("Terminal view checks passed");
   return 0;
