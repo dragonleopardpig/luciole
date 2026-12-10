@@ -375,6 +375,7 @@ namespace {
           P::ActivationMode, "activation_mode", [](S& s) -> auto& { return s.activationMode; }, {kActivationModes}
       ),
       describe(P::TypingMode, "typing_mode", [](S& s) -> auto& { return s.typingMode; }, {kTypingModes}),
+      describe(P::SearchContents, "search_contents", [](S& s) -> auto& { return s.searchContents; }),
       describe(P::DropAction, "drop_action", [](S& s) -> auto& { return s.dropAction; }, {kDropActions}),
       describe(P::AlwaysShowFullPath, "always_show_full_path", [](S& s) -> auto& { return s.alwaysShowFullPath; }),
       describe(

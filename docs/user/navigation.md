@@ -27,9 +27,16 @@ By default, typing while browsing starts a recursive filename search rooted in t
 
 In every view the text you typed is marked in each name, bold and in the accent colour, every time it occurs: `ot` marks both letters of `note1.txt`. A selected item keeps its own text colour with the match in bold. Case and accents are matched as the search matches them, so `STRASSE` marks `Straße`.
 
-Click the field next to the location bar or press `Ctrl+F` to use the same scope. Click the icon at the start of the field, or press `Ctrl+F` again, to switch the scope for the current pane. Clear the query or press `Escape` to return to the folder listing.
+Click the field next to the location bar or press `Ctrl+F` to use the same scope. Clear the query or press `Escape` to return to the folder listing.
 
-Hidden-file and backup-file visibility still apply. Search covers names only; there is no content search or index.
+Two ticks at the end of the field choose what typing searches. Each lights up while it is on:
+
+- **Subfolders** (stacked folders): on, typing searches this folder and all its subfolders; off, it looks in this folder only. The icon at the start of the field and a second `Ctrl+F` switch it too. It is the **When Typing** setting (**Search Subfolders** or **Filter Current Folder**), so the choice stays for every pane and window. With **Select Names**, the tick changes only the current pane.
+- **File Contents** (page): on, a file is also found when its text contains what you type, in this folder or, with **Subfolders** on, its subfolders too. It is **Settings → General → Search File Contents**, off by default, and stays for every pane and window.
+
+A content search reads text files the way name matching works, ignoring case and accents: `strasse` finds a file containing `Straße`. It skips binary files (a NUL byte in the first 8 KiB), links, special files and files over 64 MiB. Files on remote locations are read through their mount, which can be slow. There is no index: each search reads the files again, so a large folder tree takes a while, and results appear as they are found. Matching names are still marked bold; a file found by its text alone shows its name unmarked.
+
+Hidden-file and backup-file visibility still apply.
 
 Right-click a single search or filter result and choose **Show in Containing Folder** to leave the query, open its folder and select the item. This also works when the item is already in the current folder.
 

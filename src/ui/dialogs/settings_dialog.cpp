@@ -263,6 +263,7 @@ void SettingsDialog::addGeneralPage() {
        {i18n::tr("settings.typing-mode.select"), luciole::TypingMode::Typeahead}},
       i18n::tr("settings.typing-mode.hint")
   );
+  addBool(P::SearchContents, i18n::tr("settings.search-contents.label"), i18n::tr("settings.search-contents.hint"));
   addChoice(
       P::DropAction, i18n::tr("settings.drop-action.label"),
       {{i18n::tr("settings.option.automatic"), luciole::DropAction::Automatic},

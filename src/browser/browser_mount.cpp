@@ -41,7 +41,7 @@ void luciole::BrowserController::sessionChanged() {
     mountLocation(*snapshot.location);
     return;
   }
-  if (m_query.empty() || !m_searchRecursive) {
+  if (m_query.empty() || !searchJob()) {
     publish(snapshot);
   }
 }
@@ -83,7 +83,7 @@ void luciole::BrowserController::mountLocation(const Location& location, bool mo
           } else {
             m_session.refresh();
           }
-          if (!m_query.empty() && m_searchRecursive) {
+          if (!m_query.empty() && searchJob()) {
             startSearch();
           }
         }

@@ -1,8 +1,10 @@
 #include "event_loop/glib_poll_source.h"
+#include "fs/content_search.h"
 #include "fs/directory_session.h"
 #include "fs/entry_access.h"
 #include "fs/file_query.h"
 #include "fs/gio_interop.h"
+#include "fs/name_matching.h"
 #include "fs/native_listing.h"
 #include "fs/recursive_search.h"
 #include "test_check.h"
@@ -477,6 +479,72 @@ namespace {
     TEST_CHECK(retained.entries.size() < 151 && &retained.entries.front() == first);
     TEST_CHECK(complete.entries.size() == 151 && complete.entries.front().id == first->id);
     TEST_CHECK(first->location().nativePath().has_value());
+  }
+
+  // The search field's File Contents tick: text files holding the query are found as well as matching names.
+  void testContentSearch(Pump& pump) {
+    Fixture fixture;
+    const auto folded = [](const std::string& query) { return luciole::foldedDisplayText(query); };
+    const auto contains = [&](const std::string& name, const std::string& query) {
+      return luciole::fileContainsText((fixture.path / name).native(), folded(query));
+    };
+    fixture.write("notes.txt", "Meeting on Tuesday\nBudget: 42\n");
+    TEST_CHECK(contains("notes.txt", "budget") && contains("notes.txt", "TUESDAY") && !contains("notes.txt", "friday"));
+    // Text split across two reads is still found.
+    std::string large(64 * 1024 - 3, 'x');
+    large += "NEEDLE";
+    fixture.write("large.log", large);
+    TEST_CHECK(contains("large.log", "needle"));
+    fixture.write(
+        "unicode.md",
+        "Gr\xC3\xBC\xC3\x9F"
+        "e aus der Stra\xC3\x9F"
+        "e\n"
+    );
+    TEST_CHECK(
+        contains("unicode.md", "STRASSE")
+        && contains(
+            "unicode.md",
+            "gr\xC3\xBC\xC3\x9F"
+            "e"
+        )
+    );
+    // Binary files, links, special files and very large files are not read.
+    fixture.write("image.bin", std::string("PNG\0\0budget", 11));
+    TEST_CHECK(!contains("image.bin", "budget"));
+    fs::create_symlink(fixture.path / "notes.txt", fixture.path / "link.txt");
+    TEST_CHECK(!contains("link.txt", "budget"));
+    TEST_CHECK(::mkfifo((fixture.path / "pipe").c_str(), 0600) == 0 && !contains("pipe", "budget"));
+    {
+      std::ofstream huge(fixture.path / "huge.txt");
+      huge << "budget";
+    }
+    fs::resize_file(fixture.path / "huge.txt", luciole::kMaxContentSearchBytes + 1);
+    TEST_CHECK(!contains("huge.txt", "budget"));
+    TEST_CHECK(!contains("missing.txt", "budget") && !contains("notes.txt", ""));
+    const luciole::GioPtr<GCancellable> cancelled(g_cancellable_new());
+    g_cancellable_cancel(cancelled.get());
+    TEST_CHECK(!luciole::fileContainsText((fixture.path / "notes.txt").native(), folded("budget"), cancelled.get()));
+
+    // The search lists name matches and content matches, in subfolders or in this folder only.
+    fs::create_directories(fixture.path / "sub");
+    fixture.write("sub/report.txt", "quarterly BUDGET review");
+    fixture.write("budget-plan.ods", "spreadsheet");
+    fs::remove(fixture.path / "pipe");
+    const auto names = [&](bool recursive, bool contents) {
+      luciole::RecursiveSearch search;
+      search.start(fixture.location(), "budget", false, true, recursive, contents);
+      pump.until([&] { return search.snapshot().status != DirectoryStatus::Loading; });
+      std::vector<std::string> found;
+      for (const auto& entry : search.snapshot().entries) {
+        found.push_back(entry.name);
+      }
+      std::ranges::sort(found);
+      return found;
+    };
+    TEST_CHECK(names(true, false) == (std::vector<std::string>{"budget-plan.ods"}));
+    TEST_CHECK(names(true, true) == (std::vector<std::string>{"budget-plan.ods", "notes.txt", "report.txt"}));
+    TEST_CHECK(names(false, true) == (std::vector<std::string>{"budget-plan.ods", "notes.txt"}));
   }
 
   void testGenerationAndLifetime(Pump& pump) {
@@ -1275,6 +1343,7 @@ int main() {
     testIconsDropWithFolder(pump);
     testEnumerationAndMonitoring(pump);
     testSearchSnapshotOwnership(pump);
+    testContentSearch(pump);
     testGenerationAndLifetime(pump);
     testChangesDuringLoading(pump);
     testLateAdditionNotifications(pump, true);

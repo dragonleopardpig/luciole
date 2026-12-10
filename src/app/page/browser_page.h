@@ -331,6 +331,9 @@ private:
 
   void applySettings(const luciole::BrowserSettings& settings, bool force) override;
   void setSearchRecursive(bool recursive) override;
+  void chooseSearchSubfolders(bool recursive) override;
+  void chooseSearchContents(bool contents) override;
+  void setSearchContents(bool contents);
 
   void
   showDialog(std::unique_ptr<Flex> root, DialogWidth width, PopupDismiss dismiss = PopupDismiss::Explicit) override;

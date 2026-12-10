@@ -276,13 +276,16 @@ void luciole::BrowserController::loadVisit() {
   m_switchingSources = true;
   m_search.cancel();
   m_switchingSources = false;
-  if (query.empty() || !m_searchRecursive) {
+  if (query.empty() || !searchJob()) {
     m_session.open(destination);
   } else {
     // Browse metadata continues loading independently of the search projection.
     m_session.open(destination);
     m_searchActive = true;
-    m_search.start(destination, query, m_model.filter().showHidden, m_model.filter().showBackups);
+    m_search.start(
+        destination, query, m_model.filter().showHidden, m_model.filter().showBackups, m_searchRecursive,
+        m_searchContents
+    );
   }
 }
 void luciole::BrowserController::open(const Location& location) {
@@ -437,7 +440,7 @@ void luciole::BrowserController::refresh() {
   }
   m_mountAttempted = false;
   m_message.clear();
-  if (m_query.empty() || !m_searchRecursive) {
+  if (m_query.empty() || !searchJob()) {
     if (m_tree && m_query.empty()) {
       m_tree->refresh();
     }
@@ -454,7 +457,7 @@ void luciole::BrowserController::stop() {
   m_restoring = false;
   m_restoredViewport.reset();
   advanceContext();
-  if (m_query.empty() || !m_searchRecursive) {
+  if (m_query.empty() || !searchJob()) {
     m_session.cancel();
   } else {
     m_searchActive = false;
@@ -469,7 +472,7 @@ void luciole::BrowserController::toggleHidden() {
   auto filter = m_model.filter();
   filter.showHidden = !filter.showHidden;
   m_model.setFilter(std::move(filter));
-  if (!m_query.empty() && m_searchRecursive) {
+  if (!m_query.empty() && searchJob()) {
     refresh();
   }
 }
@@ -481,7 +484,7 @@ void luciole::BrowserController::setShowBackups(bool showBackups) {
   auto filter = m_model.filter();
   filter.showBackups = showBackups;
   m_model.setFilter(std::move(filter));
-  if (!m_query.empty() && m_searchRecursive) {
+  if (!m_query.empty() && searchJob()) {
     refresh();
   }
 }
@@ -491,12 +494,24 @@ void luciole::BrowserController::setSearchRecursive(bool recursive) {
     return;
   }
   m_searchRecursive = recursive;
+  searchScopeChanged();
+}
+
+void luciole::BrowserController::setSearchContents(bool contents) {
+  if (m_searchContents == contents) {
+    return;
+  }
+  m_searchContents = contents;
+  searchScopeChanged();
+}
+
+void luciole::BrowserController::searchScopeChanged() {
   m_restoring = false;
   m_restoredViewport.reset();
   advanceContext();
   m_searchActive = false;
   m_search.cancel();
-  if (recursive && !m_query.empty()) {
+  if (searchJob() && !m_query.empty()) {
     startSearch();
   } else {
     publish(m_session.snapshot());
@@ -505,7 +520,7 @@ void luciole::BrowserController::setSearchRecursive(bool recursive) {
 
 void luciole::BrowserController::applyQueryFilter() {
   auto filter = m_model.filter();
-  filter.text = m_searchRecursive ? std::string{} : m_query;
+  filter.text = searchJob() ? std::string{} : m_query;
   m_model.setFilter(std::move(filter));
 }
 
@@ -543,11 +558,14 @@ void luciole::BrowserController::scheduleSearch() {
 
 void luciole::BrowserController::startSearch() {
   cancelSearchTimeout();
-  if (!m_searchRecursive || m_query.empty() || !m_session.snapshot().location) {
+  if (!searchJob() || m_query.empty() || !m_session.snapshot().location) {
     return;
   }
   m_searchActive = true;
-  m_search.start(*m_session.snapshot().location, m_query, m_model.filter().showHidden, m_model.filter().showBackups);
+  m_search.start(
+      *m_session.snapshot().location, m_query, m_model.filter().showHidden, m_model.filter().showBackups,
+      m_searchRecursive, m_searchContents
+  );
 }
 
 void luciole::BrowserController::publishPendingSearch() {
@@ -572,7 +590,7 @@ void luciole::BrowserController::editSearchQuery(std::string text) {
   m_query = std::move(text);
   m_message.clear();
   m_search.cancel();
-  if (!m_searchRecursive) {
+  if (!searchJob()) {
     if (m_tree && (m_query.empty() || m_model.filter().text.empty())) {
       publish(m_session.snapshot());
     } else {
@@ -627,7 +645,7 @@ void luciole::BrowserController::setSearchQuery(std::string text) {
   m_searchActive = false;
   m_query = std::move(text);
   m_message.clear();
-  if (m_query.empty() || !m_searchRecursive) {
+  if (m_query.empty() || !searchJob()) {
     m_search.cancel();
     publish(m_session.snapshot());
   } else {
@@ -1316,6 +1334,7 @@ void luciole::BrowserController::duplicateFrom(BrowserController& source) {
   m_sortedForRecent = source.m_sortedForRecent;
   m_folderViews = source.m_folderViews;
   m_searchRecursive = source.m_searchRecursive;
+  m_searchContents = source.m_searchContents;
   m_history = source.m_history;
   m_historyIndex = source.m_historyIndex;
   m_publishing = true;

@@ -21,6 +21,8 @@ namespace luciole {
     SortOptions sort;
     ActivationMode activationMode = ActivationMode::DoubleClick;
     TypingMode typingMode = TypingMode::Search;
+    // Typing and search also find files whose text contains the query.
+    bool searchContents = false;
     DropAction dropAction = DropAction::Automatic;
     bool alwaysShowFullPath = false;
     bool singleClickLocationEdit = false;
@@ -118,6 +120,7 @@ namespace luciole {
   enum class BrowserPreferenceId : std::uint8_t {
     ActivationMode,
     TypingMode,
+    SearchContents,
     DropAction,
     AlwaysShowFullPath,
     SingleClickLocationEdit,
@@ -255,6 +258,7 @@ namespace luciole {
     static constexpr PreferenceKey<std::string> TerminalCommand{Id::TerminalCommand};
     static constexpr PreferenceKey<luciole::ActivationMode> ActivationMode{Id::ActivationMode};
     static constexpr PreferenceKey<luciole::TypingMode> TypingMode{Id::TypingMode};
+    static constexpr PreferenceKey<bool> SearchContents{Id::SearchContents};
     static constexpr PreferenceKey<luciole::DropAction> DropAction{Id::DropAction};
     static constexpr PreferenceKey<bool> AlwaysShowFullPath{Id::AlwaysShowFullPath};
     static constexpr PreferenceKey<bool> SingleClickLocationEdit{Id::SingleClickLocationEdit};

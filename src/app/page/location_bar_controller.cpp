@@ -169,6 +169,27 @@ std::unique_ptr<Flex> LocationBarController::buildSearchArea() {
                  });
                  input.setOnFocusLoss([this] { m_page.requestSync(); });
                }}
+      ),
+      // Ticks for what typing searches: subfolders, and file contents; each lights up while on.
+      ui::button(
+          {.out = &m_subfoldersButton,
+           .glyph = "folders",
+           .glyphSize = Style::baseGlyphSize,
+           .controlHeight = Style::controlHeightSm,
+           .variant = ButtonVariant::Ghost,
+           .paddingH = Style::spaceXs,
+           .onClick = [this] { toggleSearchScope(); },
+           .configure = [](Button& button) { button.inputArea()->setFocusable(false); }}
+      ),
+      ui::button(
+          {.out = &m_contentsButton,
+           .glyph = "file-text",
+           .glyphSize = Style::baseGlyphSize,
+           .controlHeight = Style::controlHeightSm,
+           .variant = ButtonVariant::Ghost,
+           .paddingH = Style::spaceXs,
+           .onClick = [this] { toggleSearchContents(); },
+           .configure = [](Button& button) { button.inputArea()->setFocusable(false); }}
       )
   );
   return searchArea;
@@ -393,15 +414,29 @@ void LocationBarController::sync() {
   syncAdministrator();
   m_location->setInvalid(m_locationInvalid);
   const bool recursive = m_page.browser().searchRecursive();
+  const bool contents = m_page.browser().searchContents();
   m_scopeButton->setGlyph(recursive ? "search" : "filter");
   m_scopeButton->setTooltip(
       recursive ? i18n::tr("location.search.recursive-tooltip") : i18n::tr("location.search.filter-tooltip")
   );
+  m_subfoldersButton->setSelected(recursive);
+  m_subfoldersButton->setTooltip(
+      recursive ? i18n::tr("location.search.subfolders-on") : i18n::tr("location.search.subfolders-off")
+  );
+  m_contentsButton->setSelected(contents);
+  m_contentsButton->setTooltip(
+      contents ? i18n::tr("location.search.contents-on") : i18n::tr("location.search.contents-off")
+  );
   m_filterInput->setPlaceholder(
-      recursive ? i18n::tr("location.search.recursive-placeholder") : i18n::tr("location.search.filter-placeholder")
+      contents        ? i18n::tr("location.search.contents-placeholder")
+          : recursive ? i18n::tr("location.search.recursive-placeholder")
+                      : i18n::tr("location.search.filter-placeholder")
   );
   m_filterInput->inputArea()->setTooltip(
-      recursive ? i18n::tr("location.search.recursive-hint") : i18n::tr("location.search.filter-hint")
+      contents && recursive ? i18n::tr("location.search.contents-hint")
+          : contents        ? i18n::tr("location.search.contents-folder-hint")
+          : recursive       ? i18n::tr("location.search.recursive-hint")
+                            : i18n::tr("location.search.filter-hint")
   );
   if (!m_filterInput->composing() && m_filterInput->value() != m_page.browser().searchQuery()) {
     m_filterInput->setValue(m_page.browser().searchQuery());
@@ -465,7 +500,10 @@ void LocationBarController::syncAdministrator() {
 
 void LocationBarController::prepareLayout() {
   syncAdministrator();
-  const float searchWidth = std::clamp(static_cast<float>(m_page.surface().width()) * 0.22F, 148.0F, 220.0F);
+  // The field's text keeps its room; the Subfolders and File Contents ticks add theirs.
+  const float ticksWidth = 2.0F * (Style::controlHeightSm + Style::spaceXs);
+  const float searchWidth =
+      std::clamp(static_cast<float>(m_page.surface().width()) * 0.22F, 148.0F, 220.0F) + ticksWidth;
   m_searchArea->setMinWidth(searchWidth);
   m_searchArea->setMaxWidth(searchWidth);
   if (m_breadcrumbsDirty && m_breadcrumbScroll->visible()) {
@@ -886,8 +924,12 @@ void LocationBarController::changeNameFilter(const std::string& text) {
   m_page.browser().editSearchQuery(text);
 }
 void LocationBarController::toggleSearchScope() {
-  m_page.resetFileView();
-  m_page.setSearchRecursive(!m_page.browser().searchRecursive());
+  m_page.chooseSearchSubfolders(!m_page.browser().searchRecursive());
+  m_page.requestSync();
+}
+
+void LocationBarController::toggleSearchContents() {
+  m_page.chooseSearchContents(!m_page.browser().searchContents());
   m_page.requestSync();
 }
 

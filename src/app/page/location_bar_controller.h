@@ -60,7 +60,9 @@ public:
   void openBreadcrumb(const luciole::Location& target) { breadcrumbClick(target); }
   void openFilter(bool selectAll = true, bool preserveTextInput = false);
   // Switches the search field between searching subfolders and filtering the current folder.
+  // The search field's ticks; each keeps the choice (see PageContext::chooseSearchSubfolders).
   void toggleSearchScope();
+  void toggleSearchContents();
   void clearCompletions();
   // Completes the edited location for a Tab press with `modifiers` that the window handles.
   bool completeOnTab(std::uint32_t modifiers);
@@ -132,6 +134,8 @@ private:
   Input* m_location = nullptr;
   Input* m_filterInput = nullptr;
   Button* m_scopeButton = nullptr;
+  Button* m_subfoldersButton = nullptr;
+  Button* m_contentsButton = nullptr;
   Flex* m_searchArea = nullptr;
   Flex* m_locationArea = nullptr;
   ScrollView* m_breadcrumbScroll = nullptr;

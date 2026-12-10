@@ -1171,12 +1171,19 @@
       "trashed-item": "Restore this item before opening it."
     },
     "search": {
+      "contents-folder-hint": "Search names and text in this folder only",
+      "contents-hint": "Search names and text in this folder and all subfolders",
+      "contents-off": "Searching names only: click to search file contents too",
+      "contents-on": "Searching file contents too: click to search names only",
+      "contents-placeholder": "Search names and text…",
       "filter-hint": "Filter names in the current folder only",
       "filter-placeholder": "Filter files…",
       "filter-tooltip": "Filtering the current folder: click to search subfolders",
       "recursive-hint": "Search names in this folder and all subfolders",
       "recursive-placeholder": "Search files…",
-      "recursive-tooltip": "Searching subfolders: click to filter the current folder only"
+      "recursive-tooltip": "Searching subfolders: click to filter the current folder only",
+      "subfolders-off": "This folder only: click to search subfolders too",
+      "subfolders-on": "Searching subfolders: click to search this folder only"
     },
     "selection": {
       "listing-unavailable": "The listing is not available for selection.",
@@ -2235,6 +2242,10 @@
       "no-results": "No settings match your search.",
       "placeholder": "Search settings",
       "title": "Settings - Search"
+    },
+    "search-contents": {
+      "hint": "Typing also finds files whose text contains what you type",
+      "label": "Search File Contents"
     },
     "section": {
       "appearance": "Appearance",

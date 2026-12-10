@@ -120,6 +120,44 @@ namespace {
     TEST_CHECK(visible(browser, "file~") && !visible(browser, ".hidden~"));
   }
 
+  // The search field's ticks: Subfolders off with File Contents on searches this folder's names and text; with both
+  // off typing filters the listing by name.
+  void testSearchTicks() {
+    Fixture fixture;
+    Pump pump;
+    BrowserController browser({}, false);
+    browser.open(Location::fromPath(fixture.path.native()));
+    pump.ready(browser);
+    const auto names = [&] {
+      std::vector<std::string> found;
+      for (const auto id : browser.model().rows()) {
+        found.push_back(browser.model().entry(id)->name);
+      }
+      std::ranges::sort(found);
+      return found;
+    };
+    browser.setSearchRecursive(false);
+    browser.setSearchQuery("fixture");
+    pump.ready(browser);
+    TEST_CHECK(names().empty() && !browser.searchResults());
+    browser.setSearchContents(true);
+    pump.ready(browser);
+    TEST_CHECK(browser.searchResults() && names() == (std::vector<std::string>{"file"}));
+    browser.setSearchRecursive(true);
+    pump.ready(browser);
+    TEST_CHECK(names() == (std::vector<std::string>{"file", "inside"}));
+    BrowserController duplicate({}, false);
+    duplicate.duplicateFrom(browser);
+    TEST_CHECK(duplicate.searchContents() && duplicate.searchRecursive());
+    browser.setSearchContents(false);
+    pump.ready(browser);
+    TEST_CHECK(names().empty());
+    browser.setSearchRecursive(false);
+    browser.setSearchQuery("fil");
+    pump.ready(browser);
+    TEST_CHECK(!browser.searchResults() && names() == (std::vector<std::string>{"file"}));
+  }
+
   void testActionContextsAndFileLinks() {
     Fixture fixture;
     Pump pump;
@@ -1323,6 +1361,7 @@ namespace {
 int main() {
   try {
     testActionContextsAndFileLinks();
+    testSearchTicks();
     testBrokenAndChainedLinks();
     testProviderShortcutNavigation();
     testDuplicatedTabs();

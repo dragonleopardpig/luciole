@@ -503,6 +503,22 @@ namespace {
     }
   }
 
+  // The search field's File Contents tick is kept as search_contents, off by default.
+  void testSearchContentsSetting() {
+    Fixture fixture;
+    fixture.write("config.toml", "[browser]\nsearch_contents = true\n");
+    luciole::ConfigService settings(fixture.paths());
+    TEST_CHECK(settings.reload() && settings.settings().browser.searchContents);
+    using P = luciole::BrowserPreference;
+    const std::array off{luciole::OverrideEdit{P::SearchContents, false}};
+    TEST_CHECK(settings.saveOverrides(off) == luciole::AtomicWriteState::Durable);
+    luciole::ConfigService restored(fixture.paths());
+    TEST_CHECK(restored.reload() && !restored.settings().browser.searchContents);
+    fixture.write("config.toml", "[browser]\nsearch_contents = 'yes'\n");
+    TEST_CHECK(!luciole::validateConfigFile(fixture.paths().base).empty());
+    TEST_CHECK(!luciole::BrowserSettings{}.searchContents);
+  }
+
   void testMillerParents() {
     Fixture fixture;
     luciole::ConfigService settings(fixture.paths());
@@ -2094,6 +2110,7 @@ int main() {
     testSingleWindowPreference();
     testMillerSettings();
     testMillerParents();
+    testSearchContentsSetting();
     testCenterTabs();
     testGrouping();
     testUnknownSettings();

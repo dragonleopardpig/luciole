@@ -105,7 +105,8 @@ All keys belong in `[browser]`. Dimensions are logical pixels. View, zoom, sorti
 | `background_opacity` | `1.0` | `0` (clear) to `1` (opaque) for the window background; menus and dialogs stay opaque |
 | `corner_radius_scale` | `1.0` | `0` (square) to `2` (extra rounded), scaling every corner radius. Applies live |
 | `activation_mode` | `"double_click"` | `"single_click"`, `"double_click"` |
-| `typing_mode` | `"search"` | `"search"` searches filenames recursively; `"filter"` filters the current folder only; `"typeahead"` selects names |
+| `typing_mode` | `"search"` | `"search"` searches filenames recursively; `"filter"` filters the current folder only; `"typeahead"` selects names. The search field's **Subfolders** tick sets `"search"` or `"filter"` |
+| `search_contents` | `false` | Typing and search also find text files containing the query; the search field's **File Contents** tick |
 | `drop_action` | `"automatic"` | `"automatic"` moves within the same mount and copies across mounts. `"menu"` opens a menu at the pointer, `"copy"` copies, and `"move"` moves. `Ctrl`, `Shift` and `Alt` take priority. |
 | `always_show_full_path` | `false` | Show the current folder's absolute path or location URI in an editable field. Applies live |
 | `single_click_location_edit` | `false` | When breadcrumbs are shown, edit the path with a single click on the current breadcrumb or unused space |

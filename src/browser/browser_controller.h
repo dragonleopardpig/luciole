@@ -99,6 +99,11 @@ namespace luciole {
     // Current-folder filtering projects the live listing; recursive search traverses descendants.
     void setSearchRecursive(bool recursive);
     bool searchRecursive() const { return m_searchRecursive; }
+    // Search reads file contents too; typing then runs a search even without subfolders.
+    void setSearchContents(bool contents);
+    bool searchContents() const { return m_searchContents; }
+    // The listing shows a search's results (subfolders or contents) rather than the folder filtered by name.
+    bool searchResults() const { return !m_query.empty() && searchJob(); }
     // Programmatic/history changes apply immediately; recursive editor changes use the trailing debounce.
     void setSearchQuery(std::string text);
     void editSearchQuery(std::string text);
@@ -165,6 +170,9 @@ namespace luciole {
     void startSearch();
     void publishPendingSearch();
     void applyQueryFilter();
+    // A search job runs for the query: subfolders or file contents are searched.
+    bool searchJob() const { return m_searchRecursive || m_searchContents; }
+    void searchScopeChanged();
     void updateMetadataPolicy();
     bool waitForVisitMetadata(std::function<void()> callback);
     // At most two concurrent walks for visible list rows; a finished walk only warms the cache.
@@ -247,6 +255,7 @@ namespace luciole {
     bool m_searchComposing = false;
     bool m_searchActive = false;
     bool m_searchRecursive = true;
+    bool m_searchContents = false;
     std::uint64_t m_revision = 0;
     std::uint64_t m_contextSerial = 0;
     struct Reference {

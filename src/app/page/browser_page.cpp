@@ -171,6 +171,7 @@ BrowserPage::BrowserPage(
   m_activationMode = settings.activationMode;
   m_fileKeys.setTypingMode(settings.typingMode);
   m_browser.setSearchRecursive(settings.typingMode != luciole::TypingMode::Filter);
+  m_browser.setSearchContents(settings.searchContents);
   m_browser.setChangedCallback([this] {
     m_browserDirty = true;
     if (const auto& snapshot = m_browser.model().snapshot(); snapshot.status == luciole::DirectoryStatus::Ready) {
@@ -435,8 +436,7 @@ void BrowserPage::leaveDrive(const luciole::Location& root) {
     const auto& location = controller.model().snapshot().location;
     return location
         && (inside(*location)
-            || (controller.searchRecursive()
-                && !controller.searchQuery().empty()
+            || (controller.searchResults()
                 && root.uri().starts_with(location->uri() + (location->uri().ends_with('/') ? "" : "/"))));
   };
   if (affected(m_browser)
@@ -2419,6 +2419,30 @@ void BrowserPage::setSearchRecursive(bool recursive) {
   }
 }
 
+void BrowserPage::setSearchContents(bool contents) {
+  m_browser.setSearchContents(contents);
+  for (const auto& column : m_miller.columns()) {
+    column->browser->setSearchContents(contents);
+  }
+}
+
+void BrowserPage::chooseSearchSubfolders(bool recursive) {
+  resetFileView();
+  setSearchRecursive(recursive);
+  if (m_savedSettings.typingMode != luciole::TypingMode::Typeahead) {
+    m_preferences.submit(
+        {{luciole::BrowserPreference::TypingMode,
+          recursive ? luciole::TypingMode::Search : luciole::TypingMode::Filter}}
+    );
+  }
+}
+
+void BrowserPage::chooseSearchContents(bool contents) {
+  resetFileView();
+  setSearchContents(contents);
+  m_preferences.submit({{luciole::BrowserPreference::SearchContents, contents}});
+}
+
 void BrowserPage::setEntryFilter(const luciole::DirectoryModel::EntryFilter& filter) {
   m_browser.model().setEntryFilter(filter);
   for (const auto& column : m_miller.columns()) {
@@ -2519,6 +2543,9 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
     for (auto* adapter : {&m_listAdapter, &m_gridAdapter}) {
       adapter->setActivationMode(m_activationMode);
     }
+  }
+  if (force || before.searchContents != settings.searchContents) {
+    setSearchContents(settings.searchContents);
   }
   if (m_body && (force || before.backgroundOpacity != settings.backgroundOpacity)) {
     m_body->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(settings.backgroundOpacity)));
@@ -2736,8 +2763,7 @@ void BrowserPage::applyViewMode() {
 
 float BrowserPage::gridHeight() const {
   const auto& location = browser().model().snapshot().location;
-  const bool context = (browser().searchRecursive() && !browser().searchQuery().empty())
-      || (location && (location->isTrash() || location->isRecent()));
+  const bool context = browser().searchResults() || (location && (location->isTrash() || location->isRecent()));
   if (m_viewMode == luciole::ViewMode::Compact) {
     auto& renderer = m_surface->renderTarget().renderer();
     const float textHeight = renderer.fontRowExtent(Style::fontSizeBody);
