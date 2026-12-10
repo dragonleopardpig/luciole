@@ -272,6 +272,33 @@ namespace {
     TEST_CHECK(!terminal.view->inDirectory(directory.native()));
     TEST_CHECK(!terminal.view->inDirectory((directory / "gone").native()));
   }
+
+  // A shell that cannot start ends at once, like one the user exited. The pane closes it either way, so the failure
+  // must reach the window as an error.
+  void startFailuresAreReported() {
+    {
+      const auto directory = prepare("missing-shell", "idle");
+      g_setenv("SHELL", (directory / "no-such-shell").c_str(), TRUE);
+      Harness terminal;
+      TEST_CHECK(terminal.view->start(directory));
+      TEST_CHECK(waitFor([&] { return terminal.exited; }));
+      TEST_CHECK(terminal.errors == std::vector{i18n::tr("terminal.error.start")});
+    }
+    {
+      const auto directory = prepare("missing-directory", "idle");
+      Harness terminal;
+      TEST_CHECK(terminal.view->start(directory / "gone"));
+      TEST_CHECK(waitFor([&] { return terminal.exited; }));
+      TEST_CHECK(terminal.errors == std::vector{i18n::tr("terminal.error.start")});
+    }
+    {
+      const auto directory = prepare("clean-exit", "exit");
+      Harness terminal;
+      TEST_CHECK(terminal.view->start(directory));
+      TEST_CHECK(waitFor([&] { return terminal.exited; }));
+      TEST_CHECK(terminal.errors.empty());
+    }
+  }
 } // namespace
 
 int main(int, char** argv) {
@@ -293,6 +320,7 @@ int main(int, char** argv) {
   dragsReportTheHeldButton();
   sizeQueriesAreAnswered();
   symbolicLinkDirectoryMatches();
+  startFailuresAreReported();
   std::filesystem::remove_all(g_root);
   std::println("Terminal view checks passed");
   return 0;

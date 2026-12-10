@@ -201,7 +201,12 @@ struct luciole::TerminalView::State {
               ghostty_terminal_vt_write(terminal.get(), data.data(), data.size());
               repaint();
             },
-            this->actions.exited
+            [this](bool started) {
+              if (!started) {
+                this->actions.error(i18n::tr("terminal.error.start"));
+              }
+              this->actions.exited();
+            }
         ) {
     GhosttyTerminal handle = nullptr;
     ghostty_terminal_new(nullptr, &handle, size.columns, size.rows);

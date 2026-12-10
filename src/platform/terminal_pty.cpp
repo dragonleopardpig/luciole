@@ -46,11 +46,18 @@ struct luciole::TerminalPty::Child {
   TerminalPty* owner;
   GPid pid;
   Fd pidfd;
+  // Read end of a close-on-exec pipe: the child writes errno here only when chdir or execve fails.
+  Fd status;
   unsigned hangupTimeout = 0;
+
+  [[nodiscard]] bool started() const {
+    int error = 0;
+    return !status.valid() || ::read(status.get(), &error, sizeof(error)) != sizeof(error);
+  }
 };
 
 luciole::TerminalPty::TerminalPty(
-    std::function<void(std::span<const std::uint8_t>)> output, std::function<void()> exited
+    std::function<void(std::span<const std::uint8_t>)> output, std::function<void(bool started)> exited
 )
     : m_output(std::move(output)), m_exited(std::move(exited)) {}
 
@@ -69,30 +76,47 @@ bool luciole::TerminalPty::start(const std::string& directory, TerminalSize size
   auto* argv = args.data();
   auto* environment = env.get();
   const auto geometry = windowSize(size);
+  // A shell that cannot start exits at once, like one the user ended, so the child reports the failure here.
+  std::array<int, 2> statusPipe{-1, -1};
+  if (pipe2(statusPipe.data(), O_CLOEXEC | O_NONBLOCK) != 0) {
+    return false;
+  }
+  Fd status(statusPipe[0]), statusWrite(statusPipe[1]);
+  // Descriptors 0-2 become the terminal in the child; a pipe there cannot report.
+  const int report = statusWrite.get() > STDERR_FILENO ? statusWrite.get() : -1;
   int master = -1;
   const auto pid = forkpty(&master, nullptr, nullptr, &geometry);
   if (pid == 0) {
     // The application has worker threads. Use async-signal-safe operations until exec.
-    closefrom(3);
+    if (report < 0) {
+      closefrom(3);
+    } else {
+      if (report > 3) {
+        (void)close_range(3, static_cast<unsigned>(report) - 1, 0);
+      }
+      (void)close_range(static_cast<unsigned>(report) + 1, ~0U, 0);
+    }
     sigset_t signals;
     sigemptyset(&signals);
     sigprocmask(SIG_SETMASK, &signals, nullptr);
     for (int signalNumber = 1; signalNumber < NSIG; ++signalNumber) {
       signal(signalNumber, SIG_DFL);
     }
-    if (chdir(path) != 0) {
-      constexpr std::string_view error = "Could not enter the terminal directory.\r\n";
-      [[maybe_unused]] const auto written = ::write(STDERR_FILENO, error.data(), error.size());
-      _exit(126);
+    if (chdir(path) == 0) {
+      execve(executable, argv, environment);
     }
-    execve(executable, argv, environment);
+    if (report >= 0) {
+      const int error = errno;
+      [[maybe_unused]] const auto written = ::write(report, &error, sizeof(error));
+    }
     _exit(127);
   }
+  statusWrite.close();
   if (pid < 0) {
     return false;
   }
   m_fd = Fd(master);
-  m_child = new Child{this, pid, Fd(static_cast<int>(syscall(SYS_pidfd_open, pid, 0)))};
+  m_child = new Child{this, pid, Fd(static_cast<int>(syscall(SYS_pidfd_open, pid, 0))), std::move(status)};
   g_child_watch_add_full(
       G_PRIORITY_DEFAULT, pid,
       [](GPid pid, gint, gpointer data) {
@@ -101,7 +125,7 @@ bool luciole::TerminalPty::start(const std::string& directory, TerminalSize size
           owner->m_child = nullptr;
           owner->readReady();
           owner->closeTransport();
-          owner->m_exited();
+          owner->m_exited(child.started());
         }
         g_spawn_close_pid(pid);
       },

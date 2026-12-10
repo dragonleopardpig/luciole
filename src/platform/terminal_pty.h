@@ -17,7 +17,8 @@ namespace luciole {
   // Main-loop PTY transport. The child watch owns reaping even if the pane closes first.
   class TerminalPty {
   public:
-    TerminalPty(std::function<void(std::span<const std::uint8_t>)> output, std::function<void()> exited);
+    // `exited` learns whether the shell ran: false when it could not enter the directory or be executed.
+    TerminalPty(std::function<void(std::span<const std::uint8_t>)> output, std::function<void(bool started)> exited);
     ~TerminalPty();
     bool start(const std::string& directory, TerminalSize size);
     void resize(TerminalSize size);
@@ -35,7 +36,7 @@ namespace luciole {
     void closeTransport();
 
     std::function<void(std::span<const std::uint8_t>)> m_output;
-    std::function<void()> m_exited;
+    std::function<void(bool)> m_exited;
     Fd m_fd;
     Child* m_child = nullptr;
     unsigned m_readSource = 0, m_writeSource = 0;
