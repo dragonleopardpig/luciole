@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "operations/create_service.h"
 #include "operations/creation_stage.h"
+#include "operations/history_ledger.h"
 #include "operations/history_mount.h"
 
 #include <array>
@@ -80,22 +81,26 @@ namespace {
   ) {
     const auto parent = currentParent(destination, proof.parent.get());
     const auto name = *destination.basename();
-    requireRevision(proof.item.get(), proof.stamp);
-    if (!luciole::sameFileRevision(namedStamp(parent.get(), name), proof.stamp)) {
+    // Later history entries may have renamed the item or changed the new folder's entries, and been undone since.
+    const auto current = luciole::statFd(proof.item.get());
+    if (!luciole::history::sameRevision(proof.stamp, current)) {
+      luciole::throwFileError(FileErrorKind::Changed, i18n::tr("create.history.item-changed"));
+    }
+    if (!luciole::sameFileRevision(namedStamp(parent.get(), name), current)) {
       luciole::throwFileError(FileErrorKind::Changed, i18n::tr("create.history.item-replaced"));
     }
     checkCancelled(token);
     luciole::CreationStage stage(parent.get(), false);
     stage.adopt(luciole::checkedFd(::fcntl(proof.item.get(), F_DUPFD_CLOEXEC, 0)));
     (void)currentParent(destination, parent.get());
-    requireRevision(proof.item.get(), proof.stamp);
+    requireRevision(proof.item.get(), current);
     checkCancelled(token);
     if (luciole::renameNoReplace(parent.get(), name.c_str(), stage.fd(), "item") != 0) {
       luciole::throwErrno(errno);
     }
     try {
       const auto moved = luciole::statFd(proof.item.get());
-      auto expected = proof.stamp;
+      auto expected = current;
       expected.st_ctim = moved.st_ctim;
       if (!luciole::sameFileRevision(expected, moved)
           || !luciole::sameFileRevision(moved, namedStamp(stage.fd(), "item"))) {
@@ -118,8 +123,10 @@ namespace {
       }
       return {.receipt = {}, .error = std::move(error), .applied = false, .removed = !restored, .retireHistory = true};
     }
+    luciole::history::noteRemoved(current);
     auto inverse = captureInverse(kind, destination, parent.get(), proof.item.get(), true);
     auto error = cleanup(stage);
+    luciole::history::noteRevisionOf(parent.get());
     return {
         .receipt = error ? nullptr : std::move(inverse),
         .error = std::move(error),
@@ -127,6 +134,13 @@ namespace {
         .removed = true,
         .retireHistory = false
     };
+  }
+  // Lets receipts recorded for the removed item follow the one Redo created in its place.
+  void noteRecreated(const struct stat& removed, int item) {
+    struct stat created{};
+    if (::fstat(item, &created) == 0) {
+      luciole::history::noteRecreated(removed, created);
+    }
   }
   std::string symlinkText(int item) {
     std::array<char, 8192> buffer{};
@@ -165,13 +179,10 @@ namespace {
         if (::chmod(("/proc/self/fd/" + std::to_string(item.get())).c_str(), proof.stamp.st_mode & 07777) != 0) {
           luciole::throwErrno(errno);
         }
-        return {
-            .receipt = captureInverse(kind, destination, parent.get(), item.get(), false),
-            .error = {},
-            .applied = true,
-            .removed = false,
-            .retireHistory = false
-        };
+        auto inverse = captureInverse(kind, destination, parent.get(), item.get(), false);
+        noteRecreated(proof.stamp, item.get());
+        luciole::history::noteRevisionOf(parent.get());
+        return {.receipt = std::move(inverse), .error = {}, .applied = true, .removed = false, .retireHistory = false};
       } catch (const std::exception&) {
         auto error = luciole::currentFileError();
         error.message = i18n::tr("create.history.mode-not-restored", "error", error.message);
@@ -229,7 +240,11 @@ namespace {
       return {.receipt = {}, .error = std::move(error), .applied = false, .removed = false, .retireHistory = linked};
     }
     auto inverse = captureInverse(kind, destination, parent.get(), stage.item(), false);
+    if (kind != K::HardLink) {
+      noteRecreated(proof.stamp, stage.item());
+    }
     auto error = cleanup(stage);
+    luciole::history::noteRevisionOf(parent.get());
     return {
         .receipt = error ? nullptr : std::move(inverse),
         .error = std::move(error),
@@ -253,6 +268,9 @@ luciole::CreateReceipt::capture(CreateKind kind, const Location& destination, in
   const auto stamp = statFd(item);
   if (!removed && !sameFileRevision(stamp, namedStamp(parent, *destination.basename()))) {
     throwFileError(FileErrorKind::Changed, i18n::tr("create.history.changed-early"));
+  }
+  if (!removed) {
+    history::noteRevision(stamp);
   }
   if ((kind == CreateKind::Folder && !S_ISDIR(stamp.st_mode))
       || ((kind == CreateKind::EmptyFile

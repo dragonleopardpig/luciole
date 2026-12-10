@@ -6,6 +6,7 @@
 #include "i18n/i18n.h"
 #include "operations/copy_receipt.h"
 #include "operations/creation_stage.h"
+#include "operations/history_ledger.h"
 #include "operations/history_mount.h"
 #include "operations/history_revisions.h"
 #include "operations/move_receipt.h"
@@ -196,6 +197,22 @@ namespace {
       }
     }
     return result;
+  }
+  // A Redo may have recreated a recorded folder, such as a new folder that an earlier Undo removed. Bind the
+  // folder that Redo created, unchanged since; anything else at that path still fails validation.
+  void followRecreated(Binding& binding) {
+    if (!binding.native.valid()) {
+      return;
+    }
+    Fd current(::open(binding.location.nativePath()->c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+    struct stat held{}, now{};
+    if (current.valid()
+        && ::fstat(binding.native.get(), &held) == 0
+        && ::fstat(current.get(), &now) == 0
+        && !sameIdentity(held, now)
+        && history::recreated(held, now)) {
+      binding.native = std::move(current);
+    }
   }
   void validate(const Binding& binding, const CancelToken& token) {
     ph::check(token);
@@ -1022,6 +1039,9 @@ luciole::OperationHistory::State::Reply luciole::OperationHistory::State::revers
     if (version != generation) {
       throwFileError(FileErrorKind::Changed, i18n::tr("jobs.history.stale"));
     }
+    for (auto& binding : bindings) {
+      followRecreated(binding);
+    }
     validateAll(cancel);
     OperationHistory next(action, cancel);
     next.m_state->revisions = revisions;
@@ -1201,6 +1221,14 @@ luciole::OperationHistory::State::Reply luciole::OperationHistory::State::revers
         incompleteEffect = false;
       }
       next.m_state->finish();
+    }
+    // Earlier history entries may record these folders; this replay explains their changed entries.
+    for (const auto* list : {&bindings, &next.m_state->bindings}) {
+      for (const auto& binding : *list) {
+        if (binding.native.valid()) {
+          history::noteRevisionOf(binding.native.get());
+        }
+      }
     }
     ++generation;
     reply.inverse = next.m_state;

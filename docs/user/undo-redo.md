@@ -32,6 +32,8 @@ Undo checks everything before it changes anything. It is refused when:
 
 If undoing a move to Trash stops partway, the restored items stay and Undo again restores the rest. Emptying Trash from another application, or changing an item there, ends its undo.
 
+Later operations that Luciole recorded on the same item, and their Undo and Redo, do not count as changes. After you name a new folder inline (Create, then Rename) or copy files into it, Undo steps back through each operation and removes the folder last; Redo recreates the folder and repeats the later operations on it. A change from another application after Luciole's last operation on the item still refuses the entry, even a permission change that restores the old mode.
+
 Merely reading a file does not count as a change. An undone folder merge removes only the items that were transferred; existing folders and other files stay.
 
 > [!WARNING]

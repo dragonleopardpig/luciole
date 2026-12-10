@@ -4,6 +4,7 @@
 #include "fs/gio_ptr.h"
 #include "fs/posix_fd.h"
 #include "i18n/i18n.h"
+#include "operations/history_ledger.h"
 #include "operations/history_mount.h"
 
 #include <algorithm>
@@ -174,6 +175,11 @@ luciole::TrashRecord luciole::TrashReceipt::restore(const TrashRecord& record, b
       != 0) {
     throwErrno(errno);
   }
+  // Earlier history entries may record the item or its folder; this restore explains their changes.
+  if (struct stat item{}; ::fstatat(paths.parent.get(), paths.originalName.c_str(), &item, AT_SYMLINK_NOFOLLOW) == 0) {
+    history::noteRevision(item);
+  }
+  history::noteRevisionOf(paths.parent.get());
   cleanupFailed = ::unlink(record.infoPath.c_str()) != 0 && errno != ENOENT;
   auto restored = record;
   restored.trashedPath.clear();

@@ -148,12 +148,28 @@ namespace {
     workspace.replay(true);
     TEST_CHECK(fixture.exists("e") && !workspace.hub.canRedo());
   }
+  // Undoing the move to Trash of a new file leaves its creation undoable.
+  void createdThenTrashed(const Fixture& fixture, Workspace& workspace) {
+    const auto job = workspace.hub.create<luciole::CreateService>(workspace.page);
+    auto& create = job->service<luciole::CreateService>();
+    TEST_CHECK(create.prepare(luciole::Location::fromPath(fixture.root.native()), luciole::CreateKind::EmptyFile));
+    workspace.until([&] { return !job->running(); });
+    TEST_CHECK(create.create("made"));
+    workspace.idle();
+    workspace.trash({fixture.at("made")});
+    TEST_CHECK(!fixture.exists("made"));
+    workspace.replay(false);
+    TEST_CHECK(fixture.exists("made") && workspace.hub.historyLabel(false) == "Undo Create File");
+    workspace.replay(false);
+    TEST_CHECK(!fixture.exists("made") && !workspace.hub.canUndo() && workspace.hub.canRedo());
+  }
 } // namespace
 
 int main() {
   try {
     const Fixture fixture;
-    for (const auto run : {undoAndRedo, retiresWhenTrashIsEmptied, retiresWithItsDrive, mixedHistory}) {
+    for (const auto run :
+         {undoAndRedo, retiresWhenTrashIsEmptied, retiresWithItsDrive, mixedHistory, createdThenTrashed}) {
       Workspace workspace;
       run(fixture, workspace);
     }

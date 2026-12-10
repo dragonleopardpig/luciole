@@ -1674,6 +1674,133 @@ namespace {
     TEST_CHECK(!fs::exists(fixture.root / "before.txt") && fs::exists(fixture.root / "after.txt"));
     TEST_CHECK(workspace.hub.canUndo());
   }
+  // Several history entries for one item: a later entry renames it or changes its folder, and stepping back
+  // through Undo and forward through Redo replays every entry. Outside changes still refuse an entry.
+  struct SameItemHistory {
+    Pump& pump;
+    Fixture fixture;
+    Workspace workspace;
+    explicit SameItemHistory(Pump& events) : pump(events) {}
+    void idle() {
+      pump.until([&] { return !workspace.hub.busy(); });
+    }
+    void replay(bool redo) {
+      TEST_CHECK(workspace.hub.replayHistory(workspace.page, redo));
+      idle();
+    }
+    // Inline New Folder or New File, as the page creates it before the name is typed.
+    fs::path create(luciole::CreateKind kind) {
+      auto job = workspace.hub.create<luciole::CreateService>(workspace.page);
+      auto& service = job->service<luciole::CreateService>();
+      TEST_CHECK(service.prepare(fixture.at("destination"), kind));
+      pump.until([&] { return !service.busy(); });
+      TEST_CHECK(service.createAvailable(kind == luciole::CreateKind::Folder ? "New Folder" : "New File"));
+      idle();
+      TEST_CHECK(service.snapshot().status == luciole::CreateStatus::Succeeded);
+      return *service.snapshot().destination->nativePath();
+    }
+    void rename(const fs::path& item, const std::string& name) {
+      auto job = workspace.hub.create<luciole::RenameService>(workspace.page);
+      auto& service = job->service<luciole::RenameService>();
+      TEST_CHECK(service.prepare(luciole::Location::fromPath(item.native())));
+      pump.until([&] { return !service.busy(); });
+      TEST_CHECK(service.rename(name));
+      idle();
+      TEST_CHECK(service.snapshot().status == luciole::RenameStatus::Succeeded);
+    }
+    void copy(const std::string& source, const fs::path& folder) {
+      auto job = workspace.hub.create<luciole::TransferService>(workspace.page);
+      TEST_CHECK(job->service<luciole::TransferService>().start(
+          {{fixture.at(source)}, luciole::Location::fromPath(folder.native()), luciole::TransferAction::Copy}
+      ));
+      idle();
+      TEST_CHECK(std::ranges::none_of(job->service<luciole::TransferService>().results(), [](const auto& result) {
+        return result.error.has_value();
+      }));
+    }
+    bool empty() const { return fs::is_empty(fixture.root / "destination"); }
+  };
+  void sameItemHistory(Pump& pump) {
+    using luciole::CreateKind;
+    for (const auto kind : {CreateKind::Folder, CreateKind::EmptyFile}) {
+      // New Folder, type "Project" and Enter, then Ctrl+Z, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Shift+Z.
+      SameItemHistory history(pump);
+      const auto created = history.create(kind);
+      const auto renamed = created.parent_path() / "Project";
+      history.rename(created, "Project");
+      history.replay(false);
+      TEST_CHECK(fs::exists(created) && !fs::exists(renamed));
+      TEST_CHECK(
+          history.workspace.hub.historyLabel(false)
+          == (kind == CreateKind::Folder ? "Undo Create Folder" : "Undo Create File")
+      );
+      history.replay(false);
+      TEST_CHECK(history.empty() && !history.workspace.hub.canUndo());
+      TEST_CHECK(history.workspace.hub.canRedo() && history.workspace.hub.historyLabel(true) != "Redo Rename");
+      history.replay(true);
+      TEST_CHECK(fs::exists(created) && history.workspace.hub.historyLabel(true) == "Redo Rename");
+      history.replay(true);
+      TEST_CHECK(fs::exists(renamed) && !fs::exists(created) && !history.workspace.hub.canRedo());
+      TEST_CHECK(kind == CreateKind::Folder ? fs::is_directory(renamed) : fs::is_regular_file(renamed));
+      // The chain holds after Redo recreated the item under a new identity.
+      history.replay(false);
+      history.replay(false);
+      TEST_CHECK(history.empty() && !history.workspace.hub.canUndo() && history.workspace.hub.canRedo());
+    }
+    {
+      // New Folder, copy a file into it, then Ctrl+Z, Ctrl+Z, Ctrl+Shift+Z, Ctrl+Shift+Z.
+      SameItemHistory history(pump);
+      history.fixture.write("a");
+      const auto folder = history.create(CreateKind::Folder);
+      history.copy("a", folder);
+      TEST_CHECK(fs::exists(folder / "a"));
+      history.replay(false);
+      TEST_CHECK(fs::is_empty(folder) && history.workspace.hub.historyLabel(false) == "Undo Create Folder");
+      history.replay(false);
+      TEST_CHECK(history.empty() && !history.workspace.hub.canUndo() && history.workspace.hub.canRedo());
+      history.replay(true);
+      history.replay(true);
+      TEST_CHECK(fs::is_regular_file(folder / "a") && !history.workspace.hub.canRedo());
+      history.replay(false);
+      history.replay(false);
+      TEST_CHECK(history.empty() && fs::exists(history.fixture.root / "a"));
+    }
+    {
+      // Text typed into the new file elsewhere after the rename was undone keeps it.
+      SameItemHistory history(pump);
+      const auto created = history.create(CreateKind::EmptyFile);
+      history.rename(created, "notes.txt");
+      history.replay(false);
+      std::ofstream(created) << "typed elsewhere";
+      history.replay(false);
+      TEST_CHECK(fs::file_size(created) == 15 && !history.workspace.hub.canUndo());
+    }
+    {
+      // So does a permission change, even one that restores the old mode and only moves the change time.
+      SameItemHistory history(pump);
+      const auto created = history.create(CreateKind::Folder);
+      history.rename(created, "Project");
+      history.replay(false);
+      const auto mode = fs::status(created).permissions();
+      fs::permissions(created, fs::perms::owner_all);
+      fs::permissions(created, mode);
+      history.replay(false);
+      TEST_CHECK(fs::is_directory(created) && !history.workspace.hub.canUndo());
+    }
+    {
+      // A Redo that recreated the folder does not adopt a folder someone else put in its place.
+      SameItemHistory history(pump);
+      const auto created = history.create(CreateKind::Folder);
+      history.rename(created, "Project");
+      history.replay(false);
+      history.replay(false);
+      history.replay(true);
+      TEST_CHECK(fs::remove(created) && fs::create_directory(created));
+      history.replay(true);
+      TEST_CHECK(fs::is_directory(created) && !fs::exists(created.parent_path() / "Project"));
+      TEST_CHECK(!history.workspace.hub.canRedo());
+    }
+  }
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1719,5 +1846,6 @@ int main(int argc, char** argv) {
   copyCleanupReport(pump);
   cancelledPacedTransferCleanup(pump);
   detachedPreparingRenameCommit(pump);
+  sameItemHistory(pump);
   pump.until([] { return !luciole::CopyReceipt::cleanupPending() && !luciole::transfer::cleanupPending(); });
 }

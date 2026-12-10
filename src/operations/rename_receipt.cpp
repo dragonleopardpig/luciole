@@ -3,6 +3,7 @@
 #include "fs/file_error.h"
 #include "fs/posix_fd.h"
 #include "i18n/i18n.h"
+#include "operations/history_ledger.h"
 #include "operations/history_mount.h"
 
 #include <cerrno>
@@ -63,6 +64,7 @@ luciole::RenameReceipt::capture(const Location& source, const Location& destinat
   if (!sameIdentity(statFd(parent), statFd(currentParent.get()))) {
     throwFileError(FileErrorKind::Changed, i18n::tr("rename.history.parent-changed-early"));
   }
+  history::noteRevision(stamp);
   auto identity = std::make_shared<RenameIdentity>(
       checkedFd(::fcntl(parent, F_DUPFD_CLOEXEC, 0)), checkedFd(::fcntl(item, F_DUPFD_CLOEXEC, 0)), stamp
   );
@@ -79,8 +81,18 @@ std::shared_ptr<const luciole::RenameReceipt> luciole::RenameReceipt::reverse(co
   if (!sameIdentity(statFd(parent.get()), statFd(m_identity->parent.get()))) {
     throwFileError(FileErrorKind::Changed, i18n::tr("rename.history.parent-changed"));
   }
-  if (!sameFileRevision(m_identity->stamp, statFd(m_identity->item.get()))
-      || !sameFileRevision(m_identity->stamp, namedStamp(parent.get(), after))) {
+  // Later history entries may have changed the item and been undone since. A Redo that recreated a removed item
+  // gave it a new identity; follow it only to the item that Redo created, unchanged since.
+  const auto named = namedStamp(parent.get(), after);
+  auto current = statFd(m_identity->item.get());
+  Fd recreated;
+  if (!sameIdentity(current, named) && history::recreated(m_identity->stamp, named)) {
+    recreated = checkedFd(::openat(parent.get(), after.c_str(), O_PATH | O_NOFOLLOW | O_CLOEXEC));
+    current = statFd(recreated.get());
+  } else if (!history::sameRevision(m_identity->stamp, current)) {
+    throwFileError(FileErrorKind::Changed, i18n::tr("rename.history.item-changed"));
+  }
+  if (!sameFileRevision(current, named)) {
     throwFileError(FileErrorKind::Changed, i18n::tr("rename.history.item-changed"));
   }
   if (token.cancelled()) {
@@ -89,8 +101,9 @@ std::shared_ptr<const luciole::RenameReceipt> luciole::RenameReceipt::reverse(co
   if (luciole::renameNoReplace(parent.get(), after.c_str(), parent.get(), before.c_str()) != 0) {
     throwErrno(errno);
   }
+  history::noteRevisionOf(parent.get());
   try {
-    return capture(m_destination, m_source, parent.get(), m_identity->item.get());
+    return capture(m_destination, m_source, parent.get(), recreated.valid() ? recreated.get() : m_identity->item.get());
   } catch (const FileErrorException&) {
     // The rename already committed. Failure to capture history must not report it as an unapplied operation.
     return {};
