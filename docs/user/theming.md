@@ -156,7 +156,7 @@ Values are quoted hex colors such as `"#1e1e2e"` or `"#1e1e2eff"`; the optional 
 | Hover | `hover`, `on_hover` |
 | Shadows and overlays | `shadow`, `scrim` |
 
-Pair each background or accent with a readable `on_` color. Save the file to apply your changes live. Invalid TOML or color values are logged and leave the last working palette in place. Removing the file restores the built-in palette for your chosen scheme. The `luciole config validate` command checks preferences in `config.toml`, not palette files.
+Pair each background or accent with a readable `on_` color. Save the file to apply your changes live. Invalid TOML or color values are logged and leave the last working palette in place, unless you chose a Strata palette for the scheme: that palette applies anyway, with Automatic counting as dark. Removing the file restores the built-in palette for your chosen scheme. The `luciole config validate` command checks preferences in `config.toml`, not palette files.
 
 ## Icon theme
 

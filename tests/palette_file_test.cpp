@@ -4,6 +4,7 @@
 #include "ui/strata_palettes.h"
 
 #include <algorithm>
+#include <expected>
 #include <print>
 #include <set>
 #include <string_view>
@@ -91,6 +92,37 @@ background = "#ffffff"
     TEST_CHECK(dark != bundled.end() && dark->mode == ColorScheme::Dark && dark->colors.surface == hex("#16161e"));
   }
 
+  // What the palette watcher applies. A Strata palette chosen for the scheme needs nothing from colors.toml, so it
+  // applies even when the file cannot be read; Automatic then counts as Dark.
+  void testSchemeWithUnreadableFile() {
+    using luciole::activeStrataPalette;
+    using luciole::applyColorScheme;
+    const std::expected<Palette, std::string> broken = std::unexpected(std::string("colors.toml:1: invalid"));
+    const auto& bundled = luciole::strataPalettes();
+    const auto latte = std::ranges::find(bundled, "strata-catppuccin-latte", &luciole::StrataPalette::id);
+    const auto tokyo = std::ranges::find(bundled, "strata-tokyo-night", &luciole::StrataPalette::id);
+    TEST_CHECK(latte != bundled.end() && tokyo != bundled.end());
+    TEST_CHECK(applyColorScheme(ColorScheme::Light, broken, latte->id, tokyo->id));
+    TEST_CHECK(activeStrataPalette() == &*latte && palette == latte->colors);
+    TEST_CHECK(applyColorScheme(ColorScheme::Dark, broken, latte->id, tokyo->id));
+    TEST_CHECK(activeStrataPalette() == &*tokyo && palette == tokyo->colors);
+    TEST_CHECK(applyColorScheme(ColorScheme::Light, broken, latte->id, ""));
+    TEST_CHECK(applyColorScheme(ColorScheme::Auto, broken, latte->id, tokyo->id));
+    TEST_CHECK(activeStrataPalette() == &*tokyo && palette == tokyo->colors);
+    // Without a Strata palette for the mode, an unreadable file leaves the colors on screen.
+    TEST_CHECK(!applyColorScheme(ColorScheme::Light, broken, "", tokyo->id));
+    TEST_CHECK(!applyColorScheme(ColorScheme::Dark, broken, "", latte->id));
+    TEST_CHECK(activeStrataPalette() == &*tokyo && palette == tokyo->colors);
+    // A readable file: the desktop palette, or the Strata palette chosen for its mode.
+    const auto light = defaultPalette(ColorScheme::Light);
+    TEST_CHECK(applyColorScheme(ColorScheme::Light, light, "", tokyo->id));
+    TEST_CHECK(activeStrataPalette() == nullptr && palette == light);
+    TEST_CHECK(applyColorScheme(ColorScheme::Auto, light, latte->id, tokyo->id));
+    TEST_CHECK(activeStrataPalette() == &*latte && palette == latte->colors);
+    TEST_CHECK(applyColorScheme(ColorScheme::Auto, defaultPalette(ColorScheme::Dark), latte->id, ""));
+    TEST_CHECK(activeStrataPalette() == nullptr && palette == defaultPalette(ColorScheme::Dark));
+  }
+
   // The toolbar theme button: all three schemes in turn, the first click from Automatic always changing the colors.
   void testThemeButtonCycle() {
     using luciole::nextColorScheme;
@@ -119,6 +151,7 @@ int main() {
   testColorsOnlyFile();
   testErrors();
   testStrataCatalog();
+  testSchemeWithUnreadableFile();
   std::println("palette file checks passed");
   return 0;
 }

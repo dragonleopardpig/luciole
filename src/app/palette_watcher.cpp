@@ -6,7 +6,6 @@
 #include "ui/palette_file.h"
 #include "ui/strata_palettes.h"
 
-#include <algorithm>
 #include <glib.h>
 
 namespace {
@@ -40,20 +39,9 @@ void luciole::PaletteWatcher::reload() {
   const auto palette = loadPalette(m_path, m_scheme);
   if (!palette) {
     kLog.warn("{}", palette.error());
-    return;
   }
-  const auto mode = m_scheme == ColorScheme::Auto ? paletteMode(*palette) : m_scheme;
-  const auto& selected = mode == ColorScheme::Light ? m_light : m_dark;
-  const StrataPalette* chosen = nullptr;
-  if (!selected.empty()) {
-    const auto& choices = strataPalettes();
-    const auto found =
-        std::ranges::find_if(choices, [&](const auto& choice) { return choice.id == selected && choice.mode == mode; });
-    if (found != choices.end()) {
-      chosen = &*found;
-    }
-  }
-  applyStrataPalette(chosen, *palette);
+  // A Strata palette chosen for the mode applies regardless; otherwise a broken file leaves the last palette in place.
+  (void)applyColorScheme(m_scheme, palette, m_light, m_dark);
 }
 
 void luciole::PaletteWatcher::scheduleReload() {

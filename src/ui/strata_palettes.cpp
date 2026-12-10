@@ -139,3 +139,21 @@ void luciole::applyStrataPalette(const StrataPalette* theme, const Palette& desk
     paletteChanged().emit();
   }
 }
+
+bool luciole::applyColorScheme(
+    ColorScheme scheme, const std::expected<Palette, std::string>& desktop, std::string_view light,
+    std::string_view dark
+) {
+  const auto mode = scheme != ColorScheme::Auto ? scheme : desktop ? paletteMode(*desktop) : ColorScheme::Dark;
+  const auto selected = mode == ColorScheme::Light ? light : dark;
+  const auto& choices = strataPalettes();
+  const auto found = selected.empty()
+      ? choices.end()
+      : std::ranges::find_if(choices, [&](const auto& choice) { return choice.id == selected && choice.mode == mode; });
+  const StrataPalette* chosen = found != choices.end() ? &*found : nullptr;
+  if (chosen == nullptr && !desktop) {
+    return false;
+  }
+  applyStrataPalette(chosen, chosen ? chosen->colors : *desktop);
+  return true;
+}
