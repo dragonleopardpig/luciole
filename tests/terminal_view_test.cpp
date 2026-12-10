@@ -231,6 +231,20 @@ namespace {
     TEST_CHECK(waitFor([pid] { return kill(pid, 0) != 0 && errno == ESRCH; }));
     TEST_CHECK(!terminal.exited && terminal.errors.empty());
   }
+
+  // A TUI that asks for button-event tracking (mode 1002) learns about drags only when motion names the held button.
+  void dragsReportTheHeldButton() {
+    const auto directory = prepare("drag", "mouse");
+    Harness terminal;
+    TEST_CHECK(terminal.view->start(directory));
+    TEST_CHECK(waitFor([] { return exists("ready"); }));
+    terminal.press(2, 3, true);
+    terminal.move(5, 4);
+    terminal.press(5, 4, false);
+    const auto log = [] { return readFile(g_directory / "input.log"); };
+    TEST_CHECK(waitFor([&] { return log().contains("\x1b[<0;6;5m"); }));
+    TEST_CHECK(log() == "\x1b[<0;3;4M\x1b[<32;6;5M\x1b[<0;6;5m");
+  }
 } // namespace
 
 int main(int, char** argv) {
@@ -249,6 +263,7 @@ int main(int, char** argv) {
   g_root = root;
   g_free(root);
   closingEndsTheShell();
+  dragsReportTheHeldButton();
   std::filesystem::remove_all(g_root);
   std::println("Terminal view checks passed");
   return 0;

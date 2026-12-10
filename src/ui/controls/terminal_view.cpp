@@ -187,6 +187,8 @@ struct luciole::TerminalView::State {
   RectNode* cursor;
   bool dirty = true, selecting = false;
   std::optional<GhosttyPointCoordinate> anchor;
+  // Pressed buttons, indexed by GhosttyMouseButton, so motion reports carry the held button.
+  std::array<bool, GHOSTTY_MOUSE_BUTTON_MIDDLE + 1> held{};
   float wheel = 0.0F;
   TerminalPty pty;
   std::shared_ptr<int> lifetime = std::make_shared<int>(0);
@@ -343,6 +345,16 @@ struct luciole::TerminalView::State {
       }
       ghostty_free(nullptr, data, bytes);
     }
+  }
+
+  // Button-event tracking only reports motion that names a held button; left, right, then middle, as Ghostty does.
+  GhosttyMouseButton heldButton() const {
+    for (const auto button : {GHOSTTY_MOUSE_BUTTON_LEFT, GHOSTTY_MOUSE_BUTTON_RIGHT, GHOSTTY_MOUSE_BUTTON_MIDDLE}) {
+      if (held[button]) {
+        return button;
+      }
+    }
+    return GHOSTTY_MOUSE_BUTTON_UNKNOWN;
   }
 
   bool mouse(GhosttyMouseAction action, GhosttyMouseButton button, const PointerData& event) {
@@ -564,6 +576,7 @@ luciole::TerminalView::TerminalView(TextClipboard& clipboard, Actions actions)
     const auto button = event.button == BTN_LEFT ? GHOSTTY_MOUSE_BUTTON_LEFT
         : event.button == BTN_RIGHT              ? GHOSTTY_MOUSE_BUTTON_RIGHT
                                                  : GHOSTTY_MOUSE_BUTTON_MIDDLE;
+    state.held[button] = event.pressed;
     if (!state.selecting
         && state.mouse(event.pressed ? GHOSTTY_MOUSE_ACTION_PRESS : GHOSTTY_MOUSE_ACTION_RELEASE, button, event)) {
       return;
@@ -588,10 +601,14 @@ luciole::TerminalView::TerminalView(TextClipboard& clipboard, Actions actions)
     if (state.selecting) {
       state.select(state.cellAt(event), (state.actions.modifiers() & KeyMod::Alt) != 0);
     } else {
-      state.mouse(GHOSTTY_MOUSE_ACTION_MOTION, GHOSTTY_MOUSE_BUTTON_UNKNOWN, event);
+      state.mouse(GHOSTTY_MOUSE_ACTION_MOTION, state.heldButton(), event);
     }
   });
-  setOnCancel([this] { m_state->selecting = false; });
+  setOnCancel([this] {
+    auto& state = *m_state;
+    state.selecting = false;
+    state.held = {};
+  });
   setOnAxisHandler([this](const PointerData& event) {
     auto& state = *m_state;
     state.wheel =
