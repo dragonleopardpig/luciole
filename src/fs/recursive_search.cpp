@@ -226,26 +226,28 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
       paths.push_back(candidate.path);
     }
     GioPtr<GCancellable> cancellable(G_CANCELLABLE(g_object_ref(scan->cancellable.get())));
-    runJob<std::vector<bool>>(
+    using Lines = std::vector<std::optional<std::string>>;
+    runJob<Lines>(
         [paths = std::move(paths), query = scan->query, cancellable = std::move(cancellable)] {
-          std::vector<bool> found;
+          Lines found;
           found.reserve(paths.size());
           for (const auto& path : paths) {
-            found.push_back(fileContainsText(path, query, cancellable.get()));
+            found.push_back(findTextLine(path, query, cancellable.get()));
           }
           return found;
         },
-        [owner = shared_from_this(), scan](JobResult<std::vector<bool>> found) {
+        [owner = shared_from_this(), scan](JobResult<Lines> found) {
           auto candidates = std::exchange(scan->candidates, {});
           if (!owner->current(scan)) {
             return;
           }
           for (std::size_t i = 0; found && i < candidates.size() && i < found->size(); ++i) {
-            if ((*found)[i]) {
+            if (auto& line = (*found)[i]) {
               auto& candidate = candidates[i];
-              scan->entries.push_back(
-                  owner->makeEntry(scan, candidate.info.get(), candidate.location, std::move(candidate.displayName))
-              );
+              auto entry =
+                  owner->makeEntry(scan, candidate.info.get(), candidate.location, std::move(candidate.displayName));
+              entry.setMatchedLine(std::move(*line));
+              scan->entries.push_back(std::move(entry));
             }
           }
           owner->flush(scan);
@@ -312,7 +314,8 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     const bool symlink = readIsSymlink(info);
     const auto parent = gioFile(scan->current->location);
     const GString relative(g_file_get_relative_path(gioFile(*scan->root).get(), parent.get()));
-    const GString parentName(g_filename_display_name(relative && *relative.get() != '\0' ? relative.get() : "."));
+    // Results in the searched folder itself show no folder.
+    const GString parentName(g_filename_display_name(relative ? relative.get() : ""));
     DirectoryEntry entry{
         .id = nextId++,
         .place = EntryPlace::inFolder(scan->current->shared),

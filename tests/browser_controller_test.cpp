@@ -486,7 +486,8 @@ namespace {
     std::unordered_set<std::string> targets;
     for (const auto& entry : browser.model().snapshot().entries) {
       targets.insert(entry.location().uri());
-      TEST_CHECK(!entry.parentDisplayName().empty() && entry.id != oldId);
+      // Results in the searched folder show no folder; deeper ones show the path to theirs.
+      TEST_CHECK(entry.parentDisplayName().empty() == (entry.location().parent() == root) && entry.id != oldId);
       if (entry.type == luciole::FileType::Regular && !entry.symlink) {
         TEST_CHECK(entry.contentType == "text/plain");
       }

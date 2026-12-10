@@ -202,6 +202,8 @@ private:
   luciole::FolderViewService m_folderViews;
   luciole::RecentFiles m_recentFiles;
   std::vector<luciole::SavedWindow> m_savedWindows;
+  // Size the last browsing window closed at; new browsing windows open at it.
+  std::optional<luciole::WindowSize> m_savedWindowSize;
   std::optional<std::vector<luciole::SavedWindow>> m_pendingWindows;
   luciole::DriveMonitor m_drives;
   bool m_drivesStarted = false;

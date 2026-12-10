@@ -2,9 +2,9 @@
 
 #include "app/file_manager_service.h"
 #include "app/startup_trace.h"
-#include "browser/chooser_policy.h"
 #include "browser/location_presentation.h"
 #include "browser/tab_workspace.h"
+#include "browser/window_sizing.h"
 #include "clipboard/text_clipboard.h"
 #include "config/settings.h"
 #include "config/state_store.h"
@@ -229,6 +229,7 @@ WorkspaceApplication::WorkspaceApplication(
   luciole::StateStore state(luciole::StateStore::pathFromEnvironment());
   if (state.load()) {
     m_savedWindows = state.state().windows;
+    m_savedWindowSize = state.state().windowSize;
   }
   m_pins.reload();
 }
@@ -486,19 +487,26 @@ bool WorkspaceApplication::running() {
       if (host->tooltip) {
         host->tooltip->dismiss();
       }
-      // A chooser closed without an answer cancels its request. A size the user gave it opens the next one.
+      // A size the user gave the window, not the compositor (maximized, full screen or tiled), opens the next one.
+      const auto& surface = host->surface;
+      const luciole::WindowSize size{.width = surface.width(), .height = surface.height()};
+      const auto userSize = !surface.maximized()
+              && !surface.fullscreen()
+              && !surface.tiled()
+              && size.width >= luciole::kMinimumWindowSize.width
+              && size.height >= luciole::kMinimumWindowSize.height
+              && size.width <= luciole::kMaxWindowSide
+              && size.height <= luciole::kMaxWindowSide
+          ? std::optional(size)
+          : std::nullopt;
+      // A chooser closed without an answer cancels its request.
       if (host->chooser) {
-        const auto& surface = host->surface;
-        const luciole::WindowSize size{.width = surface.width(), .height = surface.height()};
-        const bool userSized = !g_stopRequested
-            && !surface.maximized()
-            && !surface.fullscreen()
-            && !surface.tiled()
-            && size.width >= luciole::kMinimumWindowSize.width
-            && size.height >= luciole::kMinimumWindowSize.height
-            && size.width <= luciole::kMaxWindowSide
-            && size.height <= luciole::kMaxWindowSide;
-        host->chooser->windowClosed(userSized ? std::optional(size) : std::nullopt);
+        host->chooser->windowClosed(g_stopRequested ? std::nullopt : userSize);
+      } else if (userSize) {
+        // Written at once: the last window's close ends the process.
+        m_savedWindowSize = userSize;
+        luciole::StateStore store(luciole::StateStore::pathFromEnvironment());
+        (void)(store.load() && store.saveWindowSize(*userSize) != luciole::AtomicWriteState::NotCommitted);
       }
       // Leave the workspace before the pages close their dialogs, so a job that applies changes keeps running.
       if (auto found = m_model.windows().find(id); found != m_model.windows().end()) {
@@ -1078,6 +1086,10 @@ WorkspaceApplication::newWindow(std::unique_ptr<FileChooserSession> chooser, std
     host->surface.setCloseRequestedCallback([this, id] { closeWindow(id); });
   }
   host->surface.setUseSSD(m_defaults.useSSD);
+  if (!choosing && !size) {
+    const auto screens = screenSizes();
+    size = luciole::browsingWindowSize(m_savedWindowSize, screens);
+  }
   if (!host->surface.initialize(
           nullptr,
           {.width = size ? size->width : 1080U,

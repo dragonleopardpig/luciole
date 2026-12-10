@@ -14,6 +14,8 @@ luciole 'file:///path/to/folder'
 
 Without an argument, Luciole opens Home. Pass one directory path or URI to start elsewhere. A relative path names a folder under the directory where you ran the command. Remote addresses need the matching system backend; see [Network folders](network.md).
 
+The first window opens at two thirds of the screen's width and three quarters of its height, and at least 1080 by 720 where the screen has room. Resize it, and the next window opens at the size the last one closed at. A window closed while maximized, full screen or tiled by the compositor leaves that size alone. The size is kept in `~/.local/state/luciole/state.toml`; delete its `window_width` and `window_height` lines to return to the default.
+
 All windows share one Luciole process. Starting `luciole` while it runs opens a new window in that process, which costs far less memory than a separate instance. The process exits when its last window closes.
 
 | Command | Effect |

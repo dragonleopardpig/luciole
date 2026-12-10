@@ -59,6 +59,8 @@ namespace luciole {
     std::optional<Location> chooserFolder;
     // Size the last file picker closed at, when the user sized it rather than the compositor.
     std::optional<WindowSize> chooserSize;
+    // Size the last browsing window closed at, when the user sized it rather than the compositor.
+    std::optional<WindowSize> windowSize;
     bool operator==(const SessionState&) const = default;
   };
 
@@ -79,11 +81,12 @@ namespace luciole {
     AtomicWriteState saveWindows(std::vector<SavedWindow> windows);
     AtomicWriteState saveChooserFolder(Location folder);
     AtomicWriteState saveChooserSize(WindowSize size);
+    AtomicWriteState saveWindowSize(WindowSize size);
     const SessionState& state() const { return m_state; }
     const ConfigIssues& issues() const { return m_issues; }
 
   private:
-    enum class Section : std::uint8_t { Bookmarks, Windows, ChooserFolder, ChooserSize };
+    enum class Section : std::uint8_t { Bookmarks, Windows, ChooserFolder, ChooserSize, WindowSize };
     AtomicWriteState save(SessionState proposed, Section section);
     bool validPath() const;
 

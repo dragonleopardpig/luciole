@@ -95,12 +95,18 @@ namespace {
     if (state.chooserFolder) {
       location(*state.chooserFolder, "chooser_folder_uri");
     }
-    if (const auto size = state.chooserSize; size
-        && (size->width < luciole::kMinimumWindowSize.width
-            || size->height < luciole::kMinimumWindowSize.height
-            || size->width > luciole::kMaxWindowSide
-            || size->height > luciole::kMaxWindowSide)) {
+    const auto outOfRange = [](const std::optional<luciole::WindowSize>& size) {
+      return size
+          && (size->width < luciole::kMinimumWindowSize.width
+              || size->height < luciole::kMinimumWindowSize.height
+              || size->width > luciole::kMaxWindowSide
+              || size->height > luciole::kMaxWindowSide);
+    };
+    if (outOfRange(state.chooserSize)) {
       add("chooser_width", "file picker size must be from 620x400 to 16384x16384");
+    }
+    if (outOfRange(state.windowSize)) {
+      add("window_width", "window size must be from 620x400 to 16384x16384");
     }
     return issues;
   }
@@ -195,7 +201,7 @@ namespace {
     decoder.unknownKeys(
         *table, "",
         {"schema_version", "places_customized", "bookmarks", "place_separators", "place_separator_headings", "windows",
-         "chooser_folder_uri", "chooser_width", "chooser_height"},
+         "chooser_folder_uri", "chooser_width", "chooser_height", "window_width", "window_height"},
         "unknown state field"
     );
     const auto* version = table->get("schema_version");
@@ -288,7 +294,12 @@ namespace {
     if (table->contains("chooser_folder_uri")) {
       state.chooserFolder = decoder.location(*table, "chooser_folder_uri", "chooser_folder_uri");
     }
-    if (table->contains("chooser_width") || table->contains("chooser_height")) {
+    // A window size as two integer keys, both or neither.
+    const auto windowSize = [&](std::string_view widthKey,
+                                std::string_view heightKey) -> std::optional<luciole::WindowSize> {
+      if (!table->contains(widthKey) && !table->contains(heightKey)) {
+        return std::nullopt;
+      }
       const auto side = [&](std::string_view key) -> std::optional<std::uint32_t> {
         const auto* value = table->get(key);
         if (value == nullptr
@@ -297,18 +308,18 @@ namespace {
             || value->as_integer()->get() > luciole::kMaxWindowSide) {
           decoder.issue(
               value != nullptr ? *value : *table, std::string(key),
-              "expected chooser_width and chooser_height as integers"
+              std::format("expected {} and {} as integers", widthKey, heightKey)
           );
           return std::nullopt;
         }
         return static_cast<std::uint32_t>(value->as_integer()->get());
       };
-      const auto width = side("chooser_width");
-      const auto height = side("chooser_height");
-      if (width && height) {
-        state.chooserSize = luciole::WindowSize{.width = *width, .height = *height};
-      }
-    }
+      const auto width = side(widthKey);
+      const auto height = side(heightKey);
+      return width && height ? std::optional(luciole::WindowSize{.width = *width, .height = *height}) : std::nullopt;
+    };
+    state.chooserSize = windowSize("chooser_width", "chooser_height");
+    state.windowSize = windowSize("window_width", "window_height");
     if (!decoder.issues.empty()) {
       return std::unexpected(std::move(decoder.issues));
     }
@@ -372,6 +383,10 @@ namespace {
     if (state.chooserSize) {
       document.insert("chooser_width", static_cast<std::int64_t>(state.chooserSize->width));
       document.insert("chooser_height", static_cast<std::int64_t>(state.chooserSize->height));
+    }
+    if (state.windowSize) {
+      document.insert("window_width", static_cast<std::int64_t>(state.windowSize->width));
+      document.insert("window_height", static_cast<std::int64_t>(state.windowSize->height));
     }
     // Adapted from Noctalia StateStore's canonical TOML formatting.
     std::ostringstream output;
@@ -489,6 +504,12 @@ luciole::AtomicWriteState luciole::StateStore::saveChooserSize(WindowSize size) 
   return save(std::move(proposed), Section::ChooserSize);
 }
 
+luciole::AtomicWriteState luciole::StateStore::saveWindowSize(WindowSize size) {
+  auto proposed = m_state;
+  proposed.windowSize = size;
+  return save(std::move(proposed), Section::WindowSize);
+}
+
 luciole::AtomicWriteState luciole::StateStore::save(SessionState proposed, Section section) {
   m_issues.clear();
   if (!m_loaded || !validPath()) {
@@ -524,6 +545,9 @@ luciole::AtomicWriteState luciole::StateStore::save(SessionState proposed, Secti
         case Section::ChooserSize: // The last picker closed wins too.
           unchanged = current->chooserSize == proposed.chooserSize;
           break;
+        case Section::WindowSize: // So does the last window closed.
+          unchanged = current->windowSize == proposed.windowSize;
+          break;
         }
         if (!unchanged && !matches) {
           return std::unexpected("state section changed in another writer; reload before retrying");
@@ -544,6 +568,9 @@ luciole::AtomicWriteState luciole::StateStore::save(SessionState proposed, Secti
           break;
         case Section::ChooserSize:
           candidate.chooserSize = proposed.chooserSize;
+          break;
+        case Section::WindowSize:
+          candidate.windowSize = proposed.windowSize;
           break;
         }
         if (unchanged) {

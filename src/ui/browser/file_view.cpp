@@ -5,6 +5,7 @@
 #include "browser/time_format.h"
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
+#include "fs/content_search.h"
 #include "fs/entry_access.h"
 #include "fs/name_matching.h"
 #include "i18n/i18n.h"
@@ -85,12 +86,16 @@ namespace {
         }
       });
     }
-    // `suffix` follows the name unmarked.
-    void bind(std::string_view name, std::string_view foldedQuery, bool selected, std::string_view suffix = {}) {
+    // `prefix` and `suffix` go around the name unmarked.
+    void bind(
+        std::string_view name, std::string_view foldedQuery, bool selected, std::string_view suffix = {},
+        std::string_view prefix = {}
+    ) {
       m_name = name;
       m_query = foldedQuery;
       m_selected = selected;
       m_suffix = suffix;
+      m_prefix = prefix;
       apply();
     }
 
@@ -100,12 +105,14 @@ namespace {
       m_matched = !matches.empty();
       m_label->setUseMarkup(m_matched);
       if (!m_matched) {
-        m_label->setText(m_name + m_suffix);
+        m_label->setText(m_prefix + m_name + m_suffix);
         return;
       }
       const auto accent = m_selected ? std::string{} : formatRgbHex(colorForRole(ColorRole::Primary));
       m_label->setText(
-          luciole::highlightedNameMarkup(m_name, matches, accent) + luciole::highlightedNameMarkup(m_suffix, {}, {})
+          luciole::highlightedNameMarkup(m_prefix, {}, {})
+          + luciole::highlightedNameMarkup(m_name, matches, accent)
+          + luciole::highlightedNameMarkup(m_suffix, {}, {})
       );
     }
 
@@ -113,10 +120,30 @@ namespace {
     std::string m_name;
     std::string m_query;
     std::string m_suffix;
+    std::string m_prefix;
     bool m_selected = false;
     bool m_matched = false;
     Signal<>::ScopedConnection m_paletteConn;
   };
+
+  // Under a search result: its folder, then the line a content search found, the match marked as in names. A narrow
+  // tile shows the line alone, from just before the match.
+  bool bindResultCaption(
+      MatchedName& caption, const luciole::DirectoryEntry& entry, std::string_view query, bool selected,
+      bool narrow = false
+  ) {
+    const auto& folder = entry.parentDisplayName();
+    std::string line = entry.matchedLine();
+    if (narrow && !line.empty()) {
+      if (const auto matches = luciole::matchedNameRanges(line, query); !matches.empty()) {
+        line = luciole::textLineSnippet(line, matches.front(), false, false, 8, 48);
+      }
+      caption.bind(line, query, selected);
+      return true;
+    }
+    caption.bind(line, query, selected, {}, folder.empty() || line.empty() ? folder : folder + " \u00B7 ");
+    return !folder.empty() || !line.empty();
+  }
 
   // Adapted from Noctalia's FileEntryRow, with URI-backed entries and model selection.
   class FileRow final : public InputArea {
@@ -200,9 +227,9 @@ namespace {
           presentation.filenameTruncation == luciole::FilenameTruncation::Middle ? TextEllipsize::Middle
                                                                                  : TextEllipsize::End
       );
-      m_parent->setText(entry.parentDisplayName());
-      m_parent->setVisible(!entry.parentDisplayName().empty());
-      m_parent->setParticipatesInLayout(!entry.parentDisplayName().empty());
+      const bool captioned = bindResultCaption(m_matchedCaption, entry, foldedQuery, selected);
+      m_parent->setVisible(captioned);
+      m_parent->setParticipatesInLayout(captioned);
       m_parent->setColor(colorSpecFromRole(ColorRole::OnSurfaceVariant));
       for (const auto column : luciole::kDefaultDetailsColumnOrder) {
         auto* label = m_details[static_cast<std::size_t>(column)];
@@ -307,6 +334,7 @@ namespace {
     Label* m_name = nullptr;
     MatchedName m_matchedName{m_name};
     Label* m_parent = nullptr;
+    MatchedName m_matchedCaption{m_parent};
     std::array<Label*, luciole::kDetailsColumnCount> m_details{};
     Glyph* m_arrow = nullptr;
     bool m_miller;
@@ -393,9 +421,8 @@ namespace {
           presentation.filenameTruncation == luciole::FilenameTruncation::Middle ? TextEllipsize::Middle
                                                                                  : TextEllipsize::End
       );
-      m_parent->setText(entry.parentDisplayName());
+      m_parent->setVisible(bindResultCaption(m_matchedCaption, entry, foldedQuery, selected, true));
       m_parent->setMaxWidth(std::max(0.0F, width() - Style::spaceSm * 2));
-      m_parent->setVisible(!entry.parentDisplayName().empty());
       m_parent->setColor(colorSpecFromRole(ColorRole::OnSurfaceVariant));
       m_name->setMaxWidth(std::max(0.0F, width() - Style::spaceSm * 2));
       m_name->setColor(colorSpecFromRole(ColorRole::OnSurface));
@@ -452,6 +479,7 @@ namespace {
     Label* m_name = nullptr;
     MatchedName m_matchedName{m_name};
     Label* m_parent = nullptr;
+    MatchedName m_matchedCaption{m_parent};
     float m_iconSize = 48.0F;
     luciole::BrowsePresentation m_presentation;
     std::array<Label*, 3> m_captions{};
@@ -511,7 +539,13 @@ std::string luciole::FileViewAdapter::itemTooltip(std::size_t index) const {
     return {};
   }
   const auto* entry = model.entry(id);
-  return entry != nullptr ? std::format("{}\n{}", entry->displayName(), model.typeLabel(id)) : std::string{};
+  if (entry == nullptr) {
+    return {};
+  }
+  // A content search's line in full width, where the row may have cut it.
+  return entry->matchedLine().empty()
+      ? std::format("{}\n{}", entry->displayName(), model.typeLabel(id))
+      : std::format("{}\n{}\n{}", entry->displayName(), model.typeLabel(id), entry->matchedLine());
 }
 
 std::optional<LayoutRect> luciole::FileViewAdapter::entryNameRect(EntryId id, float singleLineHeight) const {

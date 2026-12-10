@@ -36,6 +36,8 @@ Two ticks at the end of the field choose what typing searches. Each lights up wh
 
 A content search reads text files the way name matching works, ignoring case and accents: `strasse` finds a file containing `Straße`. It skips binary files (a NUL byte in the first 8 KiB), links, special files and files over 64 MiB. Files on remote locations are read through their mount, which can be slow. There is no index: each search reads the files again, so a large folder tree takes a while, and results appear as they are found. Matching names are still marked bold; a file found by its text alone shows its name unmarked.
 
+Under each result in a subfolder is the path to its folder, such as `alpha/beta`; results in the folder you searched from have nothing there. A file found by its text also shows the first line that matched, with the match bold: in List and Compact after the folder, as `alpha · line 1 of notes`; in Grid, where tiles are narrow, just the words around the match. A long line is cut near the match, and `…` marks where text was left out. In List and Compact, hover over the result for the whole line. A file whose name matches is found without reading it, so it shows no line.
+
 Hidden-file and backup-file visibility still apply.
 
 Right-click a single search or filter result and choose **Show in Containing Folder** to leave the query, open its folder and select the item. This also works when the item is already in the current folder.

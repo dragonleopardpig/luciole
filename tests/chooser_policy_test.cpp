@@ -1,4 +1,5 @@
 #include "browser/chooser_policy.h"
+#include "browser/window_sizing.h"
 #include "test_check.h"
 
 #include <exception>
@@ -267,6 +268,12 @@ static void testWindowSize() {
   TEST_CHECK(size(WindowSize{2500, 1500}, {{3072, 1728}, {1600, 1000}}) == (WindowSize{2500, 1500}));
   TEST_CHECK(size(WindowSize{4000, 1500}, {{3072, 1728}}) == (WindowSize{3072, 1500}));
   TEST_CHECK(size(WindowSize{700, 450}, {}) == (WindowSize{700, 450}));
+  // A browsing window: the same shares, at least 1080x720 where the screen has room.
+  const std::array screens{WindowSize{3072, 1728}};
+  TEST_CHECK(luciole::browsingWindowSize(std::nullopt, screens) == (WindowSize{2048, 1296}));
+  const std::array laptop{WindowSize{1280, 800}};
+  TEST_CHECK(luciole::browsingWindowSize(std::nullopt, laptop) == (WindowSize{1080, 720}));
+  TEST_CHECK(luciole::browsingWindowSize(WindowSize{1500, 900}, screens) == (WindowSize{1500, 900}));
 }
 
 int main() {

@@ -50,6 +50,8 @@ namespace luciole {
     std::optional<std::string> etag;        // Only when it is not a local modification tag.
     std::optional<FileIdentity> identity;   // Only when it is not a local device and inode pair.
     std::string parentDisplayName;
+    // The line that matched a content search, as textLineSnippet shows it.
+    std::string matchedLine;
     std::optional<TrashInfo> trash;
     // Provider shortcut destination, or the file a Recent item stands for; never replaces the entry operation address.
     std::optional<Location> target;
@@ -112,6 +114,8 @@ namespace luciole {
     std::optional<FileIdentity> identity() const;
     // Search result context; never an operation address.
     const std::string& parentDisplayName() const;
+    // Search result context: the line a content search found in this file; empty otherwise.
+    const std::string& matchedLine() const;
     // Set only for Trash items.
     const TrashInfo* trash() const;
     // The Trash facts, empty outside the Trash.
@@ -122,6 +126,7 @@ namespace luciole {
     void setEtag(std::optional<std::string> etag);
     void setIdentity(std::optional<FileIdentity> identity);
     void setParentDisplayName(std::string text);
+    void setMatchedLine(std::string line);
     void setTrash(std::optional<TrashInfo> trash);
     void setShortcutTarget(std::optional<Location> target);
     // Also swaps the generic link icon for the folder icon, and back. Other icons, such as a linked special

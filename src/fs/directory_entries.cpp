@@ -118,6 +118,11 @@ const std::string& luciole::DirectoryEntry::parentDisplayName() const {
   return extra ? extra->parentDisplayName : none;
 }
 
+const std::string& luciole::DirectoryEntry::matchedLine() const {
+  static const std::string none;
+  return extra ? extra->matchedLine : none;
+}
+
 const luciole::TrashInfo* luciole::DirectoryEntry::trash() const {
   return extra && extra->trash ? &*extra->trash : nullptr;
 }
@@ -193,6 +198,12 @@ void luciole::DirectoryEntry::setIdentity(std::optional<FileIdentity> identity) 
 void luciole::DirectoryEntry::setParentDisplayName(std::string text) {
   if (!text.empty() || (extra && !extra->parentDisplayName.empty())) {
     editExtra().parentDisplayName = std::move(text);
+  }
+}
+
+void luciole::DirectoryEntry::setMatchedLine(std::string line) {
+  if (!line.empty() || (extra && !extra->matchedLine.empty())) {
+    editExtra().matchedLine = std::move(line);
   }
 }
 

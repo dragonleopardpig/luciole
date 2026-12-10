@@ -490,6 +490,22 @@ namespace {
     };
     fixture.write("notes.txt", "Meeting on Tuesday\nBudget: 42\n");
     TEST_CHECK(contains("notes.txt", "budget") && contains("notes.txt", "TUESDAY") && !contains("notes.txt", "friday"));
+    TEST_CHECK(luciole::findTextLine((fixture.path / "notes.txt").native(), folded("tuesday")) == "Meeting on Tuesday");
+    // The line around a match: tabs as spaces, ends trimmed, long lines cut near the match.
+    TEST_CHECK(luciole::textLineSnippet("\tlet total = budget;\r", {13, 19}) == "let total = budget;");
+    const std::string longLine = std::string(200, 'a') + "needle" + std::string(200, 'b');
+    const auto snippet = luciole::textLineSnippet(longLine, {200, 206});
+    TEST_CHECK(
+        snippet.starts_with("\u2026")
+        && snippet.ends_with("\u2026")
+        && snippet.contains("aaaaneedlebbbb")
+        && snippet.size() <= 120 + 2 * 3
+    );
+    TEST_CHECK(luciole::textLineSnippet("short needle", {6, 12}, true, false) == "\u2026short needle");
+    // A tile's narrow window starts just before the match.
+    TEST_CHECK(
+        luciole::textLineSnippet("alpha line 1 of notes", {16, 21}, false, false, 8, 48) == "\u2026ne 1 of notes"
+    );
     // Text split across two reads is still found.
     std::string large(64 * 1024 - 3, 'x');
     large += "NEEDLE";
@@ -542,6 +558,21 @@ namespace {
       std::ranges::sort(found);
       return found;
     };
+    // A content match carries its line; results in the searched folder show no folder.
+    {
+      luciole::RecursiveSearch search;
+      search.start(fixture.location(), "budget", false, true, true, true);
+      pump.until([&] { return search.snapshot().status != DirectoryStatus::Loading; });
+      for (const auto& entry : search.snapshot().entries) {
+        if (entry.name == "notes.txt") {
+          TEST_CHECK(entry.matchedLine() == "Budget: 42" && entry.parentDisplayName().empty());
+        } else if (entry.name == "report.txt") {
+          TEST_CHECK(entry.matchedLine() == "quarterly BUDGET review" && entry.parentDisplayName() == "sub");
+        } else {
+          TEST_CHECK(entry.name == "budget-plan.ods" && entry.matchedLine().empty());
+        }
+      }
+    }
     TEST_CHECK(names(true, false) == (std::vector<std::string>{"budget-plan.ods"}));
     TEST_CHECK(names(true, true) == (std::vector<std::string>{"budget-plan.ods", "notes.txt", "report.txt"}));
     TEST_CHECK(names(false, true) == (std::vector<std::string>{"budget-plan.ods", "notes.txt"}));

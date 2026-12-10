@@ -146,11 +146,18 @@ namespace {
     TEST_CHECK(sized.contains("chooser_width = 1500") && sized.contains("chooser_height = 950"));
     for (const auto invalid : {WindowSize{.width = 600, .height = 950}, WindowSize{.width = 1500, .height = 20000}}) {
       TEST_CHECK(second.saveChooserSize(invalid) == AtomicWriteState::NotCommitted && read(fixture.path()) == sized);
+      TEST_CHECK(second.saveWindowSize(invalid) == AtomicWriteState::NotCommitted && read(fixture.path()) == sized);
     }
+    // The last browsing window's size is kept apart from the picker's.
+    TEST_CHECK(second.saveWindowSize({.width = 2000, .height = 1200}) == AtomicWriteState::Durable);
+    TEST_CHECK(second.state().chooserSize == (WindowSize{.width = 1500, .height = 950}));
+    const auto windowSized = read(fixture.path());
+    TEST_CHECK(windowSized.contains("window_width = 2000") && windowSized.contains("window_height = 1200"));
     StateStore resized(fixture.path());
     TEST_CHECK(
         resized.load()
         && resized.state().chooserSize == (WindowSize{.width = 1500, .height = 950})
+        && resized.state().windowSize == (WindowSize{.width = 2000, .height = 1200})
         && resized.state().bookmarks == c
     );
   }
@@ -189,6 +196,7 @@ namespace {
              "schema_version = 1\nchooser_width = 900",
              "schema_version = 1\nchooser_width = 'wide'\nchooser_height = 600",
              "schema_version = 1\nchooser_width = 100\nchooser_height = 600",
+             "schema_version = 1\nwindow_height = 900",
              "schema_version = 1\nplaces_customized = true",
              "schema_version = 1\nbookmarks = [{label = 'x', uri = '/relative'}]",
              "schema_version = 1\nbookmarks = [{label = '', uri = 'file:///tmp'}]",

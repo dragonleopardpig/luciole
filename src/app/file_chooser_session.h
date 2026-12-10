@@ -1,6 +1,7 @@
 #pragma once
 
 #include "browser/chooser_policy.h"
+#include "config/state_store.h"
 #include "fs/cancel_token.h"
 #include "fs/file_filter.h"
 #include "platform/file_chooser_portal.h"
