@@ -1523,6 +1523,35 @@ namespace {
     adapter.bindDecoration(*decoration, layout);
     TEST_CHECK(decoration->visible());
     TEST_CHECK(!adapter.itemTooltip(0).empty());
+
+    // Tiles show whole names, so Grid has a tooltip only for a content search's line, which it shows in full.
+    auto found = entry(1, "alpha.txt");
+    found.setMatchedLine("the alpha budget for the year");
+    luciole::BrowserController results({}, false);
+    results.model().applySnapshot({
+        .generation = 1,
+        .location = luciole::Location::fromPath("/tmp/action-fixture"),
+        .status = luciole::DirectoryStatus::Ready,
+        .entries = {found, entry(2, "Beta.txt")},
+        .error = {},
+        .monitorError = {},
+    });
+    luciole::FileViewAdapter grid(
+        results, icons, thumbnails, luciole::ViewMode::Grid, [] { return 0U; }, [] { return true; }
+    );
+    luciole::FileViewAdapter list(
+        results, icons, thumbnails, luciole::ViewMode::List, [] { return 0U; }, [] { return true; }
+    );
+    const auto& resultRows = results.model().rows();
+    TEST_CHECK(resultRows.size() == 2);
+    for (std::size_t index = 0; index < resultRows.size(); ++index) {
+      if (resultRows[index] == 1) {
+        TEST_CHECK(grid.itemTooltip(index) == "alpha.txt\nthe alpha budget for the year");
+        TEST_CHECK(list.itemTooltip(index).ends_with("\nthe alpha budget for the year"));
+      } else {
+        TEST_CHECK(grid.itemTooltip(index).empty() && !list.itemTooltip(index).empty());
+      }
+    }
   }
 
   void testDiskUsageAction() {

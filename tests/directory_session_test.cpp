@@ -546,6 +546,7 @@ namespace {
     fs::create_directories(fixture.path / "sub");
     fixture.write("sub/report.txt", "quarterly BUDGET review");
     fixture.write("budget-plan.ods", "spreadsheet");
+    fixture.write("budget-notes.txt", "Total budget: 10");
     fs::remove(fixture.path / "pipe");
     const auto names = [&](bool recursive, bool contents) {
       luciole::RecursiveSearch search;
@@ -558,24 +559,32 @@ namespace {
       std::ranges::sort(found);
       return found;
     };
-    // A content match carries its line; results in the searched folder show no folder.
-    {
+    // A content match carries its line, a name match too when its text holds the query; results in the searched
+    // folder show no folder. Without File Contents nothing is read.
+    for (const bool contents : {true, false}) {
       luciole::RecursiveSearch search;
-      search.start(fixture.location(), "budget", false, true, true, true);
+      search.start(fixture.location(), "budget", false, true, true, contents);
       pump.until([&] { return search.snapshot().status != DirectoryStatus::Loading; });
       for (const auto& entry : search.snapshot().entries) {
         if (entry.name == "notes.txt") {
-          TEST_CHECK(entry.matchedLine() == "Budget: 42" && entry.parentDisplayName().empty());
+          TEST_CHECK(contents && entry.matchedLine() == "Budget: 42" && entry.parentDisplayName().empty());
         } else if (entry.name == "report.txt") {
-          TEST_CHECK(entry.matchedLine() == "quarterly BUDGET review" && entry.parentDisplayName() == "sub");
+          TEST_CHECK(
+              contents && entry.matchedLine() == "quarterly BUDGET review" && entry.parentDisplayName() == "sub"
+          );
+        } else if (entry.name == "budget-notes.txt") {
+          TEST_CHECK(entry.matchedLine() == (contents ? "Total budget: 10" : ""));
         } else {
           TEST_CHECK(entry.name == "budget-plan.ods" && entry.matchedLine().empty());
         }
       }
     }
-    TEST_CHECK(names(true, false) == (std::vector<std::string>{"budget-plan.ods"}));
-    TEST_CHECK(names(true, true) == (std::vector<std::string>{"budget-plan.ods", "notes.txt", "report.txt"}));
-    TEST_CHECK(names(false, true) == (std::vector<std::string>{"budget-plan.ods", "notes.txt"}));
+    TEST_CHECK(names(true, false) == (std::vector<std::string>{"budget-notes.txt", "budget-plan.ods"}));
+    TEST_CHECK(
+        names(true, true)
+        == (std::vector<std::string>{"budget-notes.txt", "budget-plan.ods", "notes.txt", "report.txt"})
+    );
+    TEST_CHECK(names(false, true) == (std::vector<std::string>{"budget-notes.txt", "budget-plan.ods", "notes.txt"}));
   }
 
   void testGenerationAndLifetime(Pump& pump) {

@@ -49,12 +49,14 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     std::unordered_set<std::string> visited;
     std::string query;
     std::vector<DirectoryEntry> entries;
-    // Files of the current batch whose names do not match, read for the query before the next batch.
+    // Local files of the current batch, read for the query before the next batch. One whose name matches is listed
+    // whatever its text holds; the read only finds the line to show under it.
     struct Candidate {
       GioPtr<GFileInfo> info;
       Location location;
       std::string path;
       std::string displayName;
+      bool nameMatches = false;
     };
     std::vector<Candidate> candidates;
     bool showHidden = false;
@@ -218,7 +220,8 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
       publishSoon();
     }
   }
-  // Reads the batch's candidates off the main thread, then lists those holding the query and takes the next batch.
+  // Reads the batch's candidates off the main thread, then lists those holding the query or matching by name, and takes
+  // the next batch.
   void readContents(const std::shared_ptr<Scan>& scan) {
     std::vector<std::string> paths;
     paths.reserve(scan->candidates.size());
@@ -241,14 +244,18 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
           if (!owner->current(scan)) {
             return;
           }
-          for (std::size_t i = 0; found && i < candidates.size() && i < found->size(); ++i) {
-            if (auto& line = (*found)[i]) {
-              auto& candidate = candidates[i];
-              auto entry =
-                  owner->makeEntry(scan, candidate.info.get(), candidate.location, std::move(candidate.displayName));
-              entry.setMatchedLine(std::move(*line));
-              scan->entries.push_back(std::move(entry));
+          for (std::size_t i = 0; i < candidates.size(); ++i) {
+            auto* line = found && i < found->size() && (*found)[i] ? &*(*found)[i] : nullptr;
+            auto& candidate = candidates[i];
+            if (line == nullptr && !candidate.nameMatches) {
+              continue;
             }
+            auto entry =
+                owner->makeEntry(scan, candidate.info.get(), candidate.location, std::move(candidate.displayName));
+            if (line != nullptr) {
+              entry.setMatchedLine(std::move(*line));
+            }
+            scan->entries.push_back(std::move(entry));
           }
           owner->flush(scan);
           owner->batch(scan);
@@ -275,7 +282,7 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     std::string displayName = display != nullptr ? display : fallback.get();
     const bool match = foldedDisplayText(displayName).contains(scan->query);
     const bool descend = folder && scan->recursive;
-    const bool readable = !match && scan->contents && type == FileType::Regular && !symlink;
+    const bool readable = scan->contents && type == FileType::Regular && !symlink;
     // Most scanned entries neither match nor need descending or reading; skip building their location.
     if (!descend && !match && !readable) {
       return;
@@ -297,10 +304,11 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
     if (readable) {
       if (auto path = location.nativePath()) {
         scan->candidates.push_back(
-            {GioPtr<GFileInfo>(G_FILE_INFO(g_object_ref(info))), location, std::move(*path), std::move(displayName)}
+            {GioPtr<GFileInfo>(G_FILE_INFO(g_object_ref(info))), location, std::move(*path), std::move(displayName),
+             match}
         );
+        return;
       }
-      return;
     }
     if (match) {
       scan->entries.push_back(makeEntry(scan, info, location, std::move(displayName)));

@@ -531,7 +531,7 @@ void luciole::FileViewAdapter::bindDecoration(Node& decoration, const VirtualGri
 
 std::string luciole::FileViewAdapter::itemTooltip(std::size_t index) const {
   const auto& model = m_browser.model();
-  if (m_mode == ViewMode::Grid || index >= model.rows().size()) {
+  if (index >= model.rows().size()) {
     return {};
   }
   const auto id = model.rows()[index];
@@ -542,7 +542,12 @@ std::string luciole::FileViewAdapter::itemTooltip(std::size_t index) const {
   if (entry == nullptr) {
     return {};
   }
-  // A content search's line in full width, where the row may have cut it.
+  // Tiles show the whole name, so only a content search's line needs a tooltip there; it shows in full width, where
+  // the row or tile may have cut it.
+  if (m_mode == ViewMode::Grid) {
+    return entry->matchedLine().empty() ? std::string{}
+                                        : std::format("{}\n{}", entry->displayName(), entry->matchedLine());
+  }
   return entry->matchedLine().empty()
       ? std::format("{}\n{}", entry->displayName(), model.typeLabel(id))
       : std::format("{}\n{}\n{}", entry->displayName(), model.typeLabel(id), entry->matchedLine());
