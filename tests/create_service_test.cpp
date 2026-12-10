@@ -489,14 +489,13 @@ namespace {
     const bool second = other.snapshot().status == luciole::CreateStatus::Succeeded;
     TEST_CHECK(first != second && fs::is_directory(fixture.root / "racing"));
   }
+  // Inline New Folder / New File. Creation claims names in place, so it also works where renameat2 flags are
+  // rejected (the -without-rename-flags run, as on NFS, sshfs, rclone or ntfs-3g) and never replaces an item.
   void availableNames(Pump& pump) {
     using K = luciole::CreateKind;
     using S = luciole::CreateStatus;
     for (const auto kind : {K::Folder, K::EmptyFile}) {
       Fixture fixture;
-      if (!atomicNoReplace(fixture.root)) {
-        return;
-      }
       std::ofstream(fixture.root / "New item") << "keep this";
       fs::create_symlink("nowhere", fixture.root / "New item 2");
       luciole::CreateService first, second;
@@ -518,6 +517,16 @@ namespace {
       TEST_CHECK(std::distance(fs::directory_iterator(fixture.root), fs::directory_iterator{}) == 4);
       pump.replay(first);
       TEST_CHECK(first.snapshot().status == S::Succeeded && first.snapshot().removed);
+      luciole::CreateService single;
+      pump.prepare(single, fixture.root, kind);
+      TEST_CHECK(single.createAvailable("Fresh"));
+      pump.until([&] { return !single.busy(); });
+      TEST_CHECK(single.snapshot().status == S::Succeeded && single.snapshot().receipt);
+      TEST_CHECK(single.snapshot().destination == location(fixture.root / "Fresh"));
+      TEST_CHECK(kind == K::Folder ? fs::is_empty(fixture.root / "Fresh") : fs::file_size(fixture.root / "Fresh") == 0);
+      TEST_CHECK(std::ranges::none_of(fs::directory_iterator(fixture.root), [](const fs::directory_entry& entry) {
+        return entry.path().filename().native().starts_with(".luciole-");
+      }));
     }
   }
   void staleDestinations(Pump& pump, luciole::CreateKind kind) {

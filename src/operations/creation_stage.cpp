@@ -77,9 +77,9 @@ void luciole::CreationStage::requireItem() const {
   }
 }
 
-void luciole::CreationStage::publish(const std::string& name, int parent, bool atomicOnly) {
+void luciole::CreationStage::publish(const std::string& name, int parent) {
   requireItem();
-  if (renameNoReplace(fd(), "item", parent >= 0 ? parent : m_parent.get(), name.c_str(), atomicOnly) != 0) {
+  if (renameNoReplace(fd(), "item", parent >= 0 ? parent : m_parent.get(), name.c_str()) != 0) {
     throwErrno(errno);
   }
 }

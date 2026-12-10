@@ -101,25 +101,19 @@ namespace {
   };
   Reply publish(
       luciole::CreationStage& stage, const Target& target, const std::string& name, luciole::CreateKind kind,
-      const luciole::CancelToken& token, bool findAvailable = false
+      const luciole::CancelToken& token
   ) {
     target.requireCurrent();
     if (token.cancelled()) {
       return Reply{};
     }
-    std::optional<luciole::FileIdentity> identity;
-    if (findAvailable) {
-      const auto item = luciole::statFd(stage.item());
-      identity = luciole::localFileIdentity(item.st_dev, item.st_ino);
-    }
-    stage.publish(name, -1, findAvailable);
+    stage.publish(name);
     Reply reply{
         .target = {},
         .destination = luciole::Location::fromPath((std::filesystem::path(target.path) / name).native()),
         .error = {},
         .linkSource = {},
-        .receipt = {},
-        .destinationIdentity = std::move(identity)
+        .receipt = {}
     };
     try {
       reply.receipt = luciole::CreateReceipt::capture(kind, *reply.destination, target.directory.get(), stage.item());
@@ -135,6 +129,57 @@ namespace {
       };
     }
     return reply;
+  }
+  // Claims the first unused name in the series by creating the empty item in place: mkdirat and O_CREAT|O_EXCL
+  // refuse an existing name instead of replacing it, atomically even on NFS and FUSE filesystems that reject
+  // renameat2 flags. Concurrent requests collide and move on to the next name.
+  Reply createFirstAvailable(
+      const Target& target, const std::string& base, luciole::CreateKind kind, const luciole::CancelToken& token
+  ) {
+    const bool folder = kind == luciole::CreateKind::Folder;
+    const int parent = target.directory.get();
+    for (int index = 1; index <= 4096; ++index) {
+      const auto name = index == 1 ? base : base + " " + std::to_string(index);
+      target.requireCurrent();
+      if (token.cancelled()) {
+        return Reply{};
+      }
+      luciole::Fd item;
+      if (folder) {
+        if (::mkdirat(parent, name.c_str(), 0777) != 0) {
+          if (errno == EEXIST) {
+            continue;
+          }
+          luciole::throwErrno(errno);
+        }
+        item = luciole::Fd(::openat(parent, name.c_str(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+      } else {
+        item = luciole::Fd(::openat(parent, name.c_str(), O_RDWR | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666));
+        if (!item.valid()) {
+          if (errno == EEXIST) {
+            continue;
+          }
+          luciole::throwErrno(errno);
+        }
+      }
+      Reply reply{
+          .target = {},
+          .destination = luciole::Location::fromPath((std::filesystem::path(target.path) / name).native()),
+          .error = {},
+          .linkSource = {},
+          .receipt = {}
+      };
+      // The item already exists; failing to pin it or capture optional history must not report it as unapplied.
+      if (struct stat created{}; item.valid() && ::fstat(item.get(), &created) == 0) {
+        reply.destinationIdentity = luciole::localFileIdentity(created.st_dev, created.st_ino);
+        try {
+          reply.receipt = luciole::CreateReceipt::capture(kind, *reply.destination, parent, item.get());
+        } catch (const luciole::FileErrorException&) {
+        }
+      }
+      return reply;
+    }
+    luciole::throwErrno(EEXIST);
   }
 
 } // namespace
@@ -429,7 +474,10 @@ bool luciole::CreateService::createNamed(std::string name, bool findAvailable) {
         if (token.cancelled()) {
           return Reply{};
         }
-        if (kind == CreateKind::Folder && !findAvailable) {
+        if (findAvailable) {
+          return createFirstAvailable(*target, name, kind, token);
+        }
+        if (kind == CreateKind::Folder) {
           if (::mkdirat(target->directory.get(), name.c_str(), 0777) != 0) {
             throwErrno(errno);
           }
@@ -470,21 +518,7 @@ bool luciole::CreateService::createNamed(std::string name, bool findAvailable) {
         } else if (target->contents) {
           writeCreationData(*target->contents, stage.item(), token);
         }
-        if (!findAvailable) {
-          return publish(stage, *target, name, kind, token);
-        }
-        // Claim names through an atomic publish. Concurrent requests can collide without ever replacing an item.
-        for (int index = 1; index <= 4096; ++index) {
-          const auto candidate = index == 1 ? name : name + " " + std::to_string(index);
-          try {
-            return publish(stage, *target, candidate, kind, token, true);
-          } catch (const FileErrorException& failure) {
-            if (failure.error().kind != FileErrorKind::Exists) {
-              throw;
-            }
-          }
-        }
-        throwErrno(EEXIST);
+        return publish(stage, *target, name, kind, token);
       }
   );
   return true;
