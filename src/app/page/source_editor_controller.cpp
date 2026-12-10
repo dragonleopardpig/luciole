@@ -126,7 +126,10 @@ bool SourceEditorController::keyboard(const KeyboardEvent& event) {
   auto* view = m_page.popupSurface() ? m_popup : m_dock;
   auto& input = m_page.popupSurface() ? m_page.popupDispatcher() : m_page.dispatcher();
   if (view && view->visible() && view->ownsInput(input.focusedArea()) && !KeySymbol::isTab(event.sym)) {
-    input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+    // While a save runs, keys go nowhere: not into text the save would drop, nor to the file list behind.
+    if (!view->busy()) {
+      input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+    }
     return true;
   }
   return false;

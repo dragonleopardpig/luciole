@@ -16,6 +16,7 @@
 namespace {
   using namespace luciole;
   using Encoding = EditableText::Encoding;
+  using LineEndings = EditableText::LineEndings;
   constexpr std::size_t kMaxBytes = 1024 * 1024;
 
   [[noreturn]] void unsupported() { throwFileError(FileErrorKind::Unsupported, i18n::tr("preview.edit.unsupported")); }
@@ -52,6 +53,25 @@ namespace {
     return std::ranges::none_of(text, [](unsigned char byte) {
       return (byte < 32 && byte != '\n' && byte != '\r' && byte != '\t' && byte != '\f') || byte == 127;
     });
+  }
+
+  EditableText::LineEndings lineEndingStyle(std::string_view text) {
+    bool lf = false, crlf = false;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+      if (text[i] == '\r') {
+        if (i + 1 >= text.size() || text[i + 1] != '\n') {
+          return EditableText::LineEndings::Mixed; // A lone CR: normalizing would lose or move it.
+        }
+        crlf = true;
+        ++i;
+      } else if (text[i] == '\n') {
+        lf = true;
+      }
+    }
+    if (lf && crlf) {
+      return EditableText::LineEndings::Mixed;
+    }
+    return crlf ? EditableText::LineEndings::Crlf : EditableText::LineEndings::Lf;
   }
 
   std::string lineEndings(std::string_view text, bool crlf) {
@@ -122,16 +142,19 @@ luciole::EditableText luciole::readEditableText(const Location& location) {
     encoding = Encoding::Latin1;
     bytes = convert(view, "UTF-8", "ISO-8859-1");
   }
-  if (bytes.size() > kMaxBytes || !validText(bytes)) {
+  // The 1 MiB limit is the size on disk, checked above and again on save; decoded UTF-8 may be larger.
+  if (!validText(bytes)) {
     unsupported();
   }
-  const auto firstNewline = bytes.find('\n');
-  const bool crlf = firstNewline != std::string::npos && firstNewline != 0 && bytes[firstNewline - 1] == '\r';
-  return {location, lineEndings(bytes, false), etag, revision, encoding, crlf};
+  const auto style = lineEndingStyle(bytes);
+  auto text = style == LineEndings::Mixed ? std::move(bytes) : lineEndings(bytes, false);
+  return {location, std::move(text), etag, revision, encoding, style};
 }
 
 void luciole::saveEditableText(const EditableText& document, std::string text) {
-  auto bytes = lineEndings(text, document.crlf);
+  auto bytes = document.lineEndings == LineEndings::Mixed
+      ? std::move(text)
+      : lineEndings(text, document.lineEndings == LineEndings::Crlf);
   switch (document.encoding) {
   case Encoding::Utf8:
     break;

@@ -52,7 +52,7 @@ Drag over text to select it in either preview. Press `Ctrl+A` with the text focu
 
 ## Edit a text file or write a note
 
-The pencil in the preview header opens a local text file for editing. Save with `Ctrl+S` or **Save**. If the file changed on disk after you opened it, the editor reports the conflict and keeps your draft. The editor supports regular files up to 1 MiB and preserves the original encoding and line-ending style for supported text files.
+The pencil in the preview header opens a local text file for editing. Save with `Ctrl+S` or **Save**. If the file changed on disk after you opened it, the editor reports the conflict and keeps your draft. The editor supports regular files up to 1 MiB on disk and preserves the original encoding and line-ending style for supported text files; a file that mixes line endings keeps each line's own. While a save runs, the editor takes no typing, so nothing typed then is lost.
 
 The **Scratchpad** button in the toolbar or Quick Preview opens a note for the active pane. Edit the suggested filename and save with `Ctrl+S`. Luciole creates a new file in the folder where the note started. Hide the scratchpad and open it again to continue the draft. Luciole asks before closing a pane, tab or window that contains unsaved edits.
 

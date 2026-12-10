@@ -47,6 +47,8 @@ namespace {
     TEST_CHECK(read(file) == (saved[0] ? "First edit\n" : "Second edit\n"));
   }
 
+  void lineEndingsAndLimit(const fs::path& directory);
+
   void run(const fs::path& directory) {
     const auto file = directory / "example.txt";
     write(
@@ -114,6 +116,47 @@ namespace {
         )
     );
     concurrentSave(file);
+    lineEndingsAndLimit(directory);
+  }
+
+  // Line endings were taken from the first line alone: a mixed file was rewritten on lines nobody touched, and a
+  // lone CR before CRLF was lost. The 1 MiB limit was also applied to the decoded text.
+  void lineEndingsAndLimit(const fs::path& directory) {
+    const auto file = directory / "mixed.txt";
+    write(file, "a\nb\r\nc\r\n");
+    auto mixed = luciole::readEditableText(location(file));
+    TEST_CHECK(mixed.lineEndings == luciole::EditableText::LineEndings::Mixed && mixed.text == "a\nb\r\nc\r\n");
+    luciole::saveEditableText(mixed, "A\nb\r\nc\r\n");
+    TEST_CHECK(read(file) == "A\nb\r\nc\r\n");
+
+    write(file, "a\r\nb\nc\n");
+    mixed = luciole::readEditableText(location(file));
+    luciole::saveEditableText(mixed, "a\r\nB\nc\n");
+    TEST_CHECK(read(file) == "a\r\nB\nc\n");
+
+    write(file, "x\r\r\ny\r\n");
+    mixed = luciole::readEditableText(location(file));
+    TEST_CHECK(mixed.lineEndings == luciole::EditableText::LineEndings::Mixed);
+    luciole::saveEditableText(mixed, mixed.text + "z");
+    TEST_CHECK(read(file) == "x\r\r\ny\r\nz");
+
+    // Uniform files keep their style; LF files stay LF.
+    write(file, "one\ntwo\n");
+    const auto lf = luciole::readEditableText(location(file));
+    TEST_CHECK(lf.lineEndings == luciole::EditableText::LineEndings::Lf);
+    luciole::saveEditableText(lf, "one\nthree\n");
+    TEST_CHECK(read(file) == "one\nthree\n");
+
+    // About 720 KB of UTF-16 CJK text is under 1 MiB on disk but about 1.08 MB as UTF-8: it opens.
+    std::string utf16("\xFF\xFE");
+    for (int i = 0; i < 360000; ++i) {
+      utf16 += std::string_view("\x2C\x67", 2); // U+672C
+    }
+    write(file, utf16);
+    const auto wide = luciole::readEditableText(location(file));
+    TEST_CHECK(wide.text.size() == 360000 * 3);
+    luciole::saveEditableText(wide, wide.text);
+    TEST_CHECK(read(file) == utf16);
   }
 } // namespace
 

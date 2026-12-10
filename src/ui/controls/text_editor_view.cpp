@@ -46,29 +46,34 @@ TextEditorView::TextEditorView(
     return false;
   };
   if (name) {
+    m_acceptedName = *name;
     addChild(
         ui::input(
             {.out = &m_name,
              .value = std::move(*name),
              .placeholder = i18n::tr("common.name"),
-             .onChange = m_actions.nameChanged,
+             .onChange =
+                 [this](const std::string& value) { edited(*m_name, m_acceptedName, value, m_actions.nameChanged); },
              .onSubmit = [this](const std::string&) { m_actions.save(); },
              .onKeyEvent = shortcut}
         )
     );
   }
+  m_acceptedText = text;
   addChild(
       ui::input(
           {.out = &m_editor,
            .value = std::move(text),
            .placeholder = name ? i18n::tr("scratchpad.editor.placeholder") : std::string{},
            .flexGrow = 1,
-           .onChange = m_actions.textChanged,
+           .onChange =
+               [this](const std::string& value) { edited(*m_editor, m_acceptedText, value, m_actions.textChanged); },
            .onKeyEvent = shortcut,
-           .configure = [](Input& input) {
-             input.setMultiline(true);
-             input.setControlHeight(64.0F);
-           }}
+           .configure =
+               [](Input& input) {
+                 input.setMultiline(true);
+                 input.setControlHeight(64.0F);
+               }}
       )
   );
   addChild(
@@ -103,11 +108,28 @@ TextEditorView::TextEditorView(
   addChild(std::move(footer));
 }
 
+void TextEditorView::edited(
+    Input& input, std::string& accepted, const std::string& value, const std::function<void(std::string)>& changed
+) {
+  // Text typed while a save ran used to be accepted, then dropped when the save closed the editor.
+  if (m_busy) {
+    if (value != accepted) {
+      input.setValue(accepted);
+    }
+    return;
+  }
+  accepted = value;
+  if (changed) {
+    changed(value);
+  }
+}
+
 bool TextEditorView::ownsInput(const InputArea* focus) const {
   return focus && (focus == m_editor->inputArea() || (m_name && focus == m_name->inputArea()));
 }
 
 void TextEditorView::sync(bool busy, bool canSave, const std::string& message, bool canEdit, bool confirmDiscard) {
+  m_busy = busy;
   if (m_name) {
     m_name->setEnabled(!busy);
   }
