@@ -6,6 +6,7 @@
 #include "core/input/key_modifiers.h"
 #include "core/log.h"
 #include "fs/entry_access.h"
+#include "fs/name_matching.h"
 #include "i18n/i18n.h"
 #include "model/details_columns.h"
 #include "render/animation/animation_manager.h"
@@ -13,6 +14,7 @@
 #include "ui/browser/file_view_metrics.h"
 #include "ui/builders.h"
 #include "ui/controls/selection_contour.h"
+#include "ui/palette.h"
 #include "ui/style.h"
 
 #include <algorithm>
@@ -72,6 +74,50 @@ namespace {
     }
     return size;
   }
+  // A name label with each match of the filter or search bold and in the accent colour, as HyprFM shows them; bold
+  // only on a selected item, whose fill the accent would not stand out from. Repaints when the palette changes.
+  class MatchedName {
+  public:
+    explicit MatchedName(Label*& label) : m_label(label) {
+      m_paletteConn = paletteChanged().connect([this] {
+        if (m_matched) {
+          apply();
+        }
+      });
+    }
+    // `suffix` follows the name unmarked.
+    void bind(std::string_view name, std::string_view foldedQuery, bool selected, std::string_view suffix = {}) {
+      m_name = name;
+      m_query = foldedQuery;
+      m_selected = selected;
+      m_suffix = suffix;
+      apply();
+    }
+
+  private:
+    void apply() {
+      const auto matches = luciole::matchedNameRanges(m_name, m_query);
+      m_matched = !matches.empty();
+      m_label->setUseMarkup(m_matched);
+      if (!m_matched) {
+        m_label->setText(m_name + m_suffix);
+        return;
+      }
+      const auto accent = m_selected ? std::string{} : formatRgbHex(colorForRole(ColorRole::Primary));
+      m_label->setText(
+          luciole::highlightedNameMarkup(m_name, matches, accent) + luciole::highlightedNameMarkup(m_suffix, {}, {})
+      );
+    }
+
+    Label*& m_label;
+    std::string m_name;
+    std::string m_query;
+    std::string m_suffix;
+    bool m_selected = false;
+    bool m_matched = false;
+    Signal<>::ScopedConnection m_paletteConn;
+  };
+
   // Adapted from Noctalia's FileEntryRow, with URI-backed entries and model selection.
   class FileRow final : public InputArea {
   public:
@@ -123,7 +169,8 @@ namespace {
         const luciole::DirectoryEntry& entry, std::string_view typeLabel, bool selected, bool ring, bool hovered,
         luciole::DetailsColumns columns, luciole::DetailsColumnOrder order, bool cut, bool path, float iconSize,
         luciole::BrowsePresentation presentation, bool readOnly, const luciole::TreeRowInfo& tree,
-        std::string_view folderSize, std::string_view folderItems, bool renaming, bool compact
+        std::string_view folderSize, std::string_view folderItems, bool renaming, bool compact,
+        std::string_view foldedQuery
     ) {
       m_compact = compact;
       m_tree = tree;
@@ -146,7 +193,9 @@ namespace {
       m_iconSize = iconSize;
       m_icon->setIconSize(m_iconSize);
       m_icon->setEmblems(presentation.showEmblems && entry.symlink, presentation.showEmblems && readOnly);
-      m_name->setText(tree.status.empty() ? entry.displayName() : entry.displayName() + " · " + tree.status);
+      m_matchedName.bind(
+          entry.displayName(), foldedQuery, selected, tree.status.empty() ? std::string{} : " · " + tree.status
+      );
       m_name->setEllipsize(
           presentation.filenameTruncation == luciole::FilenameTruncation::Middle ? TextEllipsize::Middle
                                                                                  : TextEllipsize::End
@@ -256,6 +305,7 @@ namespace {
     Flex* m_nameColumn = nullptr;
     luciole::FileIcon* m_icon = nullptr;
     Label* m_name = nullptr;
+    MatchedName m_matchedName{m_name};
     Label* m_parent = nullptr;
     std::array<Label*, luciole::kDetailsColumnCount> m_details{};
     Glyph* m_arrow = nullptr;
@@ -311,7 +361,8 @@ namespace {
 
     void bind(
         const luciole::DirectoryEntry& entry, std::string_view typeLabel, bool selected, bool ring, bool hovered,
-        float iconSize, bool cut, luciole::BrowsePresentation presentation, bool readOnly, bool renaming
+        float iconSize, bool cut, luciole::BrowsePresentation presentation, bool readOnly, bool renaming,
+        std::string_view foldedQuery
     ) {
       m_icon->setOpacity(cut ? 0.4F : entry.hidden ? kHiddenIconOpacity : 1.0F);
       const float textOpacity = entry.hidden && !selected ? kHiddenTextOpacity : 1.0F;
@@ -337,7 +388,7 @@ namespace {
         caption->setParticipatesInLayout(!captionText[i].empty());
         caption->setColor(colorSpecFromRole(ColorRole::OnSurfaceVariant));
       }
-      m_name->setText(entry.displayName());
+      m_matchedName.bind(entry.displayName(), foldedQuery, selected);
       m_name->setEllipsize(
           presentation.filenameTruncation == luciole::FilenameTruncation::Middle ? TextEllipsize::Middle
                                                                                  : TextEllipsize::End
@@ -399,6 +450,7 @@ namespace {
     Box* m_background = nullptr;
     luciole::FileIcon* m_icon = nullptr;
     Label* m_name = nullptr;
+    MatchedName m_matchedName{m_name};
     Label* m_parent = nullptr;
     float m_iconSize = 48.0F;
     luciole::BrowsePresentation m_presentation;
@@ -551,10 +603,11 @@ void luciole::FileViewAdapter::bindTile(Node& tile, std::size_t index, bool, boo
     const bool renaming = m_renamingEntry && id == *m_renamingEntry;
     const bool ring =
         !renaming && m_focused() && selection.focused == id && (!selected || selection.selected.size() != 1);
+    const auto foldedQuery = luciole::foldedDisplayText(m_browser.searchQuery());
     if (m_mode == ViewMode::Grid) {
       static_cast<FileTile&>(tile).bind(
           *entry, model.typeLabel(id), selected, ring, hovered, m_gridIconSize, m_cut && m_cut(entry->location()),
-          m_presentation, readOnly, renaming
+          m_presentation, readOnly, renaming, foldedQuery
       );
     } else {
       std::string folderSize;
@@ -578,7 +631,7 @@ void luciole::FileViewAdapter::bindTile(Node& tile, std::size_t index, bool, boo
           m_mode == ViewMode::Miller ? millerRowIconSize(m_presentation, m_rowIconSize)
                                      : fileRowIconSize(m_rowIconSize),
           m_presentation, readOnly, m_mode == ViewMode::List ? m_browser.treeRow(id) : TreeRowInfo{}, folderSize,
-          folderItems, renaming, m_mode == ViewMode::Compact
+          folderItems, renaming, m_mode == ViewMode::Compact, foldedQuery
       );
     }
   }

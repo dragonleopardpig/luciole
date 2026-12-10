@@ -25,6 +25,8 @@ By default, typing while browsing starts a recursive filename search rooted in t
 - **Filter files…** narrows the current listing by a case-insensitive name substring, without entering subfolders. `temp` matches `Template1.csv` and `Templates`, but not files inside `Templates`.
 - **Select Names** makes typing select matching names. Explicit searches stay recursive.
 
+In every view the text you typed is marked in each name, bold and in the accent colour, every time it occurs: `ot` marks both letters of `note1.txt`. A selected item keeps its own text colour with the match in bold. Case and accents are matched as the search matches them, so `STRASSE` marks `Straße`.
+
 Click the field next to the location bar or press `Ctrl+F` to use the same scope. Click the icon at the start of the field, or press `Ctrl+F` again, to switch the scope for the current pane. Clear the query or press `Escape` to return to the folder listing.
 
 Hidden-file and backup-file visibility still apply. Search covers names only; there is no content search or index.
