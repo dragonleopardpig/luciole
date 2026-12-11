@@ -85,6 +85,7 @@ private:
   bool m_resizeFixedWidth = false;
   luciole::MillerColumns::Fractions m_resizeFractions;
   bool m_previewReserved = false;
+  LayoutRect m_currentSlot{};
   std::optional<LayoutRect> m_previewSlot;
   float m_layoutWidth = 0;
   std::optional<luciole::EntryId> m_renamingEntry;

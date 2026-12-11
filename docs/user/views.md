@@ -35,11 +35,11 @@ Column view shows three columns, as HyprFM does: the parent folder on the left, 
 
 ![Columns view showing three folder levels](assets/views-columns.webp)
 
-`Right` or `Enter` moves into the selected folder with its first item selected, and clicking in the right column moves there too: the columns shift one place left. `Left`, `Backspace` or `Alt+Up`, or a click in the left column, moves back to the parent folder, whose own parent then fills the left column. Back and Forward retrace the folders you opened, including ones opened by selecting them in a column. **Settings → Views → Show Parent Folders** is on by default; turn it off to leave the left column empty for the folder you entered Column view in.
+A single click in either side column selects an item and keeps the current folder in the middle. Double-click a folder or press `Right` or `Enter` to open it. `Left`, `Backspace` and `Alt+Up` go up from the current folder. Back and Forward retrace the folders you opened. **Settings → Views → Show Parent Folders** is on by default. Turn it off to leave the left column empty for the folder you entered Column view in.
 
 The columns keep fixed shares of the pane: 20% for the parent, 50% for the current folder and the rest for the right column, whichever folder you are in. Drag a divider to change its own line only: the parent's line keeps the right column's width, and the current folder's line keeps the parent's. Every column keeps at least 12%. With a divider focused, `Left` and `Right` move it and `Home` restores the shares. The shares are saved and shared by all windows.
 
-The current folder is the middle column. The location bar and tab title show it. New Folder, New File, Paste, Open Terminal Here, Copy Path and Pin use that folder. Right-clicking the empty part of a column makes that column the current one, so its menu works on that column's folder.
+The location bar and tab title show the current folder in the middle column. A column's context menu applies to the item or folder under the pointer and keeps the current folder in place.
 
 ## Sort items
 

@@ -28,14 +28,21 @@ MillerView::MillerView(
     if (!data.pressed || !m_columns.enabled()) {
       return;
     }
+    if (m_columns.windowed()
+        && (data.localX < m_currentSlot.x || data.localX >= m_currentSlot.x + m_currentSlot.width)) {
+      return;
+    }
     if (data.button == BTN_RIGHT && context) {
       // Empty space after the columns belongs to the deepest folder; in the three-column window, to the current one
       // (focusing the next column would move the window).
       if (focus) {
-        focus(m_columns.windowed() ? m_columns.focused() : m_columns.columns().size() - 1);
+        focus(m_columns.windowed() ? m_columns.current() : m_columns.columns().size() - 1);
       }
       context(std::nullopt, data.sceneX, data.sceneY);
     } else if (data.button == BTN_LEFT) {
+      if (focus && m_columns.windowed()) {
+        focus(m_columns.current());
+      }
       m_columns.active().model().clearSelection();
     }
   });
@@ -393,17 +400,20 @@ void MillerView::synchronize() {
         view.grid->scrollToIndex(*anchor, true, std::min(offset, rowHeight - 1));
       }
     }
-    view.adapter->setActivationMode(activationMode);
+    const bool side = m_columns.windowed() && i != m_columns.current();
+    view.adapter->setActivationMode(side ? luciole::ActivationMode::DoubleClick : activationMode);
     view.adapter->setColumnActive(i == m_columns.focused());
     view.adapter->setRenamingEntry(i == m_columns.focused() ? m_renamingEntry : std::nullopt);
     std::optional<luciole::EntryId> path;
-    if (i + 1 < m_columns.columns().size() && model.selection().selected.size() == 1) {
+    if (m_columns.windowed() && i < m_columns.current()) {
+      path = column.pathEntry;
+    } else if (i + 1 < m_columns.columns().size() && model.selection().selected.size() == 1) {
       const auto id = *model.selection().selected.begin();
       if (model.entry(id) && model.entry(id)->location() == m_columns.columns()[i + 1]->location) {
         path = id;
       }
     }
-    view.adapter->setPathEntry(path);
+    view.adapter->setPathEntry(path, m_columns.windowed() && i < m_columns.current());
     if (view.path != path) {
       view.path = path;
       if (path) {
@@ -425,7 +435,7 @@ LayoutSize MillerView::doMeasure(Renderer&, const LayoutConstraints& constraints
 }
 void MillerView::doArrange(Renderer& renderer, const LayoutRect& rect) { arrangeByLayout(renderer, rect); }
 std::optional<std::size_t> MillerView::windowDivider(std::size_t index) const {
-  const auto slot = static_cast<std::ptrdiff_t>(index) - static_cast<std::ptrdiff_t>(m_columns.focused()) + 1;
+  const auto slot = static_cast<std::ptrdiff_t>(index) - static_cast<std::ptrdiff_t>(m_columns.current()) + 1;
   return slot == 0 || slot == 1 ? std::optional(static_cast<std::size_t>(slot)) : std::nullopt;
 }
 
@@ -486,6 +496,7 @@ void MillerView::layoutWindow(Renderer& renderer) {
   const float current = std::floor(total * shares.current);
   const std::array<float, 3> widths{parent, current, std::max(0.0F, total - parent - current)};
   const float h = height();
+  m_currentSlot = {Style::rtl() ? widths[2] : parent, 0.0F, current, h};
   m_previewSlot = LayoutRect{Style::rtl() ? 0.0F : parent + current, 0.0F, widths[2], h};
   m_offset = 0;
   m_extent = total;
@@ -494,12 +505,12 @@ void MillerView::layoutWindow(Renderer& renderer) {
   m_viewport->setFrameSize(total, h);
   m_wheel->setFrameSize(total, h);
   bool loadPending = false;
-  const auto focused = m_columns.focused();
+  const auto currentIndex = m_columns.current();
   for (std::size_t i = 0; i < columns.size(); ++i) {
     const auto& column = *columns[i];
     auto& view = m_views.at(column.id);
-    // Slot 0 is the focused column's parent, 1 the focused column, 2 the next one.
-    const auto slot = static_cast<std::ptrdiff_t>(i) - static_cast<std::ptrdiff_t>(focused) + 1;
+    // Slot 0 is the parent, 1 the current column, 2 the next one.
+    const auto slot = static_cast<std::ptrdiff_t>(i) - static_cast<std::ptrdiff_t>(currentIndex) + 1;
     if (slot < 0 || slot > 2 || (slot == 2 && m_previewReserved)) {
       view.root->setVisible(false);
       view.grid->setAdapter(nullptr);

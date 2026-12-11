@@ -46,7 +46,7 @@ void PreviewController::sync() {
     m_preview.clear();
     return;
   }
-  auto& model = m_page.browser().model();
+  auto& model = (m_column && !quick ? m_page.locationBrowser() : m_page.browser()).model();
   const auto selected = model.selectedIds();
   const auto* item = selected.size() == 1 && model.selectionAvailable() ? model.entry(selected.front()) : nullptr;
   // A Recent item previews the file it stands for.
@@ -111,6 +111,9 @@ void PreviewController::openPreviewed(bool with) {
   const auto entry = m_preview.snapshot().entry;
   if (!entry) {
     return;
+  }
+  if (m_column && !m_quickPreview) {
+    m_page.focusCurrentColumn();
   }
   const auto request = m_page.requestFor({*entry});
   const std::weak_ptr<int> lifetime = m_lifetime;
@@ -330,7 +333,8 @@ void PreviewController::layoutPane(bool show) {
     m_view->setFill(colorSpecFromRole(ColorRole::Surface, static_cast<float>(m_page.settings().backgroundOpacity)));
     m_view->sync(
         snapshot, m_bounds->width, m_bounds->height,
-        snapshot.entry ? m_page.browser().model().typeLabel(snapshot.entry->id) : "",
+        snapshot.entry ? (m_column ? m_page.locationBrowser() : m_page.browser()).model().typeLabel(snapshot.entry->id)
+                       : "",
         m_page.settings().presentation.timeFormat
     );
     // Releasing a shown fallback icon every layout would drop its texture before the async upload lands.

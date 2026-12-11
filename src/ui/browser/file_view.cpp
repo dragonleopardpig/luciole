@@ -666,7 +666,8 @@ void luciole::FileViewAdapter::bindTile(Node& tile, std::size_t index, bool, boo
       }
       static_cast<FileRow&>(tile).bind(
           *entry, model.typeLabel(id), selected, ring, hovered, m_columns, m_columnOrder,
-          m_cut && m_cut(entry->location()), m_pathEntry == id && !m_columnActive,
+          m_cut && m_cut(entry->location()),
+          m_pathEntry == id && (!m_columnActive || (m_highlightActivePath && !selected)),
           m_mode == ViewMode::Miller ? millerRowIconSize(m_presentation, m_rowIconSize)
                                      : fileRowIconSize(m_rowIconSize),
           m_presentation, readOnly, m_mode == ViewMode::List ? m_browser.treeRow(id) : TreeRowInfo{}, folderSize,

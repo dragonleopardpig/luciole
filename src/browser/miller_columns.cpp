@@ -108,7 +108,7 @@ void luciole::MillerColumns::buildChain(std::unique_ptr<Column> current) {
   while (m_columns.size() > maxColumns) {
     dropFirst();
   }
-  m_focused = m_columns.size() - 1;
+  m_focused = m_current = m_columns.size() - 1;
   keepWindow();
   notify();
 }
@@ -140,6 +140,7 @@ void luciole::MillerColumns::setWindowed(bool windowed) {
   if (m_windowed == windowed) {
     return;
   }
+  m_current = m_focused;
   m_windowed = windowed;
   if (keepWindow()) {
     notify();
@@ -151,15 +152,15 @@ bool luciole::MillerColumns::keepWindow() {
     return false;
   }
   bool changed = false;
-  while (m_focused > 1) {
+  while (m_current > 1) {
     dropFirst();
     changed = true;
   }
-  if (m_columns.size() > m_focused + 2) {
-    trim(m_focused + 2);
+  if (m_columns.size() > m_current + 2) {
+    trim(m_current + 2);
     changed = true;
   }
-  if (m_focused == 0 && m_showParents) {
+  if (m_current == 0 && m_showParents) {
     auto& first = *m_columns.front();
     auto parent = first.location.parent();
     if (parent && *parent != first.location) {
@@ -167,7 +168,8 @@ bool luciole::MillerColumns::keepWindow() {
       column->seedPath = true;
       first.explicitPath = true;
       m_columns.insert(m_columns.begin(), std::move(column));
-      m_focused = 1;
+      ++m_focused;
+      m_current = 1;
       changed = true;
     }
   }
@@ -188,6 +190,7 @@ void luciole::MillerColumns::trim(std::size_t count) {
     retire(std::move(column));
   }
   m_focused = m_columns.empty() ? 0 : std::min(m_focused, m_columns.size() - 1);
+  m_current = m_columns.empty() ? 0 : std::min(m_current, m_columns.size() - 1);
 }
 
 void luciole::MillerColumns::dropFirst() {
@@ -195,6 +198,7 @@ void luciole::MillerColumns::dropFirst() {
   m_columns.erase(m_columns.begin());
   retire(std::move(first));
   m_focused = m_focused > 0 ? m_focused - 1 : 0;
+  m_current = m_current > 0 ? m_current - 1 : 0;
 }
 
 void luciole::MillerColumns::clear() { trim(0); }
@@ -202,11 +206,31 @@ void luciole::MillerColumns::collectRetired() { m_retired.clear(); }
 
 bool luciole::MillerColumns::focus(std::size_t index) {
   load(index);
+  if (index >= m_columns.size() || (index == m_focused && index == current())) {
+    return false;
+  }
+  if (m_windowed && index < m_current) {
+    auto& parent = *m_columns[index];
+    parent.browser->model().clearSelection();
+    parent.seedPath = true;
+    parent.seedRevision = 0;
+    parent.pathEntry.reset();
+  }
+  m_focused = m_current = index;
+  keepWindow();
+  notify();
+  return true;
+}
+
+bool luciole::MillerColumns::focusInPlace(std::size_t index) {
+  if (!m_windowed) {
+    return focus(index);
+  }
+  load(index);
   if (index >= m_columns.size() || index == m_focused) {
     return false;
   }
   m_focused = index;
-  keepWindow();
   notify();
   return true;
 }
@@ -251,7 +275,7 @@ void luciole::MillerColumns::synchronize() {
       moved->pathEntry.reset();
       trim(*ancestor);
       m_columns.push_back(std::move(moved));
-      m_focused = *ancestor;
+      m_focused = m_current = *ancestor;
       notify();
     } else {
       buildChain(std::move(moved));
@@ -261,6 +285,18 @@ void luciole::MillerColumns::synchronize() {
   for (std::size_t i = 0; i < m_columns.size(); ++i) {
     auto& browser = *m_columns[i]->browser;
     const auto& model = browser.model();
+    auto& parent = *m_columns[i];
+    if (m_windowed && i < m_current) {
+      // The parent lists entries independently. Its selection does not own the path to the current folder.
+      findPathEntry(parent, *m_columns[i + 1]);
+      if (parent.seedPath && parent.pathEntry && model.selection().selected.empty()) {
+        (void)browser.model().select(*parent.pathEntry);
+      }
+      if (parent.pathEntry || !model.selection().selected.empty()) {
+        parent.seedPath = false;
+      }
+      continue;
+    }
     if (!browser.searchQuery().empty()) {
       if (i + 1 < m_columns.size()) {
         trim(i + 1);
@@ -271,36 +307,12 @@ void luciole::MillerColumns::synchronize() {
     if (model.snapshot().status == DirectoryStatus::Loading || model.snapshot().status == DirectoryStatus::Idle) {
       continue;
     }
-    auto& parent = *m_columns[i];
     if (parent.seedPath && i + 1 < m_columns.size()) {
       auto& child = *m_columns[i + 1];
       if (!model.selection().selected.empty()) {
         parent.seedPath = false;
       } else {
-        if (parent.seedRevision != model.snapshot().generation) {
-          parent.seedRevision = model.snapshot().generation;
-          parent.pathEntry.reset();
-          const auto& entries = model.snapshot().entries;
-          for (std::size_t source = 0; source < entries.size(); ++source) {
-            if (entries.location(source) != child.location) {
-              continue;
-            }
-            const auto& entry = *model.entry(entries.brief(source).id);
-            if (entry.metadataPending) {
-              break;
-            }
-            auto identity = entry.identity();
-            if (child.identity && child.identity != identity) {
-              parent.seedPath = false;
-              break;
-            }
-            child.identity = std::move(identity);
-            if (entry.type == luciole::FileType::Directory || entry.symlink) {
-              parent.pathEntry = entry.id;
-            }
-            break;
-          }
-        }
+        findPathEntry(parent, child);
         if (parent.pathEntry && browser.model().select(*parent.pathEntry)) {
           parent.seedPath = false;
         }
@@ -329,7 +341,7 @@ void luciole::MillerColumns::synchronize() {
         notify();
       }
     }
-    if (i != m_focused || !folder || i + 1 < m_columns.size()) {
+    if (i != current() || !folder || i + 1 < m_columns.size()) {
       continue;
     }
     const auto destination = entry->navigationLocation();
@@ -358,8 +370,42 @@ void luciole::MillerColumns::synchronize() {
   record();
 }
 
+void luciole::MillerColumns::findPathEntry(Column& parent, Column& child) {
+  const auto& model = parent.browser->model();
+  const auto& snapshot = model.snapshot();
+  if (snapshot.status == DirectoryStatus::Loading
+      || snapshot.status == DirectoryStatus::Idle
+      || (parent.seedRevision == snapshot.generation && parent.pathLocation == child.location)) {
+    return;
+  }
+  parent.seedRevision = snapshot.generation;
+  parent.pathLocation = child.location;
+  parent.pathEntry.reset();
+  const auto& entries = snapshot.entries;
+  for (std::size_t source = 0; source < entries.size(); ++source) {
+    if (entries.location(source) != child.location) {
+      continue;
+    }
+    const auto& entry = *model.entry(entries.brief(source).id);
+    if (entry.metadataPending) {
+      parent.seedRevision = 0;
+      return;
+    }
+    auto identity = entry.identity();
+    if (child.identity && child.identity != identity) {
+      parent.seedPath = false;
+      return;
+    }
+    child.identity = std::move(identity);
+    if (entry.type == FileType::Directory || entry.symlink) {
+      parent.pathEntry = entry.id;
+    }
+    return;
+  }
+}
+
 void luciole::MillerColumns::record() {
-  const auto& target = m_columns.back()->location;
+  const auto& target = m_windowed ? m_columns[m_current]->location : m_columns.back()->location;
   if (!m_history.empty() && m_history[m_historyIndex] == target) {
     return;
   }
@@ -379,7 +425,7 @@ void luciole::MillerColumns::show(const Location& target) {
     const auto index = static_cast<std::size_t>(found - m_columns.begin());
     trim(index + 1);
     m_columns[index]->browser->model().clearSelection();
-    m_focused = index;
+    m_focused = m_current = index;
     keepWindow();
     notify();
     return;
@@ -406,7 +452,7 @@ bool luciole::MillerColumns::forward() {
 }
 
 bool luciole::MillerColumns::up() {
-  if (!enabled() || m_focused != 0) {
+  if (!enabled() || current() != 0) {
     return false;
   }
   auto parent = m_columns.front()->location.parent();
@@ -420,7 +466,7 @@ bool luciole::MillerColumns::up() {
   column->seedPath = true;
   m_columns.front()->explicitPath = true;
   m_columns.insert(m_columns.begin(), std::move(column));
-  m_focused = 0;
+  m_focused = m_current = 0;
   keepWindow();
   notify();
   return true;
@@ -428,7 +474,7 @@ bool luciole::MillerColumns::up() {
 
 bool luciole::MillerColumns::enter() {
   synchronize();
-  return focus(m_focused + 1);
+  return focus(current() + 1);
 }
 
 void luciole::MillerColumns::reroot() {

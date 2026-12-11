@@ -454,7 +454,32 @@ namespace {
     columns.synchronize();
     TEST_CHECK(columns.columns().size() == 3 && columns.columns()[2]->location == nested && columns.focused() == 1);
 
-    // Into the next column (a click in it, or Right): the window moves one column right.
+    pump.loaded(columns);
+    auto& left = *columns.columns()[0]->browser;
+    const auto selectedFolder = entry(left, "a");
+    const auto sibling = entry(left, "b");
+    auto& right = *columns.columns()[2]->browser;
+    TEST_CHECK(!columns.canBack() && !columns.canForward());
+    TEST_CHECK(columns.focusInPlace(0));
+    columns.interact(0);
+    left.model().select(sibling);
+    columns.synchronize();
+    TEST_CHECK(columns.columns().size() == 3 && columns.current() == 1 && columns.focused() == 0);
+    TEST_CHECK(columns.columns()[0]->pathEntry == selectedFolder);
+    TEST_CHECK(left.model().selectedIds() == std::vector{sibling});
+    TEST_CHECK(columns.columns()[1]->location == a && columns.columns()[2]->location == nested);
+
+    TEST_CHECK(columns.focusInPlace(2));
+    columns.interact(2);
+    const auto file = entry(right, "kept.txt");
+    right.model().select(file);
+    columns.synchronize();
+    TEST_CHECK(columns.columns().size() == 3 && columns.current() == 1 && columns.focused() == 2);
+    TEST_CHECK(&columns.active() == &right && right.model().selectedIds() == std::vector{file});
+    TEST_CHECK(columns.columns()[1]->location == a && columns.columns()[2]->location == nested);
+    TEST_CHECK(!columns.canBack() && !columns.canForward());
+
+    // An explicit navigation moves the whole window one column right.
     TEST_CHECK(columns.enter());
     pump.loaded(columns);
     TEST_CHECK(columns.columns().size() == 2 && columns.focused() == 1);
@@ -463,7 +488,7 @@ namespace {
     columns.synchronize();
     TEST_CHECK(columns.columns().size() == 2);
 
-    // Back to the parent column (a click in it, or Left): its parent is added in front, and the folder just left
+    // Navigate up to the parent column: its parent is added in front, and the folder just left
     // stays as the next column, selected in the new current one.
     TEST_CHECK(columns.focus(0));
     pump.loaded(columns);

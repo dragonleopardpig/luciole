@@ -107,6 +107,7 @@ public:
   luciole::BrowserController& locationBrowser() override;
   const luciole::BrowserController& locationBrowser() const;
   void focusMiller(std::size_t index, bool reveal = true) override;
+  void focusCurrentColumn() override;
   // A FileChooser portal page: `open` receives every Open but a single folder, which still navigates; `cancel`
   // receives an Escape nothing else consumed. Set before the scene is built.
   struct ChooserHooks {
@@ -258,6 +259,7 @@ private:
   // Resizes, positions and arranges the dialog frame on its surface for the current window.
   void layoutDialogFrame();
   luciole::ActionContext actionContext() const;
+  luciole::ActionContext actionContext(const luciole::BrowserController& source) const;
   luciole::ActionContext actionContextExcluding(const OperationJob* ignoreJob) const;
   luciole::ActionRequest actionRequest(bool withTargets) const override;
   luciole::ActionRequest requestFor(const std::vector<luciole::DirectoryEntry>& entries) const override;
@@ -364,6 +366,7 @@ private:
   bool openInNewTab(float x, float y);
   void pointerOverlay(InputDispatcher& input, const PointerEvent& event, float x, float y);
   bool millerPointer(const PointerEvent& event, float x, float y);
+  void focusMillerColumn(std::size_t index, bool reveal, bool navigate);
   void dispatchPointer(InputDispatcher& input, const PointerEvent& event, float x, float y);
   std::uint32_t resizeEdges(float x, float y) const;
   bool escapeGesture(const KeyboardEvent& event);

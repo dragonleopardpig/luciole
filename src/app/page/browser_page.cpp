@@ -244,24 +244,36 @@ luciole::BrowserController& BrowserPage::locationBrowser() {
   if (!m_miller.enabled()) {
     return m_browser;
   }
-  return m_miller.windowed() ? m_miller.active() : *m_miller.columns().back()->browser;
+  return m_miller.windowed() ? *m_miller.columns()[m_miller.current()]->browser : *m_miller.columns().back()->browser;
 }
 
 const luciole::BrowserController& BrowserPage::locationBrowser() const {
   if (!m_miller.enabled()) {
     return m_browser;
   }
-  return m_miller.windowed() ? m_miller.active() : *m_miller.columns().back()->browser;
+  return m_miller.windowed() ? *m_miller.columns()[m_miller.current()]->browser : *m_miller.columns().back()->browser;
 }
 
-void BrowserPage::focusMiller(std::size_t index, bool reveal) {
+void BrowserPage::focusMiller(std::size_t index, bool reveal) { focusMillerColumn(index, reveal, true); }
+
+void BrowserPage::focusCurrentColumn() {
+  if (m_miller.enabled() && m_miller.windowed() && m_miller.focused() != m_miller.current()) {
+    const bool fileFocus = m_list && dispatcher().focusedArea() == m_list->focusArea();
+    focusMillerColumn(m_miller.current(), false, false);
+    if (fileFocus) {
+      focusFileList();
+    }
+  }
+}
+
+void BrowserPage::focusMillerColumn(std::size_t index, bool reveal, bool navigate) {
   if (!m_millerView || index >= m_miller.columns().size()) {
     return;
   }
   if (index != m_miller.focused()) {
     m_renameController.commitOrCancelInline();
   }
-  const bool changed = m_miller.focus(index);
+  const bool changed = navigate ? m_miller.focus(index) : m_miller.focusInPlace(index);
   if (auto* view = m_millerView->focusedView()) {
     m_list = view;
   } else {
@@ -625,9 +637,13 @@ void BrowserPage::stampFocusKeys(Node& node) {
   }
 }
 
-void BrowserPage::duplicateFrom(BrowserPage& source) { browser().duplicateFrom(source.browser()); }
+void BrowserPage::duplicateFrom(BrowserPage& source) {
+  browser().duplicateFrom(source.m_miller.windowed() ? source.locationBrowser() : source.browser());
+}
 
-void BrowserPage::open(const luciole::Location& location) { browser().open(location); }
+void BrowserPage::open(const luciole::Location& location) {
+  (m_miller.windowed() ? locationBrowser() : browser()).open(location);
+}
 
 void BrowserPage::setWorkspaceRequest(
     std::function<void(WorkspaceCommand, std::optional<luciole::Location>)> callback
@@ -726,8 +742,8 @@ std::optional<LayoutRect> BrowserPage::columnPreviewBounds() const {
     return std::nullopt;
   }
   const bool editor = m_scratchpad.docked() || m_previewController.editorDocked();
-  const bool nextFolderOpen = m_miller.focused() + 1 < m_miller.columns().size();
-  if (!editor && (nextFolderOpen || m_miller.active().model().selectedIds().empty())) {
+  const bool nextFolderOpen = m_miller.current() + 1 < m_miller.columns().size();
+  if (!editor && (nextFolderOpen || locationBrowser().model().selectedIds().empty())) {
     return std::nullopt;
   }
   const auto slot = m_millerView->previewSlot();
@@ -1263,7 +1279,7 @@ bool BrowserPage::millerPointer(const PointerEvent& event, float x, float y) {
       && event.pressed
       && !m_renameController.inlineContains(x, y)) {
     if (const auto column = m_millerView->columnAt(x, y)) {
-      focusMiller(*column, false);
+      focusMillerColumn(*column, false, false);
       m_miller.interact(*column);
     }
   }
@@ -1606,6 +1622,18 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
   if (m_miller.enabled() && (left || right)) {
     const bool next = right != Style::rtl();
     if (next) {
+      if (m_miller.windowed() && m_miller.focused() != m_miller.current()) {
+        const auto request = actionRequest(true);
+        const auto* target =
+            request.targets.size() == 1 ? browser().model().entry(request.targets.front().id) : nullptr;
+        if (target && target->isFolderLink()) {
+          dispatchAction(Action::Open, request);
+        } else {
+          focusCurrentColumn();
+          focusFileList();
+        }
+        return true;
+      }
       m_fileKeys.selectFirstOnLoad();
       if (m_miller.enter()) {
         focusMiller(m_miller.focused());
@@ -1621,14 +1649,16 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
   return false;
 }
 
-luciole::ActionContext BrowserPage::actionContext() const {
+luciole::ActionContext BrowserPage::actionContext() const { return actionContext(browser()); }
+
+luciole::ActionContext BrowserPage::actionContext(const luciole::BrowserController& source) const {
   return {
-      .model = browser().model(),
-      .context = browser().contextSerial(),
-      .query = browser().searchQuery(),
+      .model = source.model(),
+      .context = source.contextSerial(),
+      .query = source.searchQuery(),
       .canBack = m_miller.enabled() ? m_miller.canBack() : m_browser.canBack(),
       .canForward = m_miller.enabled() ? m_miller.canForward() : m_browser.canForward(),
-      .canUp = browser().canUp(),
+      .canUp = locationBrowser().canUp(),
       .operationsBusy =
           m_jobs.busy() || m_transferController.pastePending() || m_transferController.extractionPending(),
       .pinsEditable = m_pins.editable(),
@@ -1647,7 +1677,7 @@ luciole::ActionContext BrowserPage::actionContext() const {
       .canRedo = m_hub.canRedo(),
       .chooser = choosing(),
       .browseArchives = settings().browseArchives,
-      .singleSelection = browser().model().singleSelection(),
+      .singleSelection = source.model().singleSelection(),
       .folderViews = m_folderView.enabled(),
       .folderViewCustomized = m_folderView.customized()
   };
@@ -1685,14 +1715,16 @@ luciole::ActionState BrowserPage::actionState(Action action, const luciole::Acti
 }
 
 void BrowserPage::dispatchAction(Action action) {
-  dispatchAction(
-      action, actionRequest(luciole::ActionRegistry::definition(action).scope == luciole::ActionScope::Targets)
-  );
+  const auto scope = luciole::ActionRegistry::definition(action).scope;
+  if (scope == luciole::ActionScope::Location) {
+    focusCurrentColumn();
+  }
+  dispatchAction(action, actionRequest(scope == luciole::ActionScope::Targets));
 }
 
 void BrowserPage::dispatchAction(Action action, const luciole::ActionRequest& request) {
-  // Location actions in Column view go to the deepest open folder, so that column takes the focus first. The
-  // three-column window's location is its current column, which has the focus already.
+  // The scrolling view sends location actions to its deepest open folder. In the fixed three-column view a
+  // context menu can send an action to the side column that opened it.
   if (m_miller.enabled()
       && !m_miller.windowed()
       && luciole::ActionRegistry::definition(action).scope == luciole::ActionScope::Location
@@ -2088,9 +2120,14 @@ void BrowserPage::openTargets(const std::vector<luciole::DirectoryEntry>& target
       && targets.front().type == luciole::FileType::Directory
       && !targets.front().symlink
       && browser().searchQuery().empty()) {
-    (void)browser().model().select(targets.front().id);
-    if (m_miller.enter()) {
+    if (m_miller.windowed() && m_miller.focused() != m_miller.current()) {
+      browser().open(targets.front().navigationLocation());
       m_millerFocusPending = true;
+    } else {
+      (void)browser().model().select(targets.front().id);
+      if (m_miller.enter()) {
+        m_millerFocusPending = true;
+      }
     }
   } else if (choosing()) {
     if (targets.size() == 1
@@ -2214,8 +2251,8 @@ void BrowserPage::navigateHistory(bool back) {
 }
 
 void BrowserPage::leaveFolder() {
-  if (m_miller.enabled() && m_miller.focused() > 0) {
-    focusMiller(m_miller.focused() - 1);
+  if (m_miller.enabled() && m_miller.current() > 0) {
+    focusMiller(m_miller.current() - 1);
     dispatcher().setFocus(m_list->focusArea());
     return;
   }
@@ -3009,12 +3046,16 @@ void BrowserPage::syncBrowser() {
   }
   const bool grid = m_viewMode == luciole::ViewMode::Grid;
   m_viewSwitch->setSelectedIndex(grid ? 0 : m_viewMode == luciole::ViewMode::List ? 1 : compact ? 3 : 2);
-  const auto request = actionRequest(false);
+  const auto& current = m_miller.windowed() ? locationBrowser() : browser();
+  const auto currentContext = actionContext(current);
+  const luciole::ActionRequest request{
+      current.contextSerial(), current.model().snapshot().location, current.searchQuery(), {}
+  };
   for (const auto& [button, action] : std::array{
            std::pair{m_back, Action::Back}, std::pair{m_forward, Action::Forward}, std::pair{m_up, Action::Up},
            std::pair{m_newFolderButton, Action::CreateFolder}
        }) {
-    const auto state = actionState(action, request);
+    const auto state = luciole::ActionRegistry::state(action, currentContext, request);
     button->setEnabled(state.enabled);
     const auto& definition = luciole::ActionRegistry::definition(action);
     const auto shortcut = luciole::actionShortcutLabel(action);
@@ -3034,16 +3075,16 @@ void BrowserPage::syncBrowser() {
   m_viewSwitch->setOptionTooltip(1, luciole::shortcutTooltip(i18n::tr("view.mode.list"), Action::List));
   m_viewSwitch->setOptionTooltip(2, luciole::shortcutTooltip(i18n::tr("view.mode.column"), Action::Miller));
   m_viewSwitch->setOptionTooltip(3, luciole::shortcutTooltip(i18n::tr("actions.view.compact"), Action::Compact));
-  const bool showEmptyTrash = !choosing() && snapshot.location && snapshot.location->isTrash();
+  const bool showEmptyTrash = !choosing() && request.folder && request.folder->isTrash();
   m_emptyTrashButton->setVisible(showEmptyTrash);
   m_emptyTrashButton->setParticipatesInLayout(showEmptyTrash);
-  const auto emptyTrashState = actionState(Action::EmptyTrash, request);
+  const auto emptyTrashState = luciole::ActionRegistry::state(Action::EmptyTrash, currentContext, request);
   const std::string emptyTrashLabel = i18n::tr(luciole::ActionRegistry::definition(Action::EmptyTrash).labelKey);
   m_emptyTrashButton->setEnabled(emptyTrashState.enabled);
   m_emptyTrashButton->setTooltip(
       emptyTrashState.enabled ? emptyTrashLabel : emptyTrashLabel + "\n" + i18n::tr(emptyTrashState.reasonKey)
   );
-  m_sidebar.sync(snapshot.location);
+  m_sidebar.sync(location());
   const float defaultIconSize = grid             ? static_cast<float>(luciole::kDefaultGridIconSize)
       : m_viewMode == luciole::ViewMode::Compact ? static_cast<float>(kDefaultCompactIconSize)
       : m_viewMode == luciole::ViewMode::Miller  ? luciole::millerRowIconSize(m_savedSettings.presentation, 0)
@@ -3163,7 +3204,7 @@ void BrowserPage::prepareFrame(bool, bool layout) {
   m_settingsController.onFrame();
   if (std::exchange(m_restartMiller, false) && m_miller.enabled()) {
     m_renameController.commitOrCancelInline();
-    m_browser.duplicateFrom(m_miller.active());
+    m_browser.duplicateFrom(m_miller.windowed() ? locationBrowser() : m_miller.active());
     m_miller.clear();
     m_list = m_regularList;
   }
@@ -3175,7 +3216,7 @@ void BrowserPage::prepareFrame(bool, bool layout) {
     }
   } else if (m_viewMode != luciole::ViewMode::Miller && m_miller.enabled()) {
     m_renameController.commitOrCancelInline();
-    m_browser.duplicateFrom(m_miller.active());
+    m_browser.duplicateFrom(m_miller.windowed() ? locationBrowser() : m_miller.active());
     m_browser.setDefaultViewMode(m_viewMode, !hasOtherPane());
     m_miller.clear();
     m_list = m_regularList;
@@ -3805,7 +3846,7 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
   miller->modifiers = [this] { return m_connection.keyboardModifiers(); };
   miller->keyboardFocus = [this] { return m_fileKeys.keyboardFocus() && m_list && m_list->focusArea()->focused(); };
   miller->cut = [this](const luciole::Location& location) { return m_clipboard.isCut(location); };
-  miller->focus = [this](std::size_t index) { focusMiller(index); };
+  miller->focus = [this](std::size_t index) { focusMillerColumn(index, true, false); };
   miller->activate = [this](luciole::EntryId id) {
     auto request = actionRequest(false);
     if (const auto* entry = browser().model().entry(id)) {
@@ -3814,7 +3855,7 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
     dispatchAction(m_connection.keyboardModifiers() == KeyMod::Alt ? Action::Properties : Action::Open, request);
   };
   miller->context = [this](std::optional<luciole::EntryId> entry, float x, float y) {
-    // A column's background stands for its own folder, so the columns after it close.
+    // A column's background menu applies to its own folder.
     if (!entry) {
       browser().model().clearSelection();
       m_miller.synchronize();

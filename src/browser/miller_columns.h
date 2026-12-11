@@ -16,6 +16,7 @@ namespace luciole {
       bool explicitPath = false;
       std::uint64_t seedRevision = 0;
       std::optional<EntryId> pathEntry = std::nullopt;
+      std::optional<Location> pathLocation = std::nullopt;
       bool fixedWidth = false;
     };
     static constexpr std::size_t maxColumns = 16;
@@ -41,27 +42,30 @@ namespace luciole {
     void clear();
     void collectRetired();
     void synchronize();
+    // Explicit navigation makes this column the current folder.
     bool focus(std::size_t index);
+    // Focus for selection and file actions in the three-column window.
+    bool focusInPlace(std::size_t index);
     void load(std::size_t index);
     void interact(std::size_t index);
     bool enter();
-    // Window-style history of the deepest open folder; clicks into columns add to it.
+    // History of the current folder in the window, or the deepest open folder in the scrolling view.
     bool back();
     bool forward();
     [[nodiscard]] bool canBack() const { return m_historyIndex > 0; }
     [[nodiscard]] bool canForward() const { return m_historyIndex + 1 < m_history.size(); }
-    // Adds the first column's parent in front of it and focuses that.
+    // Adds the first column's parent in front of it and opens it as the current folder.
     bool up();
     // Drops the columns above the nearest root folder, for roots that became known after the chain was built.
     // Windowed columns keep their one parent instead.
     void reroot();
-    // HyprFM's Column view: only the focused folder's parent, the focused folder and the folder selected in it
-    // stay open. Focus moving right retires the leftmost column; focus reaching the first column adds its parent in
-    // front (above root folders too, unless parents are off); focus moving left retires the columns past the next.
+    // The three-column window keeps the current folder, its parent and a preview of its selection.
+    // Explicit navigation can shift the window. Focusing a side column leaves the current folder in place.
     void setWindowed(bool windowed);
     [[nodiscard]] bool windowed() const { return m_windowed; }
     [[nodiscard]] bool enabled() const { return !m_columns.empty(); }
     [[nodiscard]] std::size_t focused() const { return m_focused; }
+    [[nodiscard]] std::size_t current() const { return m_windowed ? m_current : m_focused; }
     [[nodiscard]] BrowserController& active() const { return *m_columns[m_focused]->browser; }
     [[nodiscard]] const std::vector<std::unique_ptr<Column>>& columns() const { return m_columns; }
     void setChangedCallback(std::function<void()> callback) { m_changed = std::move(callback); }
@@ -78,10 +82,12 @@ namespace luciole {
     void retire(std::unique_ptr<Column> column);
     void dropFirst();
     void notify() const;
-    // Applies the windowed limits after a change of focus or columns; true when it changed the columns.
+    void findPathEntry(Column& parent, Column& child);
+    // Applies the windowed limits after navigation; true when it changed the columns.
     bool keepWindow();
     std::vector<std::unique_ptr<Column>> m_columns, m_retired;
     std::size_t m_focused = 0;
+    std::size_t m_current = 0;
     std::uint64_t m_nextId = 0;
     bool m_showParents = true;
     bool m_windowed = false;

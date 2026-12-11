@@ -58,7 +58,10 @@ namespace luciole {
     void setDetailsColumns(DetailsColumns columns) { m_columns = columns; }
     void setDetailsColumnOrder(DetailsColumnOrder order) { m_columnOrder = order; }
     void setColumnActive(bool active) { m_columnActive = active; }
-    void setPathEntry(std::optional<EntryId> entry) { m_pathEntry = entry; }
+    void setPathEntry(std::optional<EntryId> entry, bool highlightWhenActive = false) {
+      m_pathEntry = entry;
+      m_highlightActivePath = highlightWhenActive;
+    }
     void setRenamingEntry(std::optional<EntryId> entry) { m_renamingEntry = entry; }
     // Scene bounds of `id`'s filename label when bound to a live tile. `singleLineHeight` bounds wrapped grid labels
     // to their first line so an inline single-line editor stays aligned to the top baseline.
@@ -77,6 +80,7 @@ namespace luciole {
     ViewMode m_mode;
     bool m_columnActive = true;
     std::optional<EntryId> m_pathEntry;
+    bool m_highlightActivePath = false;
     std::optional<EntryId> m_renamingEntry;
     std::function<std::uint32_t()> m_modifiers;
     std::function<bool()> m_focused;
