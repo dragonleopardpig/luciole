@@ -1137,7 +1137,7 @@ bool VirtualGridView::absoluteAnchorForIndex(std::size_t index, float& outX, flo
   return true;
 }
 
-std::optional<std::size_t> VirtualGridView::itemAtScene(float x, float y) const noexcept {
+std::optional<std::size_t> VirtualGridView::itemAtScene(float x, float y, bool contentOnly) const noexcept {
   const auto viewport = m_scroll->contentViewportRect();
   if (x < viewport.x || x >= viewport.x + viewport.width || y < viewport.y || y >= viewport.y + viewport.height) {
     return std::nullopt;
@@ -1146,7 +1146,7 @@ std::optional<std::size_t> VirtualGridView::itemAtScene(float x, float y) const 
   if (!Node::mapFromScene(m_inputArea, x, y, localX, localY)) {
     return std::nullopt;
   }
-  return indexAt(localX, localY, false);
+  return indexAt(localX, localY, contentOnly);
 }
 
 std::optional<LayoutRect> VirtualGridView::itemRect(std::size_t index) const noexcept {

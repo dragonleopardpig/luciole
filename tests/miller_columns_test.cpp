@@ -469,6 +469,12 @@ namespace {
     TEST_CHECK(left.model().selectedIds() == std::vector{sibling});
     TEST_CHECK(columns.columns()[1]->location == a && columns.columns()[2]->location == nested);
 
+    // An empty-space click clears its column's selection without breaking the path to the middle folder.
+    left.model().clearSelection();
+    columns.synchronize();
+    TEST_CHECK(columns.columns().size() == 3 && columns.current() == 1);
+    TEST_CHECK(columns.columns()[0]->pathEntry == selectedFolder);
+
     TEST_CHECK(columns.focusInPlace(2));
     columns.interact(2);
     const auto file = entry(right, "kept.txt");
@@ -477,6 +483,9 @@ namespace {
     TEST_CHECK(columns.columns().size() == 3 && columns.current() == 1 && columns.focused() == 2);
     TEST_CHECK(&columns.active() == &right && right.model().selectedIds() == std::vector{file});
     TEST_CHECK(columns.columns()[1]->location == a && columns.columns()[2]->location == nested);
+    right.model().clearSelection();
+    columns.synchronize();
+    TEST_CHECK(columns.columns().size() == 3 && columns.current() == 1);
     TEST_CHECK(!columns.canBack() && !columns.canForward());
 
     // An explicit navigation moves the whole window one column right.

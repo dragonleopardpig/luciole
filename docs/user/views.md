@@ -35,7 +35,7 @@ Column view shows three columns, as HyprFM does: the parent folder on the left, 
 
 ![Columns view showing three folder levels](assets/views-columns.webp)
 
-A single click in either side column selects an item and keeps the current folder in the middle. Double-click a folder or press `Right` or `Enter` to open it. `Left`, `Backspace` and `Alt+Up` go up from the current folder. Back and Forward retrace the folders you opened. **Settings → Views → Show Parent Folders** is on by default. Turn it off to leave the left column empty for the folder you entered Column view in.
+Click an item in a side column to bring that column into the middle and select the item. Clicking empty space leaves the current folder in place. Double-click a folder or press `Right` or `Enter` to open it. `Left`, `Backspace` and `Alt+Up` go up from the current folder. Back and Forward retrace the folders you opened. **Settings → Views → Show Parent Folders** is on by default. Turn it off to leave the left column empty for the folder you entered Column view in.
 
 The columns keep fixed shares of the pane: 20% for the parent, 50% for the current folder and the rest for the right column, whichever folder you are in. Drag a divider to change its own line only: the parent's line keeps the right column's width, and the current folder's line keeps the parent's. Every column keeps at least 12%. With a divider focused, `Left` and `Right` move it and `Home` restores the shares. The shares are saved and shared by all windows.
 

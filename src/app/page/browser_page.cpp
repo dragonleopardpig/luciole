@@ -1279,8 +1279,13 @@ bool BrowserPage::millerPointer(const PointerEvent& event, float x, float y) {
       && event.pressed
       && !m_renameController.inlineContains(x, y)) {
     if (const auto column = m_millerView->columnAt(x, y)) {
-      focusMillerColumn(*column, false, false);
-      m_miller.interact(*column);
+      const auto* grid = m_millerView->view(*column);
+      // Only an ordinary click on a row advances the window. Background clicks and menus keep their own folder.
+      const bool navigate = event.button == BTN_LEFT
+          && m_connection.keyboardModifiers() == 0
+          && grid->itemAtScene(x, y, true).has_value();
+      focusMillerColumn(*column, false, navigate);
+      m_miller.interact(m_miller.focused());
     }
   }
   if (m_miller.enabled()

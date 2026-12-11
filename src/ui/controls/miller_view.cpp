@@ -28,18 +28,17 @@ MillerView::MillerView(
     if (!data.pressed || !m_columns.enabled()) {
       return;
     }
-    if (m_columns.windowed()
-        && (data.localX < m_currentSlot.x || data.localX >= m_currentSlot.x + m_currentSlot.width)) {
-      return;
-    }
     if (data.button == BTN_RIGHT && context) {
-      // Empty space after the columns belongs to the deepest folder; in the three-column window, to the current one
-      // (focusing the next column would move the window).
+      // When no listing occupies a slot, its background menu uses the current folder.
       if (focus) {
         focus(m_columns.windowed() ? m_columns.current() : m_columns.columns().size() - 1);
       }
       context(std::nullopt, data.sceneX, data.sceneY);
-    } else if (data.button == BTN_LEFT) {
+    } else if (
+        data.button == BTN_LEFT
+        && (!m_columns.windowed()
+            || (data.localX >= m_currentSlot.x && data.localX < m_currentSlot.x + m_currentSlot.width))
+    ) {
       if (focus && m_columns.windowed()) {
         focus(m_columns.current());
       }
@@ -400,8 +399,7 @@ void MillerView::synchronize() {
         view.grid->scrollToIndex(*anchor, true, std::min(offset, rowHeight - 1));
       }
     }
-    const bool side = m_columns.windowed() && i != m_columns.current();
-    view.adapter->setActivationMode(side ? luciole::ActivationMode::DoubleClick : activationMode);
+    view.adapter->setActivationMode(activationMode);
     view.adapter->setColumnActive(i == m_columns.focused());
     view.adapter->setRenamingEntry(i == m_columns.focused() ? m_renamingEntry : std::nullopt);
     std::optional<luciole::EntryId> path;

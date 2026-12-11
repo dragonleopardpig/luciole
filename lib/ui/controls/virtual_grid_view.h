@@ -194,10 +194,9 @@ public:
   // Surface-local anchor point for item `index` (cell center). False when
   // layout metrics are unavailable or the index is out of range.
   bool absoluteAnchorForIndex(std::size_t index, float& outX, float& outY) const noexcept;
-  // Scene coordinates, clipped to the content viewport; itemAtScene uses full
-  // cells for drop targets rather than the adapter's narrower pointer
-  // itemHitTest.
-  std::optional<std::size_t> itemAtScene(float x, float y) const noexcept;
+  // Scene coordinates, clipped to the content viewport. Drops use full cells;
+  // pass contentOnly for the same hit area as a pointer press.
+  std::optional<std::size_t> itemAtScene(float x, float y, bool contentOnly = false) const noexcept;
   std::optional<LayoutRect> itemRect(std::size_t index) const noexcept;
   // Items to move for a Page Up/Down step (one viewport of rows, at least one
   // item).
