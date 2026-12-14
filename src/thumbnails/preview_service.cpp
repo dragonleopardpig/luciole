@@ -15,6 +15,7 @@
 #include <limits>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
   bool sameSource(const luciole::DirectoryEntry& a, const luciole::DirectoryEntry& b) {
@@ -45,7 +46,26 @@ namespace {
     bool shown = false;
     std::shared_ptr<const std::vector<luciole::PreviewHighlightSpan>> highlights = nullptr;
     std::shared_ptr<const luciole::StructuredPreview> rendered = nullptr;
+    bool truncated = false;
+    std::uint64_t pages = 0;
   };
+
+  // Adjacent pages see the same bytes before their shared boundary. Prefer a whole line, falling back to a
+  // character boundary for long lines. This also lets the last page be read without scanning the file first.
+  constexpr std::size_t kTextPageBytes = 128U * 1024U;
+  constexpr std::size_t kLookBehind = 1024;
+  std::size_t pageBoundary(std::string_view prefix) {
+    const auto tail = prefix.substr(prefix.size() - kLookBehind);
+    if (const auto newline = tail.rfind('\n'); newline != tail.npos) {
+      return prefix.size() - tail.size() + newline + 1;
+    }
+    const char* end = prefix.data() + prefix.size();
+    const auto* last = g_utf8_find_prev_char(tail.data(), end);
+    if (last && g_utf8_get_char_validated(last, end - last) == static_cast<gunichar>(-2)) {
+      return static_cast<std::size_t>(last - prefix.data());
+    }
+    return prefix.size() - static_cast<std::size_t>(prefix.back() == '\r');
+  }
   bool knownText(const luciole::DirectoryEntry& entry, luciole::PreviewSource source) {
     if (source != luciole::PreviewSource::Plain) {
       return source != luciole::PreviewSource::Svg;
@@ -81,8 +101,10 @@ namespace {
     }
     return true;
   }
-  TextResult
-  readText(const luciole::DirectoryEntry& entry, GCancellable* cancel, bool inferred, luciole::PreviewSource source) {
+  TextResult readText(
+      const luciole::DirectoryEntry& entry, GCancellable* cancel, bool inferred, luciole::PreviewSource source,
+      std::uint64_t page
+  ) {
     using namespace luciole;
     if (inferred && !supportsTextFallback(entry)) {
       return {};
@@ -137,7 +159,17 @@ namespace {
       return {{}, i18n::tr("preview.status.file-changed")};
     }
     const bool literalSource = source != PreviewSource::Plain;
-    const std::size_t limit = (literalSource ? 256U : 64U) * 1024U;
+    const auto size = static_cast<std::uint64_t>(before.st_size);
+    const auto pages = (size + kTextPageBytes - 1) / kTextPageBytes;
+    if (page > pages) {
+      return {{}, i18n::tr("preview.status.file-changed")};
+    }
+    const auto overlap = page > 1 ? kLookBehind : 0U;
+    const auto offset = page > 1 ? (page - 1) * kTextPageBytes - overlap : 0U;
+    const std::size_t limit = page ? kTextPageBytes + overlap : (literalSource ? 256U : 64U) * 1024U;
+    if (offset && ::lseek(file.fd, static_cast<off_t>(offset), SEEK_SET) < 0) {
+      return {{}, i18n::tr("preview.status.read-error"), true};
+    }
     std::string bytes;
     std::array<char, 4096> buffer{};
     while (bytes.size() < limit && !g_cancellable_is_cancelled(cancel)) {
@@ -163,8 +195,20 @@ namespace {
         || stamp(before) != stamp(named)) {
       return {{}, i18n::tr("preview.status.file-changed")};
     }
-    bool truncated = static_cast<std::uint64_t>(before.st_size) > bytes.size();
-    if (bytes.starts_with("\xEF\xBB\xBF")) {
+    bool truncated = size > bytes.size();
+    if (page) {
+      if (bytes.size() != std::min<std::uint64_t>(limit, size - offset)) {
+        return {{}, i18n::tr("preview.status.read-error"), true};
+      }
+      if (page < pages) {
+        bytes.resize(pageBoundary(bytes));
+      }
+      if (overlap) {
+        bytes.erase(0, pageBoundary(std::string_view(bytes).substr(0, overlap)));
+      }
+      truncated = false;
+    }
+    if (!offset && bytes.starts_with("\xEF\xBB\xBF")) {
       bytes.erase(0, 3);
     }
     const auto control = [](unsigned char byte) {
@@ -175,7 +219,7 @@ namespace {
     if (inferred && std::ranges::any_of(bytes, control)) {
       return {};
     }
-    if (literalSource) {
+    if (literalSource || page) {
       std::erase_if(bytes, [&](char byte) { return byte != '\0' && control(static_cast<unsigned char>(byte)); });
     }
     const char* end = nullptr;
@@ -186,6 +230,9 @@ namespace {
         return {{}, i18n::tr("preview.status.not-utf8")};
       }
       bytes.resize(static_cast<std::size_t>(end - bytes.data()));
+    }
+    if (page) {
+      return {.text = std::move(bytes), .message = {}, .shown = true, .pages = pages};
     }
     std::shared_ptr<const StructuredPreview> rendered;
     if (literalSource && source != PreviewSource::Svg) {
@@ -231,6 +278,7 @@ namespace {
         shown,
         spans.empty() ? nullptr : std::make_shared<const std::vector<PreviewHighlightSpan>>(std::move(spans)),
         std::move(rendered),
+        truncated,
     };
   }
 
@@ -317,6 +365,16 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
       changed();
     }
   }
+  void publishTextPage(TextResult& result) {
+    const auto page = std::exchange(view.requestedTextPage, 0);
+    if (result.shown) {
+      view.fullText = std::make_shared<const PreviewTextPage>(std::move(result.text), page, result.pages);
+      view.message.clear();
+    } else {
+      // Keep the previous page or excerpt visible if this read failed.
+      view.message = result.message.empty() ? i18n::tr("preview.status.no-text") : std::move(result.message);
+    }
+  }
   void start() {
     if (!alive || running || !pending || !view.entry) {
       return;
@@ -330,10 +388,15 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
       std::uint64_t serial;
       bool inferred;
       PreviewSource source;
+      std::uint64_t page;
     };
     auto* work = new Work{
-        shared_from_this(), *view.entry, serial,
-        view.source == PreviewSource::Plain && !knownText(*view.entry, view.source), view.source
+        shared_from_this(),
+        *view.entry,
+        serial,
+        view.source == PreviewSource::Plain && !knownText(*view.entry, view.source),
+        view.source,
+        view.requestedTextPage
     };
     const GioPtr<GTask> task(g_task_new(
         nullptr, cancel.get(),
@@ -344,16 +407,21 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
           const std::unique_ptr<TextResult> text(static_cast<TextResult*>(g_task_propagate_pointer(task, nullptr)));
           state->running = false;
           if (state->alive && work.serial == state->serial && text) {
-            state->view.text = std::move(text->text);
-            if (!work.inferred || text->shown) {
-              state->view.message = std::move(text->message);
+            if (work.page) {
+              state->publishTextPage(*text);
+            } else {
+              state->view.text = std::move(text->text);
+              state->view.truncated = text->truncated;
+              if (!work.inferred || text->shown) {
+                state->view.message = std::move(text->message);
+              }
+              state->view.highlights = std::move(text->highlights);
+              state->view.rendered = std::move(text->rendered);
+              state->view.status = text->shown || state->view.image ? PreviewStatus::Ready
+                  : state->pendingImage                             ? PreviewStatus::Loading
+                  : text->error && !work.inferred                   ? PreviewStatus::Error
+                                                                    : PreviewStatus::Unavailable;
             }
-            state->view.highlights = std::move(text->highlights);
-            state->view.rendered = std::move(text->rendered);
-            state->view.status = text->shown || state->view.image ? PreviewStatus::Ready
-                : state->pendingImage                             ? PreviewStatus::Loading
-                : text->error && !work.inferred                   ? PreviewStatus::Error
-                                                                  : PreviewStatus::Unavailable;
             state->notify();
           }
           state->start();
@@ -365,7 +433,7 @@ struct luciole::PreviewService::State : std::enable_shared_from_this<State> {
       const auto& work = *static_cast<Work*>(data);
       std::unique_ptr<TextResult> result;
       try {
-        result = std::make_unique<TextResult>(readText(work.entry, cancel, work.inferred, work.source));
+        result = std::make_unique<TextResult>(readText(work.entry, cancel, work.inferred, work.source, work.page));
       } catch (const std::exception&) {
         result = std::make_unique<TextResult>();
         result->error = true;
@@ -445,6 +513,21 @@ void luciole::PreviewService::clear() {
   }
   m_state->resetSelection();
 }
+void luciole::PreviewService::showTextPage(std::uint64_t page) {
+  auto& view = m_state->view;
+  if (!view.truncated || view.requestedTextPage || page > (view.fullText ? view.fullText->count : 1)) {
+    return;
+  }
+  if (page == 0) {
+    view.fullText.reset();
+    view.message = i18n::tr("preview.status.truncated");
+  } else {
+    view.requestedTextPage = page;
+    m_state->pending = true;
+    m_state->start();
+  }
+  m_state->notify();
+}
 void luciole::PreviewService::show(
     std::optional<DirectoryEntry> entry, int pixels, std::shared_ptr<const FileIconImage> prepared, int documentPage
 ) {
@@ -472,6 +555,9 @@ void luciole::PreviewService::show(
   const auto& options = m_state->thumbnails.options();
   const bool unchanged = m_state->view.entry && sameSource(*entry, *m_state->view.entry) && options == m_state->options;
   const bool samePage = unchanged && page == m_state->view.documentPage;
+  if (samePage && (m_state->view.fullText || m_state->view.requestedTextPage)) {
+    return;
+  }
   if (samePage
       && (pixels == m_state->pixels
           || (pixels < m_state->pixels && !m_state->view.imageUpgradeFailed)
@@ -492,10 +578,12 @@ void luciole::PreviewService::show(
   std::string retainedText;
   std::shared_ptr<const std::vector<PreviewHighlightSpan>> retainedHighlights;
   std::string retainedMessage;
+  bool retainedTruncation = false;
   if (samePage && source == PreviewSource::Svg && !m_state->view.text.empty()) {
     retainedText = std::move(m_state->view.text);
     retainedHighlights = std::move(m_state->view.highlights);
     retainedMessage = std::move(m_state->view.message);
+    retainedTruncation = m_state->view.truncated;
   }
   m_state->resetSelection();
   auto& state = *m_state;
@@ -504,6 +592,7 @@ void luciole::PreviewService::show(
   state.view.entry = *entry;
   state.view.source = source;
   state.view.text = std::move(retainedText);
+  state.view.truncated = retainedTruncation;
   state.view.highlights = std::move(retainedHighlights);
   state.view.documentPage = page;
   state.metadata.show(*entry, options, state.timeFormat);

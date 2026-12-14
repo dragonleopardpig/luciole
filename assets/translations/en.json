@@ -1520,12 +1520,16 @@
   },
   "preview": {
     "controls": {
+      "back-to-preview": "Back to Preview",
+      "first-page": "First Page",
+      "last-page": "Last Page",
       "next-page": "Next Page",
       "page-number": "{page} / {pages}",
       "previous-page": "Previous Page",
       "reset-zoom": "Reset preview zoom to 100%",
       "show-rendered": "Show Rendered Preview",
       "show-source": "Show Source",
+      "view-full-text": "View Full Text",
       "zoom-value": "{percent}%"
     },
     "edit": {

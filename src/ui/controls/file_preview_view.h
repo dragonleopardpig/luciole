@@ -18,6 +18,7 @@ public:
     std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, imageZoomChanged,
         presentationChanged;
     std::function<void(int)> showDocumentPage;
+    std::function<void(std::uint64_t)> showTextPage;
   };
   // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
   // otherwise the flush docked pane. Both show the file facts in a Details card.
@@ -39,9 +40,10 @@ public:
 
 private:
   class ImageArea;
+  void buildControls();
   void updateTextHighlights();
   void updateZoomControls();
-  void setZoom(int zoom);
+  void setZoom(int requested);
   int zoom() const;
   void stepDocument(int direction);
   void setStageHeight(float height);
@@ -54,11 +56,12 @@ private:
   FileMetadataView* m_metadata;
   Flex *m_documentControls, *m_zoomControls;
   Label* m_pageNumber;
-  Button *m_previousPage, *m_nextPage, *m_zoomOut, *m_zoomReset, *m_zoomIn;
+  Button *m_firstPage, *m_previousPage, *m_nextPage, *m_lastPage, *m_zoomOut, *m_zoomReset, *m_zoomIn;
   Button* m_expandPreview = nullptr;
   Button* m_edit = nullptr;
   Button* m_close = nullptr;
   Button* m_sourceToggle = nullptr;
+  Button* m_fullText = nullptr;
   bool m_expanded = false;
   // The stage height sync() set, and whether the stage shows an image (sized to the stage) or an icon.
   float m_baseStageHeight = 0.0F;
@@ -74,10 +77,12 @@ private:
   int& m_imageZoom;
   bool m_zoomImage = false;
   int m_documentPage = 0, m_documentPages = 0;
+  std::uint64_t m_textPage = 0, m_textPages = 0;
   float m_zoomWheelSteps = 0.0F, m_pageWheelSteps = 0.0F;
   std::function<void()> m_imageZoomChanged;
   std::function<void()> m_presentationChanged;
   std::function<void(int)> m_showDocumentPage;
+  std::function<void(std::uint64_t)> m_showTextPage;
   std::shared_ptr<const std::vector<luciole::PreviewHighlightSpan>> m_highlights;
   std::string m_sourceText;
   Signal<>::ScopedConnection m_paletteConn;

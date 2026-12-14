@@ -56,6 +56,76 @@ namespace {
   void write(const std::filesystem::path& path, const std::string& text) {
     std::ofstream(path, std::ios::binary) << text;
   }
+  void fullTextChecks(const std::filesystem::path& root) {
+    luciole::ThumbnailService thumbnails;
+    luciole::PreviewService preview(thumbnails);
+    thumbnails.setChangedCallback([&] { preview.thumbnailsChanged(); });
+    const auto finish = [&] { wait([&] { return !preview.busy(); }); };
+    const auto& view = preview.snapshot();
+    const auto inspect = [&](const char* name, const std::string& contents) {
+      const auto path = root / name;
+      write(path, contents);
+      preview.show(entry(path), 512);
+      finish();
+      TEST_CHECK(view.truncated && !view.fullText);
+      const auto excerpt = view.text;
+      const auto rendered = view.rendered;
+      preview.showTextPage(1);
+      finish();
+      TEST_CHECK(view.fullText && view.fullText->number == 1 && view.message.empty());
+      const auto pages = view.fullText->count;
+      std::string read = view.fullText->text;
+      for (std::uint64_t page = 2; page <= pages; ++page) {
+        preview.showTextPage(page);
+        finish();
+        TEST_CHECK(view.fullText && view.fullText->number == page && view.fullText->count == pages);
+        read += view.fullText->text;
+      }
+      TEST_CHECK(read == contents);
+      preview.showTextPage(pages + 1);
+      TEST_CHECK(!preview.busy() && view.fullText->number == pages);
+      preview.showTextPage(0);
+      TEST_CHECK(!view.fullText && view.text == excerpt && view.rendered == rendered && view.message == "Truncated");
+    };
+    inspect("wide.txt", std::string(240, 'x') + "最後");
+    inspect("tall.txt", std::string(200, '\n') + "last line");
+    std::string rows;
+    for (int i = 0; i < 120; ++i) {
+      rows += std::string(80, 'q') + "\tend\n";
+    }
+    inspect("bytes.txt", rows);
+    inspect("rows.csv", "first,second\n" + std::string(240, '\n') + "last,row\n");
+    TEST_CHECK(view.rendered);
+
+    // Cross boundaries inside a UTF-8 character, a CRLF pair and an ordinary line.
+    constexpr std::size_t boundary = 128U * 1024U;
+    std::string large(boundary - 1, 'a');
+    large += "🌍";
+    large.resize(2 * boundary - 1, 'b');
+    large += "\r\n";
+    large.resize(3 * boundary - 5, 'c');
+    large += "\n日本語";
+    large.resize(9 * boundary, 'd');
+    large += "end";
+    inspect("large.txt", large);
+    preview.showTextPage(1);
+    finish();
+    TEST_CHECK(view.fullText && view.fullText->count > 1);
+    preview.showTextPage(view.fullText->count);
+    finish();
+    TEST_CHECK(view.fullText->text.ends_with("end"));
+    const auto last = view.fullText;
+    write(root / "large.txt", "replaced");
+    preview.showTextPage(1);
+    finish();
+    TEST_CHECK(view.fullText == last && view.message == "File changed" && !view.requestedTextPage);
+    preview.showTextPage(1);
+    preview.show(entry(root / "large.txt"), 512);
+    finish();
+    TEST_CHECK(!view.truncated && !view.fullText && !view.requestedTextPage && view.text == "replaced");
+    preview.showTextPage(1);
+    TEST_CHECK(!preview.busy() && !view.fullText);
+  }
   void pdfNavigationChecks(const std::filesystem::path& root) {
     const luciole::GString renderer(g_find_program_in_path("pdftoppm"));
     const luciole::GString inspector(g_find_program_in_path("pdfinfo"));
@@ -610,6 +680,7 @@ int main(int argc, char** argv) {
   int status = 0;
   try {
     checks(root);
+    fullTextChecks(root);
     svgChecks(root);
     structuredPreviewChecks(root);
     pdfNavigationChecks(root);

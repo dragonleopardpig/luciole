@@ -192,7 +192,8 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
                   m_page.requestSync();
                 }
               },
-          .showDocumentPage = [this, quick](int page) { showDocumentPage(quick, page); }
+          .showDocumentPage = [this, quick](int page) { showDocumentPage(quick, page); },
+          .showTextPage = [this](std::uint64_t page) { m_preview.showTextPage(page); }
       }
   );
 }

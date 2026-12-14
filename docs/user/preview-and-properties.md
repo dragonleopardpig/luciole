@@ -40,6 +40,8 @@ Luciole reuses valid shared thumbnails first, then tries its built-in providers 
 
 ## Preview text and desktop entries
 
+When Luciole shortens a text preview, click **View Full Text** in the side pane or Quick Preview to read the file as plain text. For large files, use the arrows beside the page number to move between pages. Double arrows jump to the first or last page. Scroll within each page or press `End` to reach its last line. **Back to Preview** restores the original excerpt or rendered view.
+
 Readable local UTF-8 text formats, including YAML and desktop-entry contents, have text previews. With `bat` on `PATH`, recognized languages use the active Luciole palette in both previews. Desktop entries also show their localized application or link name and description in the preview and in Properties.
 
 Luciole also checks unfamiliar local formats for readable UTF-8 text when it cannot render a thumbnail. This lets you inspect ASCII DXF drawings and text files with unrecognized extensions.
@@ -48,7 +50,7 @@ Markdown, HTML, SVG, CSV, TSV and JSON have rendered previews in the side pane a
 
 Markdown supports GitHub-style tables, task lists, alerts, footnotes, front matter and mathematical notation. Luciole lays out HTML as an offline document with native typography. It displays permitted local illustrations and self-contained SVG diagrams. The rendered view uses Luciole's theme, with scripts, remote resources and page CSS omitted.
 
-Drag over text to select it in either preview. Press `Ctrl+A` with the text focused to select the whole excerpt and `Ctrl+C` to copy the selection.
+Drag over text to select it in either preview. Press `Ctrl+A` with the text focused to select the whole excerpt or current text page and `Ctrl+C` to copy the selection.
 
 ## Edit a text file or write a note
 

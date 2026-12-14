@@ -9,12 +9,19 @@
 
 namespace luciole {
   enum class PreviewStatus { Empty, Loading, Ready, Unavailable, Error };
+  struct PreviewTextPage {
+    std::string text;
+    std::uint64_t number, count;
+  };
   struct PreviewSnapshot {
     std::optional<DirectoryEntry> entry;
     PreviewStatus status = PreviewStatus::Empty;
     std::string text, message;
     std::shared_ptr<const std::vector<PreviewHighlightSpan>> highlights;
     std::shared_ptr<const StructuredPreview> rendered;
+    bool truncated = false;
+    std::shared_ptr<const PreviewTextPage> fullText;
+    std::uint64_t requestedTextPage = 0;
     PreviewSource source = PreviewSource::Plain;
     std::shared_ptr<const FileIconImage> image;
     bool imageUpgradeFailed = false;
@@ -34,6 +41,8 @@ namespace luciole {
         int documentPage = 1
     );
     void clear();
+    // Pages start at 1. Page 0 returns to the original preview.
+    void showTextPage(std::uint64_t page);
     void thumbnailsChanged();
     void setFolderTotals(bool enabled);
     void setChangedCallback(std::function<void()> callback);

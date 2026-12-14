@@ -2,6 +2,7 @@
 
 #include "core/input/key_modifiers.h"
 #include "core/text_clipboard.h"
+#include "thumbnails/preview_service.h"
 #include "ui/browser/file_icon.h"
 #include "ui/builders.h"
 #include "ui/controls/input.h"
@@ -14,12 +15,12 @@
 StructuredPreviewView::StructuredPreviewView(luciole::FileIconCache& icons) : m_icons(icons) {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
-  setPadding(Style::spaceSm, 0.0F);
-  setGap(Style::spaceSm);
 }
 
-void StructuredPreviewView::setDocument(std::shared_ptr<const luciole::StructuredPreview> document) {
-  if (document == m_document) {
+void StructuredPreviewView::setDocument(
+    std::shared_ptr<const luciole::StructuredPreview> document, std::shared_ptr<const luciole::PreviewTextPage> fullText
+) {
+  if (document == m_document && fullText == m_fullText) {
     return;
   }
   m_labels.clear();
@@ -28,6 +29,14 @@ void StructuredPreviewView::setDocument(std::shared_ptr<const luciole::Structure
     removeChild(children().back().get());
   }
   m_document = std::move(document);
+  m_fullText = std::move(fullText);
+  setPadding(m_fullText ? 0.0F : Style::spaceSm, 0.0F);
+  setGap(m_fullText ? 0.0F : Style::spaceSm);
+  if (m_fullText) {
+    addFullText(m_fullText->text);
+    setPresentation(m_width, m_zoom);
+    return;
+  }
   if (!m_document) {
     return;
   }
@@ -44,6 +53,38 @@ void StructuredPreviewView::setDocument(std::shared_ptr<const luciole::Structure
     }
   }
   setPresentation(m_width, m_zoom);
+}
+
+void StructuredPreviewView::addFullText(std::string_view text) {
+  // The renderer caps a label at 500 wrapped lines. Keep even one-character-wide wraps below that limit.
+  while (!text.empty()) {
+    const char* end = text.data();
+    const char* lineEnd = nullptr;
+    int lines = 0;
+    for (int i = 0; i < 400 && end < text.data() + text.size() && lines < 80; ++i) {
+      if (*end == '\n') {
+        lineEnd = end + 1;
+        ++lines;
+      }
+      end = g_utf8_next_char(end);
+    }
+    if (end != text.data() + text.size()) {
+      if (lineEnd) {
+        end = lineEnd;
+      } else if (end[-1] == '\r' && *end == '\n') {
+        ++end;
+      }
+    }
+    auto part = text.substr(0, static_cast<std::size_t>(end - text.data()));
+    text.remove_prefix(part.size());
+    if (part.ends_with('\n')) {
+      part.remove_suffix(part.ends_with("\r\n") ? 2 : 1);
+    }
+    SelectableLabel* label = nullptr;
+    addChild(ui::selectableLabel({.out = &label, .label = {.fontFamily = "monospace"}}));
+    label->setText(part.empty() ? " " : part);
+    m_labels.push_back({label, ""});
+  }
 }
 
 void StructuredPreviewView::addTable(const luciole::PreviewTable& table) {
@@ -114,7 +155,7 @@ void StructuredPreviewView::setPresentation(float width, int zoom) {
   for (const auto& [label, separator, columnWidth] : m_labels) {
     (void)separator;
     auto& content = label->label();
-    content.setFontSize((m_document->monospace ? Style::fontSizeCaption : Style::fontSizeBody) * scale);
+    content.setFontSize((m_fullText || m_document->monospace ? Style::fontSizeCaption : Style::fontSizeBody) * scale);
     const float wrap = columnWidth > 0 ? columnWidth * scale : width;
     content.setMaxWidth(wrap);
     if (columnWidth > 0) {
@@ -150,6 +191,10 @@ bool StructuredPreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifi
         return text.label->selectedText() == text.label->displayedText();
       })) {
     if (auto* clipboard = Input::textClipboard()) {
+      if (m_fullText) {
+        clipboard->setClipboardText(m_fullText->text);
+        return true;
+      }
       std::string copy;
       for (const auto& [label, separator, width] : m_labels) {
         (void)width;
