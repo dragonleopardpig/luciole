@@ -10,6 +10,8 @@ The side preview is on by default. `F8` toggles it, as does **Show Preview** in 
 
 The preview fills the height of the pane above the file's name and Details. When the Details are taller than the pane, the preview keeps a smaller box and the pane scrolls.
 
+The side pane and Quick Preview share a toolbar at the top. Use the open folder icon for **Open** or the arrow leaving a square for **Open With**. Hover over any icon to see its action.
+
 It shows essential facts such as size, dimensions, format and duration when available. Selecting a folder shows its calculated size and how many files and folders it holds. Large folders may take a moment or report a partial result.
 
 ## Open a quick preview
@@ -40,7 +42,7 @@ Luciole reuses valid shared thumbnails first, then tries its built-in providers 
 
 ## Preview text and desktop entries
 
-When Luciole shortens a text preview, click **View Full Text** in the side pane or Quick Preview to read the file as plain text. For large files, use the arrows beside the page number to move between pages. Double arrows jump to the first or last page. Scroll within each page or press `End` to reach its last line. **Back to Preview** restores the original excerpt or rendered view.
+When Luciole shortens a text preview, click the document icon (**View Full Text**) in the toolbar to read the file as plain text. For large files, use the arrows beside the page number to move between pages. Double arrows jump to the first or last page. Scroll within each page or press `End` to reach its last line. Click the curved arrow (**Back to Preview**) to restore the original excerpt or rendered view.
 
 Readable local UTF-8 text formats, including YAML and desktop-entry contents, have text previews. With `bat` on `PATH`, recognized languages use the active Luciole palette in both previews. Desktop entries also show their localized application or link name and description in the preview and in Properties.
 

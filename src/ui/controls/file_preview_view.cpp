@@ -29,6 +29,8 @@
 namespace {
   // Type icon shown on the stage when the file has neither an image nor a text preview, also while one loads.
   constexpr float kFallbackIconSize = 128.0F;
+  constexpr float kToolSize = 24.0F;
+  constexpr float kPercentWidth = 40.0F;
   constexpr float kStatusPillHeight = 20.0F;
   constexpr int kMinZoom = 25, kMaxZoom = 400, kZoomStep = 25;
 
@@ -121,87 +123,8 @@ FilePreviewView::FilePreviewView(
       m_showDocumentPage(std::move(actions.showDocumentPage)), m_showTextPage(std::move(actions.showTextPage)) {
   setDirection(FlexDirection::Vertical);
   setAlign(FlexAlign::Stretch);
-  std::unique_ptr<Button> editButton;
-  if (actions.edit) {
-    editButton = ui::button(
-        {.out = &m_edit,
-         .glyph = "pencil",
-         .controlHeight = quick ? Style::controlHeight : 24.0F,
-         .variant = ButtonVariant::Ghost,
-         .tooltip = i18n::tr("preview.edit.title"),
-         .visible = false,
-         .participatesInLayout = false,
-         .onClick = std::move(actions.edit)}
-    );
-  }
-  if (quick) {
-    // The quick preview is a dialog: same chrome, header, and footer as the others.
-    luciole::applyDialogStyle(*this);
-    auto expand = ui::button(
-        {.out = &m_expandPreview,
-         .glyph = "arrows-maximize",
-         .variant = ButtonVariant::Ghost,
-         .tooltip = i18n::tr("preview.panel.expand-text-preview"),
-         .visible = false,
-         .participatesInLayout = false,
-         .onClick = std::move(actions.toggleExpanded)}
-    );
-    auto controls = ui::row({.align = FlexAlign::Center, .gap = Style::spaceXs});
-    if (actions.scratchpad) {
-      controls->addChild(
-          ui::button(
-              {.glyph = "notes",
-               .variant = ButtonVariant::Ghost,
-               .tooltip = i18n::tr("scratchpad.editor.title"),
-               .onClick = std::move(actions.scratchpad)}
-          )
-      );
-    }
-    if (editButton) {
-      controls->addChild(std::move(editButton));
-    }
-    controls->addChild(std::move(expand));
-    addChild(
-        luciole::dialogHeader(
-            i18n::tr("preview.panel.title"), "eye", std::move(actions.close), &m_heading, std::move(controls)
-        )
-    );
-  } else {
-    // Docked, the preview is part of the flush content plane.
-    setPadding(Style::spaceMd);
-    setGap(Style::spaceMd);
-    setFill(colorSpecFromRole(ColorRole::Surface));
-    auto heading = ui::row(
-        {.align = FlexAlign::Center, .gap = Style::spaceSm, .minHeight = 24.0F},
-        ui::glyph({.glyph = "eye", .color = colorSpecFromRole(ColorRole::Primary)}),
-        ui::label(
-            {.out = &m_heading,
-             .text = i18n::tr("preview.panel.title"),
-             .fontWeight = FontWeight::SemiBold,
-             .maxLines = 1,
-             .flexGrow = 1}
-        )
-    );
-    if (editButton) {
-      heading->addChild(std::move(editButton));
-    }
-    heading->addChild(
-        ui::button(
-            {.out = &m_close,
-             .glyph = "x",
-             .glyphSize = Style::baseGlyphSize,
-             .controlHeight = 24.0F,
-             .variant = ButtonVariant::Ghost,
-             .tooltip = i18n::tr("preview.panel.close"),
-             .followsCloseButtons = true,
-             .padding = Style::spaceXs,
-             .width = 24.0F,
-             .onClick = std::move(actions.close)}
-        )
-    );
-    addChild(std::move(heading));
-  }
-  buildControls();
+  buildHeader(actions);
+  buildPageControls();
   auto body = ui::scrollView({.viewportPaddingH = 0, .viewportPaddingV = 0, .fillWidth = true, .flexGrow = 1});
   m_scroll = body.get();
   body->content()->setAlign(FlexAlign::Stretch);
@@ -280,55 +203,161 @@ FilePreviewView::FilePreviewView(
   addChild(std::move(body));
   m_text->label().setFontSize(Style::fontSizeCaption * static_cast<float>(m_textZoom) / 100.0F);
   updateZoomControls();
-  if (quick) {
-    addChild(
+}
+
+void FilePreviewView::buildHeader(Actions& actions) {
+  const float size = m_quick ? Style::controlHeightSm : kToolSize;
+  const auto tool = [size](Button** out, std::string glyph, std::string tooltip, std::function<void()> click) {
+    return ui::button(
+        {.out = out,
+         .glyph = std::move(glyph),
+         .glyphSize = Style::baseGlyphSize,
+         .controlHeight = size,
+         .variant = ButtonVariant::Ghost,
+         .tooltip = std::move(tooltip),
+         .minWidth = size,
+         .padding = 0.0F,
+         .onClick = std::move(click),
+         .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }}
+    );
+  };
+  auto controls = ui::row(
+      {.align = FlexAlign::Center,
+       .justify = FlexJustify::End,
+       .gap = m_quick ? Style::spaceXs : 0.0F,
+       .minHeight = size}
+  );
+  if (!m_quick) {
+    m_dockHeader = controls.get();
+    controls->addChild(
         ui::row(
-            {.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceSm},
-            ui::button(
-                {.out = &m_openWith,
-                 .text = i18n::tr("preview.panel.open-with"),
-                 .variant = ButtonVariant::Default,
-                 .onClick = std::move(actions.openWith)}
-            ),
-            ui::button(
-                {.out = &m_open,
-                 .text = i18n::tr("common.open"),
-                 .variant = ButtonVariant::Primary,
-                 .minWidth = 88.0F,
-                 .onClick = std::move(actions.open)}
+            {.out = &m_dockTitle, .align = FlexAlign::Center, .gap = Style::spaceXs, .flexGrow = 1},
+            ui::glyph({.glyph = "eye", .color = colorSpecFromRole(ColorRole::Primary)}),
+            ui::label(
+                {.out = &m_heading,
+                 .text = i18n::tr("preview.panel.title"),
+                 .fontWeight = FontWeight::SemiBold,
+                 .maxLines = 1,
+                 .flexGrow = 1}
             )
+        )
+    );
+  }
+  controls->addChild(
+      ui::row(
+          {.out = &m_zoomControls, .align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = 0.0F},
+          tool(&m_zoomOut, "minus", i18n::tr("shortcuts.command.zoom-out"), [this] { setZoom(zoom() - kZoomStep); }),
+          ui::button(
+              {.out = &m_zoomReset,
+               .fontSize = Style::fontSizeCaption,
+               .controlHeight = size,
+               .variant = ButtonVariant::Ghost,
+               .tooltip = i18n::tr("preview.controls.reset-zoom"),
+               .minWidth = kPercentWidth,
+               .maxWidth = kPercentWidth,
+               .padding = 0.0F,
+               .onClick = [this] { setZoom(100); },
+               .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }}
+          ),
+          tool(&m_zoomIn, "plus", i18n::tr("shortcuts.command.zoom-in"), [this] { setZoom(zoom() + kZoomStep); })
+      )
+  );
+  controls->addChild(tool(&m_sourceToggle, "code", i18n::tr("preview.controls.show-source"), [this] {
+    m_showSource = !m_showSource;
+    m_text->clearSelection();
+    m_textScroll->requestScrollToOffset(0);
+    m_imageArea->resetPosition();
+    if (m_presentationChanged) {
+      m_presentationChanged();
+    }
+  }));
+  controls->addChild(tool(&m_fullText, "file-text", i18n::tr("preview.controls.view-full-text"), [this] {
+    m_showTextPage(m_textPage ? 0 : 1);
+  }));
+  controls->addChild(tool(&m_open, "folder-open", i18n::tr("common.open"), std::move(actions.open)));
+  controls->addChild(
+      tool(&m_openWith, "external-link", i18n::tr("preview.panel.open-with"), std::move(actions.openWith))
+  );
+  if (m_quick && actions.scratchpad) {
+    controls->addChild(tool(nullptr, "notes", i18n::tr("scratchpad.editor.title"), std::move(actions.scratchpad)));
+  }
+  if (actions.edit) {
+    controls->addChild(tool(&m_edit, "pencil", i18n::tr("preview.edit.title"), std::move(actions.edit)));
+  }
+  if (m_quick) {
+    luciole::applyDialogStyle(*this);
+    controls->addChild(tool(
+        &m_expandPreview, "arrows-maximize", i18n::tr("preview.panel.expand-text-preview"),
+        std::move(actions.toggleExpanded)
+    ));
+    addChild(
+        luciole::dialogHeader(
+            i18n::tr("preview.panel.title"), "eye", std::move(actions.close), &m_heading, std::move(controls)
         )
     );
     return;
   }
-  // The pane is narrow: both actions share its width rather than huddling at one edge.
-  addChild(
-      ui::row(
-          {.align = FlexAlign::Center, .gap = Style::spaceSm},
-          ui::button(
-              {.out = &m_open,
-               .text = i18n::tr("common.open"),
-               .controlHeight = Style::controlHeightSm,
-               .variant = ButtonVariant::Default,
-               .paddingH = Style::spaceSm,
-               .flexGrow = 1.0F,
-               .onClick = std::move(actions.open)}
-          ),
-          ui::button(
-              {.out = &m_openWith,
-               .text = i18n::tr("preview.panel.open-with"),
-               .controlHeight = Style::controlHeightSm,
-               .variant = ButtonVariant::Outline,
-               .tooltip = i18n::tr("preview.panel.open-with"),
-               .paddingH = Style::spaceSm,
-               .flexGrow = 1.0F,
-               .onClick = std::move(actions.openWith)}
-          )
+
+  setPadding(Style::spaceMd);
+  setGap(Style::spaceMd);
+  setFill(colorSpecFromRole(ColorRole::Surface));
+  controls->addChild(
+      ui::button(
+          {.out = &m_close,
+           .glyph = "x",
+           .glyphSize = Style::baseGlyphSize,
+           .controlHeight = kToolSize,
+           .variant = ButtonVariant::Ghost,
+           .tooltip = i18n::tr("preview.panel.close"),
+           .followsCloseButtons = true,
+           .padding = 0.0F,
+           .onClick = std::move(actions.close)}
       )
   );
+  addChild(std::move(controls));
 }
 
-void FilePreviewView::buildControls() {
+void FilePreviewView::fitDockHeader(float width) {
+  const bool zoomable = m_zoomControls->visible();
+  const std::array tools{
+      zoomable ? m_zoomOut : nullptr,
+      zoomable ? m_zoomIn : nullptr,
+      m_sourceToggle,
+      m_fullText,
+      m_open,
+      m_openWith,
+      m_edit,
+      m_close
+  };
+  const auto count = static_cast<float>(std::ranges::count_if(tools, [](const Button* button) {
+    return button && button->visible();
+  }));
+  const float inner = width - Style::spaceMd * 2;
+  const float available = inner - (zoomable ? kPercentWidth : 0.0F);
+  // The last column in Columns view can be narrower than the side pane's minimum width.
+  const bool wrap = zoomable && available < count * Style::baseGlyphSize;
+  m_dockHeader->setWrap(wrap);
+  m_zoomControls->setMinWidth(wrap ? inner : 0.0F);
+  const float perTool = wrap ? std::min((inner - kPercentWidth) / 2, inner / (count - 2)) : available / count;
+  const float size = std::clamp(std::floor(perTool), Style::baseGlyphSize, kToolSize);
+  // Glyph buttons measure as squares, so reducing width alone cannot fit a narrow pane.
+  for (auto* button : tools) {
+    if (button) {
+      button->setMinWidth(size);
+      button->setControlHeight(size);
+      button->setGlyphSize(std::clamp(size - Style::spaceXs, Style::fontSizeBody, Style::baseGlyphSize));
+    }
+  }
+  // Keep the actions in reach when the pane is narrow, dropping the title first and then the eye.
+  const float remaining = available - count * size;
+  m_dockTitle->setVisible(remaining >= kToolSize);
+  m_dockTitle->setParticipatesInLayout(m_dockTitle->visible());
+  m_heading->setVisible(remaining >= 84.0F);
+  m_heading->setParticipatesInLayout(m_heading->visible());
+  m_heading->setMaxWidth(std::max(1.0F, remaining - Style::baseGlyphSize - Style::spaceXs));
+}
+
+void FilePreviewView::buildPageControls() {
   const auto toolProps = [](Button** out, std::string glyph, std::string tooltip, std::function<void()> click) {
     return ui::ButtonProps{
         .out = out,
@@ -367,50 +396,8 @@ void FilePreviewView::buildControls() {
           }))
       )
   );
-  addChild(
-      ui::row(
-          {.out = &m_zoomControls, .align = FlexAlign::Center, .justify = FlexJustify::Center, .gap = Style::spaceXs},
-          ui::button(toolProps(
-              &m_zoomOut, "minus", i18n::tr("shortcuts.command.zoom-out"), [this] { setZoom(zoom() - kZoomStep); }
-          )),
-          ui::button(
-              {.out = &m_zoomReset,
-               .controlHeight = Style::controlHeightSm,
-               .variant = ButtonVariant::Outline,
-               .tooltip = i18n::tr("preview.controls.reset-zoom"),
-               .minWidth = 52.0F,
-               .onClick = [this] { setZoom(100); },
-               .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }}
-          ),
-          ui::button(toolProps(
-              &m_zoomIn, "plus", i18n::tr("shortcuts.command.zoom-in"), [this] { setZoom(zoom() + kZoomStep); }
-          )),
-          ui::button(toolProps(&m_sourceToggle, "code", i18n::tr("preview.controls.show-source"), [this] {
-            m_showSource = !m_showSource;
-            m_text->clearSelection();
-            m_textScroll->requestScrollToOffset(0);
-            m_imageArea->resetPosition();
-            if (m_presentationChanged) {
-              m_presentationChanged();
-            }
-          }))
-      )
-  );
-  addChild(
-      ui::button(
-          {.out = &m_fullText,
-           .controlHeight = Style::controlHeightSm,
-           .variant = ButtonVariant::Outline,
-           .visible = false,
-           .participatesInLayout = false,
-           .onClick = [this] { m_showTextPage(m_textPage ? 0 : 1); },
-           .configure = [](Button& button) { button.inputArea()->setRetainsFocusOnPointerRelease(true); }}
-      )
-  );
-  for (auto* controls : {m_documentControls, m_zoomControls}) {
-    controls->setVisible(false);
-    controls->setParticipatesInLayout(false);
-  }
+  m_documentControls->setVisible(false);
+  m_documentControls->setParticipatesInLayout(false);
 }
 
 void FilePreviewView::setStageHeight(float height) {
@@ -451,13 +438,6 @@ void FilePreviewView::sync(
     luciole::TimeFormat timeFormat, bool expanded
 ) {
   const float budget = std::max(40.0F, width - Style::spaceMd * 2 - Style::scrollbarWidth - Style::scrollbarGap);
-  // Both headers hold a glyph ahead of the title.
-  m_heading->setMaxWidth(
-      std::max(1.0F, width - Style::spaceMd * 2 - Style::controlHeightSm - Style::spaceSm * 2 - Style::baseGlyphSize)
-  );
-  for (auto* button : {m_open, m_openWith}) {
-    button->setMaxWidth(std::max(40.0F, width - Style::spaceMd * 2));
-  }
   m_name->setMaxWidth(budget);
   // Half the card: the "Details" heading keeps its room beside the badge.
   m_status->setMaxWidth(std::max(40.0F, budget / 2.0F - Style::spaceSm * 2));
@@ -491,7 +471,8 @@ void FilePreviewView::sync(
   m_fullText->setVisible(canExpand);
   m_fullText->setParticipatesInLayout(canExpand);
   m_fullText->setEnabled(!reading);
-  m_fullText->setText(
+  m_fullText->setGlyph(reading ? "loader-2" : full ? "arrow-back-up" : "file-text");
+  m_fullText->setTooltip(
       i18n::tr(
           reading    ? "preview.edit.loading"
               : full ? "preview.controls.back-to-preview"
@@ -509,8 +490,7 @@ void FilePreviewView::sync(
       && !page
       && (snapshot.documentPage > 0 || (entry->contentType->starts_with("image/") && pixels));
   const bool zoomable = page || m_zoomImage;
-  const float controlsHeight = (static_cast<int>(zoomable) + static_cast<int>(paginate) + static_cast<int>(canExpand))
-      * (Style::controlHeightSm + Style::spaceSm);
+  const float controlsHeight = paginate ? Style::controlHeightSm + Style::spaceMd : 0.0F;
   const auto stage = luciole::previewStage(width, height - controlsHeight, m_quick, expanded);
   // The stage holds the image box plus room for its shadow; the text page fills all of it.
   const float stageHeight = stage.height + luciole::kPreviewImageInset * 2;
@@ -651,6 +631,9 @@ void FilePreviewView::sync(
     m_highlights = snapshot.highlights;
     updateTextHighlights();
   }
+  if (!m_quick) {
+    fitDockHeader(width);
+  }
   m_open->setEnabled(entry.has_value());
   m_openWith->setEnabled(
       entry
@@ -737,7 +720,7 @@ int FilePreviewView::zoom() const { return m_zoomImage ? m_imageZoom : m_textZoo
 void FilePreviewView::updateZoomControls() {
   const int percent = zoom();
   m_zoomReset->setText(i18n::tr("preview.controls.zoom-value", "percent", std::to_string(percent)));
-  m_zoomReset->setVariant(percent == 100 ? ButtonVariant::Outline : ButtonVariant::Primary);
+  m_zoomReset->setVariant(percent == 100 ? ButtonVariant::Ghost : ButtonVariant::Primary);
   m_zoomOut->setEnabled(percent > kMinZoom);
   m_zoomIn->setEnabled(percent < kMaxZoom);
 }

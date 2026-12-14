@@ -20,7 +20,7 @@ public:
     std::function<void(int)> showDocumentPage;
     std::function<void(std::uint64_t)> showTextPage;
   };
-  // `quick` builds the quick preview dialog (dialog chrome, the file name as title, Open as the primary action);
+  // `quick` builds the quick preview dialog (dialog chrome, the file name as title);
   // otherwise the flush docked pane. Both show the file facts in a Details card.
   FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, int& imageZoom, Actions actions);
   // The docked pane's close button; Column view's preview column has none, as in HyprFM.
@@ -40,7 +40,9 @@ public:
 
 private:
   class ImageArea;
-  void buildControls();
+  void buildHeader(Actions& actions);
+  void fitDockHeader(float width);
+  void buildPageControls();
   void updateTextHighlights();
   void updateZoomControls();
   void setZoom(int requested);
@@ -54,6 +56,8 @@ private:
   StructuredPreviewView* m_rendered;
   ImageArea* m_imageArea;
   FileMetadataView* m_metadata;
+  Flex* m_dockHeader = nullptr;
+  Flex* m_dockTitle = nullptr;
   Flex *m_documentControls, *m_zoomControls;
   Label* m_pageNumber;
   Button *m_firstPage, *m_previousPage, *m_nextPage, *m_lastPage, *m_zoomOut, *m_zoomReset, *m_zoomIn;
