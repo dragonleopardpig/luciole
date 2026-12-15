@@ -265,6 +265,15 @@ namespace {
 
     int lineCount() const override { return pango_layout_get_line_count(m_layout); }
 
+    float baseline(int line) const override {
+      auto* iterator = pango_layout_get_iter(m_layout);
+      for (int at = 0; at < line && pango_layout_iter_next_line(iterator) != 0; ++at) {
+      }
+      const int baseline = pango_layout_iter_get_baseline(iterator);
+      pango_layout_iter_free(iterator);
+      return static_cast<float>(baseline - m_baseline) / m_unit;
+    }
+
     std::size_t step(std::size_t index, bool forward, bool word) const override {
       const char* start = pango_layout_get_text(m_layout);
       const auto length = text().size();

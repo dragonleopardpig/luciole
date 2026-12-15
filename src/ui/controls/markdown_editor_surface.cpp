@@ -4,6 +4,7 @@
 #include "core/text_clipboard.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "markdown/tex_markup.h"
+#include "markdown/tex_tree.h"
 #include "render/backend/render_backend.h"
 #include "render/core/color.h"
 #include "render/core/image_decoder.h"
@@ -15,6 +16,7 @@
 #include "ui/controls/image.h"
 #include "ui/controls/input.h"
 #include "ui/controls/label.h"
+#include "ui/controls/math_view.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 #include "wayland/text_input_service.h"
@@ -22,6 +24,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <glib.h>
 #include <linux/input-event-codes.h>
 #include <span>
@@ -144,11 +147,52 @@ namespace {
     return out;
   }
 
+  // What stands in the text for a formula drawn stacked: room as wide and as tall as the formula.
+  struct Placeholder {
+    std::size_t begin = 0;
+    std::string markup;
+    std::size_t size = 0;
+    bool operator==(const Placeholder&) const = default;
+  };
+
+  // No-break spaces sized and raised to take `extent`'s room in a line of text drawn `scale` times as big: the
+  // first ones reach as high as the formula, the last as low, and together they are as wide. `space` measures one
+  // space of the line's text: its width, and the line's height above and below the baseline.
+  Placeholder placeholder(std::size_t begin, const MathView::Extent& extent, const TextMetrics& space, float scale) {
+    constexpr std::string_view kSpace = "\xC2\xA0";
+    constexpr int kPangoUnits = 1024;
+    const float wide = space.width > 0.0F ? space.width : 1.0F;
+    // A line's height above and below, and a space's width, for text one pixel big.
+    const float up = std::max(0.01F, -space.top) / wide;
+    const float down = std::max(0.01F, space.bottom) / wide;
+    const float height = std::max(1.0F, extent.ascent + extent.descent);
+    const float width = std::max(1.0F, extent.width);
+    // Spaces as tall as the formula at most: so many of them fill its width, and at least two.
+    const float tallest = height / (up + down);
+    const auto count = std::max<std::size_t>(2, static_cast<std::size_t>(std::ceil(width / tallest)));
+    const float each = width / static_cast<float>(count);
+    const auto rise = [&](float logical) { return std::lround(logical * scale * kPangoUnits); };
+    const auto percent = std::format("{:.3f}%", 100.0F * each / wide);
+    const auto run = [&](std::size_t spaces, long raised) {
+      auto out = std::format(R"(<span size="{}" rise="{}">)", percent, raised);
+      for (std::size_t i = 0; i < spaces; ++i) {
+        out += kSpace;
+      }
+      return out + "</span>";
+    };
+    return {
+        .begin = begin,
+        .markup = run(count - 1, rise(extent.ascent - up * each)) + run(1, rise(down * each - extent.descent)),
+        .size = count * kSpace.size(),
+    };
+  }
+
   // Pango markup for a styled block: each run between style edges in one span carrying all its styles, and the
   // input method's composing text underlined at `preeditAt`. Formulas are drawn as math, except those whose starts
-  // are in `open`, and images as a framed label with their description.
+  // are in `open`, and one with a placeholder as its placeholder; images as a framed label with their description.
   Drawn formatted(
-      const md::Block& block, std::size_t preeditAt, std::string_view preedit, std::span<const std::size_t> open
+      const md::Block& block, std::size_t preeditAt, std::string_view preedit, std::span<const std::size_t> open,
+      std::span<const Placeholder> placeholders
   ) {
     const auto& text = block.text;
     std::vector<const md::Span*> whole;
@@ -233,6 +277,11 @@ namespace {
         const auto label = imageLabel(**folded);
         part.append(R"(<span background=")").append(code).append(R"(">)").append(escaped(label)).append("</span>");
         size = label.size();
+      } else if (
+          const auto stands = std::ranges::find(placeholders, begin, &Placeholder::begin); stands != placeholders.end()
+      ) {
+        part = stands->markup;
+        size = stands->size;
       } else {
         auto tex = md::texText(source);
         part = std::move(tex.markup);
@@ -411,14 +460,7 @@ public:
     m_label->setColor(
         colorSpecFromRole(kind == md::BlockKind::Raw ? ColorRole::OnSurfaceVariant : ColorRole::OnSurface)
     );
-    auto drawn = plainText ? plainDrawn(m_block.text, m_preeditAt, m_preedit)
-                           : formatted(m_block, m_preeditAt, m_preedit, m_open);
-    m_pieces = std::move(drawn.pieces);
-    if (m_block.text.empty() && m_preedit.empty()) {
-      drawn.markup = kEmptyLine;
-      m_pieces.clear();
-    }
-    m_label->setText(drawn.markup);
+    redraw();
     m_background->setVisible(plainText || header);
     m_rule->setVisible(kind == md::BlockKind::Rule);
     const auto depth = md::itemDepth(m_block);
@@ -436,6 +478,79 @@ public:
       }
     }
     restyle();
+  }
+
+  // Draws the block's text, with the placeholders of the formulas drawn stacked.
+  void redraw() {
+    const bool plainText = m_block.kind == md::BlockKind::CodeBlock || m_block.kind == md::BlockKind::Raw;
+    auto drawn = plainText ? plainDrawn(m_block.text, m_preeditAt, m_preedit)
+                           : formatted(m_block, m_preeditAt, m_preedit, m_open, m_placeholders);
+    m_pieces = std::move(drawn.pieces);
+    if (m_block.text.empty() && m_preedit.empty()) {
+      drawn.markup = kEmptyLine;
+      m_pieces.clear();
+    }
+    m_label->setText(drawn.markup);
+  }
+
+  // Sets out the formulas drawn stacked, and makes room for them in the text.
+  void fitFormulas(Renderer& renderer) {
+    std::vector<Placeholder> placeholders;
+    std::size_t used = 0;
+    const bool styled = m_block.kind != md::BlockKind::CodeBlock && m_block.kind != md::BlockKind::Raw;
+    std::optional<TextMetrics> space;
+    for (const auto& span : m_block.spans) {
+      if (!styled
+          || !formula(span)
+          || std::ranges::contains(m_open, span.begin)
+          || span.begin >= span.end
+          || span.end > m_block.text.size()) {
+        continue;
+      }
+      const auto tex = std::string_view(m_block.text).substr(span.begin, span.end - span.begin);
+      const bool display = span.style == md::Style::DisplayMath;
+      if (!md::stackedMath(tex, display)) {
+        continue;
+      }
+      if (used == m_formulas.size()) {
+        m_formulas.push_back(static_cast<MathView*>(addChild(std::make_unique<MathView>())));
+      }
+      auto* view = m_formulas[used++];
+      view->show(tex, display, m_label->fontSize(), ColorRole::Tertiary);
+      if (!space) {
+        space = renderer.measureText("\xC2\xA0", m_label->fontSize(), m_label->font());
+      }
+      placeholders.push_back(placeholder(span.begin, view->layout(renderer), *space, renderer.renderScale()));
+    }
+    for (auto i = used; i < m_formulas.size(); ++i) {
+      m_formulas[i]->setVisible(false);
+    }
+    if (placeholders != m_placeholders) {
+      m_placeholders = std::move(placeholders);
+      redraw();
+    }
+  }
+
+  // Puts each formula drawn stacked over its placeholder, on the baseline of its line.
+  void placeFormulas() {
+    std::size_t at = 0;
+    for (const auto& stands : m_placeholders) {
+      auto* view = m_formulas[at++];
+      const auto piece = std::ranges::find_if(m_pieces, [&](const Piece& piece) {
+        return piece.whole && piece.begin == stands.begin && piece.drawnEnd - piece.drawnBegin == stands.size;
+      });
+      view->setVisible(m_layout && piece != m_pieces.end());
+      if (!view->visible()) {
+        continue;
+      }
+      const auto start = m_layout->caret(piece->drawnBegin);
+      const auto end = m_layout->caret(piece->drawnEnd);
+      const auto& extent = view->extent();
+      const float room = end.line == start.line ? end.x - start.x : extent.width;
+      const float x = originX() + start.x + std::max(0.0F, (room - extent.width) / 2.0F);
+      const float baseline = m_textY + m_label->baselineOffset() + m_layout->baseline(start.line);
+      view->setPosition(std::round(x), std::round(baseline - extent.ascent));
+    }
   }
 
   void restyle() {
@@ -480,7 +595,11 @@ public:
       m_rule->setSize(std::max(1.0F, width - x - kRightPad), 2.0F);
     } else {
       const float wrap = std::max(1.0F, width - m_textX - kRightPad - (code ? kCodePad : 0.0F));
-      const auto size = shape(renderer, wrap, 0.0F);
+      // A formula set apart, as $$ ... $$ alone in its paragraph, stands in the middle.
+      const bool apart = std::ranges::any_of(m_block.spans, [&](const md::Span& span) {
+        return span.style == md::Style::DisplayMath && span.begin == 0 && span.end == m_block.text.size();
+      });
+      const auto size = shape(renderer, wrap, apart && m_preedit.empty() ? 0.5F : 0.0F);
       m_height = placePictures(renderer, surface, wrap, m_textY + size.height) + (code ? kCodePad : 0.0F);
     }
     m_background->setPosition(x, 0.0F);
@@ -539,10 +658,20 @@ public:
 
   // The width of the cell's text on one line, padded.
   float naturalWidth(Renderer& renderer) {
+    fitFormulas(renderer);
     return measured(*m_label, renderer, LayoutConstraints::unconstrained()).width + 2.0F * kCellPad;
   }
 
   [[nodiscard]] const md::Block& block() const { return m_block; }
+  [[nodiscard]] std::vector<const MathView*> stackedFormulas() const {
+    std::vector<const MathView*> out;
+    for (const auto* view : m_formulas) {
+      if (view->visible()) {
+        out.push_back(view);
+      }
+    }
+    return out;
+  }
   [[nodiscard]] float height() const { return m_height; }
 
   [[nodiscard]] bool boxHit(float x, float y) const {
@@ -629,6 +758,7 @@ private:
   // Lays the label out `wrap` wide from (m_textX, m_textY), moved right by `place` of the room it leaves, and
   // shapes its text for the caret and the selection.
   LayoutSize shape(Renderer& renderer, float wrap, float place) {
+    fitFormulas(renderer);
     const auto size = measured(*m_label, renderer, LayoutConstraints::available(wrap, kFar));
     m_textX += std::floor(std::max(0.0F, wrap - size.width) * place);
     m_label->arrange(renderer, {.x = m_textX, .y = m_textY, .width = size.width, .height = size.height});
@@ -642,6 +772,7 @@ private:
       );
       m_key = key;
     }
+    placeFormulas();
     return size;
   }
 
@@ -741,6 +872,9 @@ private:
     const LoadedImageFile* pixels = nullptr;
   };
   std::vector<Picture> m_pictures;
+  // The views of the formulas drawn stacked, and what stands for them in the text, in the order of the text.
+  std::vector<MathView*> m_formulas;
+  std::vector<Placeholder> m_placeholders;
   RectNode* m_background = nullptr;
   Marks* m_marks = nullptr;
   RectNode* m_rule = nullptr;
@@ -803,6 +937,13 @@ std::optional<LayoutRect> MarkdownEditorSurface::blockRect(std::size_t block) co
   }
   const auto* view = m_views[block];
   return LayoutRect{.x = view->x(), .y = view->y(), .width = view->width(), .height = view->height()};
+}
+
+std::vector<const MathView*> MarkdownEditorSurface::stackedFormulas(std::size_t block) const {
+  if (block >= m_views.size() || m_views[block] == nullptr) {
+    return {};
+  }
+  return m_views[block]->stackedFormulas();
 }
 
 LayoutRect MarkdownEditorSurface::caretRect() const {

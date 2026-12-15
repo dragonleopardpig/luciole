@@ -12,7 +12,9 @@
 #include "ui/controls/label.h"
 #include "ui/controls/markdown_editor_surface.h"
 #include "ui/controls/markdown_editor_view.h"
+#include "ui/controls/math_view.h"
 #include "ui/palette_file.h"
+#include "ui/style.h"
 
 #include <algorithm>
 #include <cmath>
@@ -545,6 +547,39 @@ namespace {
     TEST_CHECK(same(g.markdown(), "Intro\n\n$E = mc^2$, and $x^2$ more.\n"));
   }
 
+  // A fraction, root, matrix or big operator is set out stacked over the room its placeholder takes in the line; with
+  // the caret in it, its TeX is shown to edit instead, and moving away sets it out again.
+  void stackedFormulas() {
+    Harness h("Half $\\frac{1}{2}$ and $x^2$.\n\n$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$\n\nLast.\n");
+    auto& surface = h.view->surface();
+    // Only the fraction is stacked in the first line: x^2 reads as well on one line.
+    const auto first = surface.stackedFormulas(0);
+    TEST_CHECK(first.size() == 1);
+    const float size = Style::fontSizeBody;
+    if (first.size() == 1) {
+      const auto& half = first[0]->extent();
+      // A bar, with 1 over it and 2 under it, taller than a letter above and below the baseline.
+      TEST_CHECK(first[0]->lines() == 1 && first[0]->texts() == 2);
+      TEST_CHECK(half.ascent > 0.7F * size && half.descent > 0.1F * size && half.width > 0.0F);
+    }
+    const auto apart = surface.stackedFormulas(1);
+    TEST_CHECK(apart.size() == 1);
+    if (apart.size() == 1) {
+      // ∑ with its limits over and under it, i =, and the fraction: one bar, and n(n+1) and 2 a size bigger.
+      TEST_CHECK(apart[0]->lines() == 1 && apart[0]->texts() == 6);
+      TEST_CHECK(apart[0]->extent().ascent > first[0]->extent().ascent);
+    }
+    // The caret in the formula shows its TeX instead; moving on sets it out again.
+    h.clickText(1, 0);
+    TEST_CHECK(h.view->editor().selection().caret == (luciole::markdown::Position{1, 0}));
+    TEST_CHECK(surface.stackedFormulas(1).empty());
+    h.key(XKB_KEY_Down);
+    TEST_CHECK(surface.stackedFormulas(1).size() == 1);
+    TEST_CHECK(
+        same(h.markdown(), "Half $\\frac{1}{2}$ and $x^2$.\n\n$$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$$\n\nLast.\n")
+    );
+  }
+
   std::shared_ptr<LoadedImageFile> pixels(int width, int height) {
     auto image = std::make_shared<LoadedImageFile>();
     image->width = image->sourceWidth = width;
@@ -621,6 +656,7 @@ int main() {
   savingLocks();
   tableTools();
   formulas();
+  stackedFormulas();
   pictures();
   std::println("Formatted editor checks passed");
 }

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+class MathView;
 class RectNode;
 struct LoadedImageFile;
 struct TextSelectionRect;
@@ -52,6 +53,8 @@ public:
   // dialog. The caret rect is zero-sized until the surface is laid out.
   [[nodiscard]] std::optional<LayoutRect> blockRect(std::size_t block) const;
   [[nodiscard]] LayoutRect caretRect() const;
+  // The formulas of a block drawn stacked, as they are shown: for tests.
+  [[nodiscard]] std::vector<const MathView*> stackedFormulas(std::size_t block) const;
   // The text position under a point of the surface.
   [[nodiscard]] luciole::markdown::Position positionAt(float x, float y) const;
 

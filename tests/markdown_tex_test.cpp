@@ -1,4 +1,5 @@
 #include "markdown/tex_markup.h"
+#include "markdown/tex_tree.h"
 #include "test_check.h"
 
 #include <print>
@@ -93,7 +94,118 @@ namespace {
   }
 } // namespace
 
+namespace {
+  // A formula's parts, written short: [row], 'text' (* after an operand), frac(over,under), atop for a binomial's,
+  // sqrt(body,index), scripts(base,up,down), op(text), fenced(left body right), bar or under(body), and grid of so
+  // many columns aligned so (cells; ...).
+  std::string tree(const md::MathNode& node) {
+    const auto all = [](const std::vector<md::MathNode>& nodes, std::string_view between) {
+      std::string out;
+      for (const auto& child : nodes) {
+        out += (out.empty() ? "" : std::string(between)) + tree(child);
+      }
+      return out;
+    };
+    using Kind = md::MathNode::Kind;
+    switch (node.kind) {
+    case Kind::Row:
+      return "[" + all(node.children, " ") + "]";
+    case Kind::Text:
+      return "'" + node.tex + "'" + (node.afterOperand ? "*" : "");
+    case Kind::Fraction:
+      return (node.rule ? "frac(" : "atop(") + all(node.children, ",") + ")";
+    case Kind::Root:
+      return "sqrt(" + all(node.children, ",") + ")";
+    case Kind::Scripts:
+      return "scripts(" + all(node.children, ",") + ")";
+    case Kind::Operator:
+      return "op(" + node.tex + (node.limits ? "" : " side") + ")";
+    case Kind::Fenced:
+      return "fenced(" + node.left + " " + all(node.children, ",") + " " + node.right + ")";
+    case Kind::Bar:
+      return (node.under ? "under(" : "bar(") + all(node.children, ",") + ")";
+    case Kind::Grid:
+      return "grid"
+          + std::to_string(node.columns)
+          + (node.equations ? "=" : node.align)
+          + "("
+          + all(node.children, ";")
+          + ")";
+    case Kind::Style:
+      return "style(" + node.tex + ")";
+    }
+    return "?";
+  }
+
+  bool reads(std::string_view tex, std::string_view parts) {
+    const auto got = tree(md::readTex(tex));
+    if (got != parts) {
+      std::println(stderr, "{}\n  read: {}\n  want: {}", tex, got, parts);
+    }
+    return got == parts;
+  }
+
+  // The parts a formula is set out from: what stays on one line is kept as TeX for texText.
+  void parts() {
+    TEST_CHECK(reads("x^2 + 1", "['x^2 + 1']"));
+    TEST_CHECK(reads("\\frac{1}{2}", "[frac(['1'],['2'])]"));
+    TEST_CHECK(reads("x + \\frac12 - y", "['x +' frac(['1'],['2']) '- y'*]"));
+    TEST_CHECK(reads("e^{\\frac{1}{2}}", "[scripts('e',[frac(['1'],['2'])],[])]"));
+    TEST_CHECK(reads("e^{i\\pi} \\frac a b", "['e^{i\\pi}' frac(['a'],['b'])]"));
+    TEST_CHECK(reads("\\sqrt[3]{8}", "[sqrt(['8'],['3'])]"));
+    TEST_CHECK(reads("\\sqrt x", "[sqrt(['x'],[])]"));
+    TEST_CHECK(reads("\\binom{n}{k}", "[fenced(( atop(['n'],['k']) ))]"));
+    TEST_CHECK(reads("\\left( \\frac{a}{b} \\right)^2", "[scripts(fenced(( [frac(['a'],['b'])] )),['2'],[])]"));
+    TEST_CHECK(reads("\\left\\{ x \\right.", "[fenced({ ['x'] )]"));
+    TEST_CHECK(reads("\\sum_{i=1}^n i", "[scripts(op(∑),['n'],['i=1']) 'i']"));
+    TEST_CHECK(reads("\\int\\limits_0^1 f", "[scripts(op(∫),['1'],['0']) 'f']"));
+    TEST_CHECK(reads("\\int_0^1 f", "[scripts(op(∫ side),['1'],['0']) 'f']"));
+    TEST_CHECK(reads("\\lim_{x \\to 0} f(x)", "[scripts(op(lim),[],['x \\to 0']) 'f(x)']"));
+    TEST_CHECK(reads("\\overline{AB} \\underline{c}", "[bar(['AB']) under(['c'])]"));
+    TEST_CHECK(reads("\\displaystyle x", "[style(d) 'x']"));
+    TEST_CHECK(
+        reads("\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}", "[fenced(( grid2c(['1'];['2'];['3'];['4']) ))]")
+    );
+    TEST_CHECK(reads(
+        "|x| = \\begin{cases} x & x \\ge 0 \\\\ -x & x < 0 \\\\ \\end{cases}",
+        "['|x| =' fenced({ grid2l(['x'];['x \\ge 0'];['-x'];['x < 0']) )]"
+    ));
+    TEST_CHECK(reads("\\begin{aligned} a &= b \\\\ c &= d \\end{aligned}", "[grid2=(['a'];['= b'];['c'];['= d'])]"));
+    TEST_CHECK(reads("\\begin{array}{lr} a & b \\end{array}", "[grid2lr(['a'];['b'])]"));
+    // Rows of different lengths are filled out; text commands keep their braces' text as written.
+    TEST_CHECK(reads("\\begin{matrix} 1 \\\\ 2 & 3 \\end{matrix}", "[grid2c(['1'];[];['2'];['3'])]"));
+    TEST_CHECK(reads("\\text{if } \\frac{x}{2}", "['\\text{if }' frac(['x'],['2'])]"));
+    // What it cannot read stays as written: an unknown environment, unclosed groups.
+    TEST_CHECK(reads("\\begin{tikz} x \\end{tikz}", "['\\begin{tikz} x \\end{tikz}']"));
+    TEST_CHECK(reads("\\frac{1}{", "[frac(['1'],[])]"));
+    TEST_CHECK(reads("{{{x", "['{{{x']"));
+  }
+
+  // Only formulas that read wrong on one line are set out stacked.
+  void stacked() {
+    TEST_CHECK(!md::stackedMath("x^2 + y_1", false));
+    TEST_CHECK(!md::stackedMath("\\pi r^2", true));
+    TEST_CHECK(!md::stackedMath("\\left( x + 1 \\right)", true));
+    TEST_CHECK(md::stackedMath("\\frac{1}{2}", false));
+    TEST_CHECK(md::stackedMath("\\sqrt{2}", false));
+    TEST_CHECK(md::stackedMath("\\left( \\frac{1}{2} \\right)", false));
+    TEST_CHECK(md::stackedMath("\\begin{matrix} 1 \\end{matrix}", false));
+    TEST_CHECK(md::stackedMath("\\overline{z}", false));
+    // A big operator sets its limits over and under it in display only, as TeX does.
+    TEST_CHECK(md::stackedMath("\\sum_{i=1}^n i", true));
+    TEST_CHECK(!md::stackedMath("\\sum_{i=1}^n i", false));
+    TEST_CHECK(md::stackedMath("\\displaystyle\\sum_{i=1}^n i", false));
+    TEST_CHECK(md::stackedMath("\\lim_{x \\to 0} f", true));
+    TEST_CHECK(!md::stackedMath("\\lim_{x \\to 0} f", false));
+    // After a fraction a minus is between two operands: spaced as a binary minus, not a sign.
+    TEST_CHECK(md::texText("- y", true).text == spaced("", "−", "y"));
+    TEST_CHECK(md::texText("- y").text == "−y");
+  }
+} // namespace
+
 int main() {
+  parts();
+  stacked();
   scripts();
   spacing();
   fractionsAndRoots();

@@ -197,7 +197,7 @@ namespace luciole::markdown {
 
     class Reader {
     public:
-      explicit Reader(std::string_view tex) : m_tex(tex) {}
+      Reader(std::string_view tex, bool operand) : m_tex(tex), m_operand(operand) {}
 
       TexText read() {
         sequence(false);
@@ -640,5 +640,5 @@ namespace luciole::markdown {
     };
   } // namespace
 
-  TexText texText(std::string_view tex) { return Reader(tex).read(); }
+  TexText texText(std::string_view tex, bool afterOperand) { return Reader(tex, afterOperand).read(); }
 } // namespace luciole::markdown

@@ -109,6 +109,8 @@ public:
   // The caret before byte `index`. A layout that does not shape text puts every caret at the start.
   virtual TextCaret caret(std::size_t /*index*/) const { return {}; }
   virtual int lineCount() const { return 1; }
+  // Line `line`'s baseline, below the first line's. A layout that does not shape text has one line.
+  virtual float baseline(int /*line*/) const { return 0.0F; }
   // The next byte a caret can stop at from `index`, forward or back: past one character (a grapheme, when the
   // layout knows them), or with `word` to the next word's end forward or its start back.
   virtual std::size_t step(std::size_t index, bool forward, bool word) const {

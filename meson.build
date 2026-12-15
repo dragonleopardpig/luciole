@@ -266,6 +266,7 @@ if md4c.found()
       'src/markdown/inline_text.cpp',
       'src/markdown/picture_files.cpp',
       'src/markdown/tex_markup.cpp',
+      'src/markdown/tex_tree.cpp',
       'src/markdown/writer.cpp',
     ),
     include_directories: src_inc,
@@ -427,6 +428,7 @@ platform_dep = declare_dependency(link_with: platform_lib, include_directories: 
 markdown_ui_sources = md4c.found() ? files(
   'src/ui/controls/markdown_editor_surface.cpp',
   'src/ui/controls/markdown_editor_view.cpp',
+  'src/ui/controls/math_view.cpp',
 ) : []
 ui_lib = static_library('luciole-ui',
   markdown_ui_sources,

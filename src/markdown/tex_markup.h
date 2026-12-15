@@ -13,5 +13,6 @@ namespace luciole::markdown {
     std::string text;
   };
 
-  TexText texText(std::string_view tex);
+  // With `afterOperand`, the text follows an operand, as after a fraction: a minus at its start is a binary minus.
+  TexText texText(std::string_view tex, bool afterOperand = false);
 } // namespace luciole::markdown
