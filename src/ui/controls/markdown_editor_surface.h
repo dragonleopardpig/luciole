@@ -11,9 +11,13 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 class RectNode;
+struct LoadedImageFile;
+struct TextSelectionRect;
 
 // The Markdown being edited, drawn formatted: headings, lists with their markers and boxes, quotes, code and rules,
 // bold and the other styles in the text, with a caret and a selection. Keys, pointer and input-method text edit
@@ -36,6 +40,11 @@ public:
   // While a save runs the text takes no edits; the caret and selection still move.
   void setLocked(bool locked) { m_locked = locked; }
   [[nodiscard]] bool locked() const noexcept { return m_locked; }
+  // Reads the picture an image in the text shows, off the main thread, and gives it to `done` on it: nothing when
+  // there is none to show. Without a reader images show only their description.
+  using PictureLoader =
+      std::function<void(const std::string& target, std::function<void(std::shared_ptr<const LoadedImageFile>)> done)>;
+  void setPictureLoader(PictureLoader loader) { m_loadPicture = std::move(loader); }
   // Asks the scroll view around the surface to show the caret.
   void setOnReveal(std::function<void(const Node&)> callback) { m_onReveal = std::move(callback); }
 
@@ -54,13 +63,31 @@ public:
 
 private:
   class BlockView;
+  class TableLines;
+  // Blocks side by side: one block, or the cells of one table row.
+  struct Row {
+    std::size_t first = 0;
+    std::size_t last = 0;
+    float top = 0.0F;
+    float bottom = 0.0F;
+  };
 
   LayoutSize doMeasure(Renderer& renderer, const LayoutConstraints& constraints) override;
   void doArrange(Renderer& renderer, const LayoutRect& rect) override;
   void doRebindRenderer(Renderer& renderer) override;
+  // The picture for an image's target, once read; the first ask starts reading it.
+  const LoadedImageFile* picture(const std::string& target);
 
   void syncViews();
   void layoutViews(Renderer& renderer, float width);
+  // Lays the table's cells out in rows from `top`; returns its bottom.
+  float layoutTable(
+      Renderer& renderer, const luciole::markdown::TableSpan& table, float width, float top, float gap,
+      const std::vector<bool>& barsUp, std::vector<TextSelectionRect>& lines
+  );
+  // The block of the row under `x`, and the row holding a block.
+  [[nodiscard]] std::size_t blockAt(const Row& row, float x) const;
+  [[nodiscard]] std::size_t rowOf(std::size_t block) const;
   void placeCaret();
   void applySelection();
   void edited();
@@ -81,11 +108,19 @@ private:
 
   luciole::markdown::Editor& m_editor;
   std::vector<BlockView*> m_views;
+  std::vector<Row> m_rows;
+  TableLines* m_lines = nullptr;
   RectNode* m_caret = nullptr;
   std::uint64_t m_revision = 0;
   luciole::markdown::Selection m_shown;
   float m_width = 0.0F;
   bool m_dirty = true;
+  // Lay the views out again at the next arrange: a picture came, or the caret went into or out of a formula.
+  bool m_relayout = false;
+  // The caret's block and the formulas there drawn as written.
+  std::pair<std::size_t, std::vector<std::size_t>> m_open;
+  PictureLoader m_loadPicture;
+  std::unordered_map<std::string, std::shared_ptr<const LoadedImageFile>> m_pictures;
   bool m_locked = false;
 
   // Text the input method is composing, drawn at the caret and not yet in the editor.

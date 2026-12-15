@@ -10,6 +10,7 @@
 #include "platform/desktop_integration.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
+#include "thumbnails/structured_preview.h"
 #include "ui/controls/input.h"
 #include "ui/controls/text_editor_view.h"
 #ifdef LUCIOLE_VISUAL_MARKDOWN
@@ -120,6 +121,21 @@ std::unique_ptr<Flex> SourceEditorController::makeView() {
             .close = [this] { requestClose(); },
             .discard = [this] { close(); },
             .focus = [this](InputArea* area) { focus(area); },
+            // Pictures next to the note, read as the preview reads them.
+            .picture =
+                [native = m_location->nativePath()](
+                    const std::string& target, std::function<void(std::shared_ptr<const LoadedImageFile>)> done
+                ) {
+                  if (!native) {
+                    return;
+                  }
+                  luciole::runJob<std::shared_ptr<const LoadedImageFile>>(
+                      [path = *native, target] { return luciole::markdownImage(path, target, nullptr); },
+                      [done = std::move(done)](luciole::JobResult<std::shared_ptr<const LoadedImageFile>> result) {
+                        done(result ? std::move(*result) : nullptr);
+                      }
+                  );
+                },
         }
     );
   }

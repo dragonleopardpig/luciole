@@ -24,6 +24,10 @@ namespace luciole {
   };
 
   PreviewSource previewSource(std::string_view name, std::string_view mime);
+  // Worker-only. The picture an image in a Markdown file shows: a data: URI, or a relative path beneath the file's
+  // folder, as the preview reads them. Nothing for any other address.
+  std::shared_ptr<const LoadedImageFile>
+  markdownImage(const std::string& nativePath, std::string_view uri, GCancellable* cancel);
   // Worker-only. Reads permitted relative illustrations next to the supplied native file.
   StructuredPreview renderStructuredPreview(
       PreviewSource format, std::string_view input, const std::string& nativePath, bool truncated, GCancellable* cancel

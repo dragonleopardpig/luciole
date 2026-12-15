@@ -706,6 +706,11 @@ bool BrowserPage::popupCapturesAllKeys() const {
   return focused != nullptr && focused->capturesAllKeys();
 }
 
+bool BrowserPage::windowCapturesAllKeys() const {
+  const InputArea* focused = m_dispatcher != nullptr ? m_dispatcher->focusedArea() : nullptr;
+  return focused != nullptr && focused->capturesAllKeys();
+}
+
 bool BrowserPage::popup() const { return m_popupSurface != nullptr; }
 
 // Modal dialogs and quick preview dim the window; menus, popovers and other outside-click dialogs leave it undimmed.

@@ -745,7 +745,8 @@ void WorkspaceApplication::keyboard(const KeyboardEvent& event) {
     const bool focusNext = luciole::keybindMatches(luciole::KeybindCommand::FocusNext, event.sym, event.modifiers);
     const bool focusPrevious =
         luciole::keybindMatches(luciole::KeybindCommand::FocusPrevious, event.sym, event.modifiers);
-    if (!page.overlay() && (focusNext || focusPrevious)) {
+    // The formatted Markdown editor indents with Tab and moves between table cells with it.
+    if (!page.overlay() && (focusNext || focusPrevious) && !page.windowCapturesAllKeys()) {
       if (page.inlineRenameTab(focusPrevious)) {
         return;
       }
@@ -1429,7 +1430,8 @@ void WorkspaceApplication::execute(
         m_hosts.at(window)->surface.requestLayout();
       });
       return;
-    } else if (!newPane(window, page.location(), source)) {
+    }
+    if (!newPane(window, page.location(), source)) {
       page.workspaceError(i18n::tr("app.limit.pages"));
     }
     break;
@@ -1520,6 +1522,7 @@ void WorkspaceApplication::confirmEditorClose(
               .variant = ButtonVariant::Destructive,
               .onClick = [this, &context, panes = std::move(panes), close = std::move(close)] {
                 auto finish = close;
+                // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): dismissing frees this closure.
                 const auto discarded = panes;
                 context.dismissPopup();
                 for (const auto id : discarded) {

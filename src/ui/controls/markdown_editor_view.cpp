@@ -78,8 +78,11 @@ MarkdownEditorView::MarkdownEditorView(bool popup, const std::string& title, std
   style("italic", "preview.format.italic", md::Style::Italic);
   style("strikethrough", "preview.format.strike", md::Style::Strike);
   style("code", "preview.format.code", md::Style::Code);
+  style("math", "preview.format.formula", md::Style::Math);
   addTool(*inline_, "link", i18n::tr("preview.format.link"), {}, [&editor] { return editor.link().has_value(); });
   m_tools.back().button->setOnClick([this] { openLink(); });
+  addTool(*inline_, "photo", i18n::tr("preview.format.image"), {}, [&editor] { return editor.image().has_value(); });
+  m_tools.back().button->setOnClick([this] { openImage(); });
   auto* headings = group();
   const auto heading = [&](std::string glyph, int level) {
     addTool(
@@ -122,11 +125,102 @@ MarkdownEditorView::MarkdownEditorView(bool popup, const std::string& title, std
       [&editor] { return editor.caretBlock().kind == md::BlockKind::CodeBlock; }
   );
   addTool(*blocks, "separator-horizontal", i18n::tr("preview.format.rule"), [&editor] { editor.insertRule(); });
+  addTool(
+      *blocks, "table", i18n::tr("preview.format.table"), [&editor] { editor.insertTable(3, 3); },
+      [&editor] { return editor.inTable(); }
+  );
   auto* levels = group();
   addTool(*levels, "indent-decrease", i18n::tr("preview.format.outdent"), [&editor] { (void)editor.outdent(); });
   addTool(*levels, "indent-increase", i18n::tr("preview.format.indent"), [&editor] { (void)editor.indent(); });
+  // A table's rows, columns and alignment: always in the toolbar, so the text never moves under the pointer when
+  // the caret goes into a table, and greyed out elsewhere.
+  const auto firstTableTool = m_tools.size();
+  auto* lines = group();
+  addTool(*lines, "row-insert-top", i18n::tr("preview.format.row-above"), [&editor] { editor.insertRow(false); });
+  addTool(*lines, "row-insert-bottom", i18n::tr("preview.format.row-below"), [&editor] { editor.insertRow(true); });
+  addTool(*lines, "column-insert-left", i18n::tr("preview.format.column-left"), [&editor] {
+    editor.insertColumn(false);
+  });
+  addTool(*lines, "column-insert-right", i18n::tr("preview.format.column-right"), [&editor] {
+    editor.insertColumn(true);
+  });
+  auto* removals = group();
+  addTool(*removals, "row-remove", i18n::tr("preview.format.row-remove"), [&editor] { editor.removeRow(); });
+  addTool(*removals, "column-remove", i18n::tr("preview.format.column-remove"), [&editor] { editor.removeColumn(); });
+  addTool(*removals, "table-off", i18n::tr("preview.format.table-remove"), [&editor] { editor.removeTable(); });
+  auto* aligns = group();
+  const auto align = [&](std::string glyph, std::string_view key, char which) {
+    addTool(
+        *aligns, std::move(glyph), i18n::tr(key),
+        [&editor, which] { editor.setAlignment(editor.alignment() == which ? '\0' : which); },
+        [&editor, which] { return editor.inTable() && editor.alignment() == which; }
+    );
+  };
+  align("align-left", "preview.format.align-left", 'l');
+  align("align-center", "preview.format.align-center", 'c');
+  align("align-right", "preview.format.align-right", 'r');
+  for (auto k = firstTableTool; k < m_tools.size(); ++k) {
+    m_tools[k].table = true;
+  }
   addChild(std::move(tools));
 
+  addLinkRow();
+  addImageRow();
+
+  auto page = ui::scrollView(
+      {.out = &m_scroll,
+       .viewportPaddingH = Style::spaceMd,
+       .viewportPaddingV = Style::spaceMd,
+       .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow),
+       .radius = Style::radiusMd,
+       .fillWidth = true,
+       .flexGrow = 1}
+  );
+  page->content()->setAlign(FlexAlign::Stretch);
+  auto surface = std::make_unique<MarkdownEditorSurface>(*m_editor);
+  m_surface = surface.get();
+  m_surface->setLocked(true);
+  m_surface->setOnShortcut([this](std::uint32_t sym, std::uint32_t modifiers) { return shortcut(sym, modifiers); });
+  m_surface->setOnChanged([this] { edited(); });
+  m_surface->setOnReveal([this](const Node& node) { m_scroll->requestScrollIntoView(&node); });
+  m_surface->setPictureLoader(m_actions.picture);
+  page->content()->addChild(std::move(surface));
+  addChild(std::move(page));
+
+  addChild(
+      ui::label(
+          {.out = &m_message,
+           .fontSize = Style::fontSizeCaption,
+           .color = colorSpecFromRole(ColorRole::Error),
+           .maxLines = 3,
+           .configure = [](Label& label) { label.setUseMarkup(false); }}
+      )
+  );
+  auto footer = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceXs});
+  if (m_actions.discard) {
+    footer->addChild(
+        ui::button(
+            {.out = &m_discard,
+             .text = i18n::tr("preview.edit.discard"),
+             .variant = ButtonVariant::Outline,
+             .onClick = m_actions.discard}
+        )
+    );
+  }
+  footer->addChild(
+      ui::button(
+          {.out = &m_save,
+           .text = i18n::tr("create.dialog.save"),
+           .variant = ButtonVariant::Primary,
+           .tooltip = i18n::tr("scratchpad.editor.save-shortcut"),
+           .onClick = m_actions.save}
+      )
+  );
+  addChild(std::move(footer));
+  refreshTools();
+}
+
+void MarkdownEditorView::addLinkRow() {
   // Ctrl+K and the Link button open this row over the text: the selection becomes a link to what is typed.
   auto link = ui::row({.out = &m_linkRow, .align = FlexAlign::Center, .gap = Style::spaceXs, .visible = false});
   link->addChild(
@@ -167,57 +261,58 @@ MarkdownEditorView::MarkdownEditorView(bool popup, const std::string& title, std
   );
   m_linkRow->setParticipatesInLayout(false);
   addChild(std::move(link));
+}
 
-  auto page = ui::scrollView(
-      {.out = &m_scroll,
-       .viewportPaddingH = Style::spaceMd,
-       .viewportPaddingV = Style::spaceMd,
-       .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow),
-       .radius = Style::radiusMd,
-       .fillWidth = true,
-       .flexGrow = 1}
-  );
-  page->content()->setAlign(FlexAlign::Stretch);
-  auto surface = std::make_unique<MarkdownEditorSurface>(*m_editor);
-  m_surface = surface.get();
-  m_surface->setLocked(true);
-  m_surface->setOnShortcut([this](std::uint32_t sym, std::uint32_t modifiers) { return shortcut(sym, modifiers); });
-  m_surface->setOnChanged([this] { edited(); });
-  m_surface->setOnReveal([this](const Node& node) { m_scroll->requestScrollIntoView(&node); });
-  page->content()->addChild(std::move(surface));
-  addChild(std::move(page));
-
-  addChild(
-      ui::label(
-          {.out = &m_message,
-           .fontSize = Style::fontSizeCaption,
-           .color = colorSpecFromRole(ColorRole::Error),
-           .maxLines = 3,
-           .configure = [](Label& label) { label.setUseMarkup(false); }}
+void MarkdownEditorView::addImageRow() {
+  // The Image button opens this row: a picture next to the note, or an address, and the words that describe it.
+  const auto imageKeys = [this](std::uint32_t sym, std::uint32_t modifiers) {
+    if (sym == XKB_KEY_Escape && modifiers == 0) {
+      closeImage();
+      return true;
+    }
+    return false;
+  };
+  auto image = ui::row({.out = &m_imageRow, .align = FlexAlign::Center, .gap = Style::spaceXs, .visible = false});
+  image->addChild(
+      ui::input(
+          {.out = &m_imageInput,
+           .placeholder = i18n::tr("preview.format.image-placeholder"),
+           .flexGrow = 1,
+           .onSubmit = [this](const std::string&) { applyImage(false); },
+           .onKeyEvent = imageKeys}
       )
   );
-  auto footer = ui::row({.align = FlexAlign::Center, .justify = FlexJustify::End, .gap = Style::spaceXs});
-  if (m_actions.discard) {
-    footer->addChild(
-        ui::button(
-            {.out = &m_discard,
-             .text = i18n::tr("preview.edit.discard"),
-             .variant = ButtonVariant::Outline,
-             .onClick = m_actions.discard}
-        )
-    );
-  }
-  footer->addChild(
+  image->addChild(
+      ui::input(
+          {.out = &m_descriptionInput,
+           .placeholder = i18n::tr("preview.format.image-description"),
+           .flexGrow = 1,
+           .onSubmit = [this](const std::string&) { applyImage(false); },
+           .onKeyEvent = imageKeys}
+      )
+  );
+  image->addChild(
+      ui::button({.text = i18n::tr("preview.format.link-apply"), .variant = ButtonVariant::Primary, .onClick = [this] {
+                    applyImage(false);
+                  }})
+  );
+  image->addChild(
       ui::button(
-          {.out = &m_save,
-           .text = i18n::tr("create.dialog.save"),
-           .variant = ButtonVariant::Primary,
-           .tooltip = i18n::tr("scratchpad.editor.save-shortcut"),
-           .onClick = m_actions.save}
+          {.glyph = "photo-off",
+           .variant = ButtonVariant::Ghost,
+           .tooltip = i18n::tr("preview.format.image-remove"),
+           .onClick = [this] { applyImage(true); }}
       )
   );
-  addChild(std::move(footer));
-  refreshTools();
+  image->addChild(
+      ui::button(
+          {.glyph = "x", .variant = ButtonVariant::Ghost, .tooltip = i18n::tr("common.cancel"), .onClick = [this] {
+             closeImage();
+           }}
+      )
+  );
+  m_imageRow->setParticipatesInLayout(false);
+  addChild(std::move(image));
 }
 
 MarkdownEditorView::~MarkdownEditorView() = default;
@@ -269,8 +364,9 @@ void MarkdownEditorView::edited() {
 }
 
 void MarkdownEditorView::refreshTools() {
+  const bool table = m_loaded && m_editor->inTable();
   for (const auto& tool : m_tools) {
-    tool.button->setEnabled(!m_busy && m_loaded);
+    tool.button->setEnabled(!m_busy && m_loaded && (!tool.table || table));
     tool.button->setSelected(tool.active && m_loaded && tool.active());
   }
   m_undo->setEnabled(!m_busy && m_editor->canUndo());
@@ -322,6 +418,39 @@ void MarkdownEditorView::applyLink(bool remove) {
   apply([this, &target] { m_editor->setLink(target); });
 }
 
+void MarkdownEditorView::openImage() {
+  if (m_busy || !m_loaded) {
+    return;
+  }
+  const auto image = m_editor->image();
+  m_imageInput->setValue(image ? image->target : "");
+  m_descriptionInput->setValue(image ? image->description : "");
+  m_imageRow->setVisible(true);
+  m_imageRow->setParticipatesInLayout(true);
+  if (m_actions.focus) {
+    m_actions.focus(m_imageInput->inputArea());
+  }
+}
+
+void MarkdownEditorView::closeImage() {
+  m_imageRow->setVisible(false);
+  m_imageRow->setParticipatesInLayout(false);
+  if (m_actions.focus) {
+    m_actions.focus(m_surface);
+  }
+}
+
+void MarkdownEditorView::applyImage(bool remove) {
+  const md::Editor::Picture picture{
+      .target = remove ? std::string() : m_imageInput->value(), .description = m_descriptionInput->value()
+  };
+  closeImage();
+  if (!remove && picture.target.empty()) {
+    return;
+  }
+  apply([this, &picture] { m_editor->setImage(picture); });
+}
+
 void MarkdownEditorView::load(std::string_view markdown) {
   // The surface and the tools hold this editor: it takes the file's text in place.
   *m_editor = md::Editor(md::parse(markdown));
@@ -340,8 +469,14 @@ void MarkdownEditorView::markSaved() { m_editor->markSaved(); }
 
 InputArea* MarkdownEditorView::editorInput() const { return m_surface; }
 
+InputArea* MarkdownEditorView::descriptionInput() const { return m_descriptionInput->inputArea(); }
+
 bool MarkdownEditorView::ownsInput(const InputArea* focus) const {
-  return focus != nullptr && (focus == m_surface || focus == m_linkInput->inputArea());
+  return focus != nullptr
+      && (focus == m_surface
+          || focus == m_linkInput->inputArea()
+          || focus == m_imageInput->inputArea()
+          || focus == m_descriptionInput->inputArea());
 }
 
 void MarkdownEditorView::sync(bool busy, const std::string& message, bool confirmDiscard) {

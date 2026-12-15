@@ -153,7 +153,7 @@ namespace {
       const auto key = trim(value.substr(0, colon));
       if (colon == value.npos
           || key.empty()
-          || !(g_ascii_isalnum(key.front()) || key.front() == '_')
+          || (!g_ascii_isalnum(key.front()) && key.front() != '_')
           || (value.size() > colon + 1 && !g_ascii_isspace(value[colon + 1]))) {
         return {};
       }
@@ -184,7 +184,7 @@ namespace {
         if (ch == '\r' || ch == '\n') {
           break;
         }
-        if (const auto found = std::ranges::find(delimiters, ch); found != delimiters.end()) {
+        if (const auto* const found = std::ranges::find(delimiters, ch); found != delimiters.end()) {
           ++hits[static_cast<std::size_t>(found - delimiters.begin())];
         }
       }
@@ -668,11 +668,11 @@ namespace {
       auto* second = first ? xmlNextElementSibling(first) : nullptr;
       auto* third = second ? xmlNextElementSibling(second) : nullptr;
       if (tag == "mfrac" && second) {
-        m_markup += "(";
+        m_markup += '(';
         walk(first, depth + 1);
         m_markup += ")⁄(";
         walk(second, depth + 1);
-        m_markup += ")";
+        m_markup += ')';
       } else if (tag == "msqrt" || tag == "mroot") {
         if (tag == "mroot" && second) {
           openTag("sup");
@@ -685,7 +685,7 @@ namespace {
         } else {
           children(node, depth);
         }
-        m_markup += ")";
+        m_markup += ')';
       } else if (second) {
         walk(first, depth + 1);
         const bool lower = tag != "msup" && tag != "mover";
@@ -909,4 +909,17 @@ luciole::StructuredPreview luciole::renderStructuredPreview(
     return {};
   }
   return {};
+}
+
+std::shared_ptr<const LoadedImageFile>
+luciole::markdownImage(const std::string& nativePath, std::string_view uri, GCancellable* cancel) {
+  std::vector<std::uint8_t> bytes;
+  if (uri.starts_with("data:")) {
+    bytes = embeddedImage(uri);
+  } else {
+    const Fd folder(::open(std::filesystem::path(nativePath).parent_path().c_str(), O_PATH | O_DIRECTORY | O_CLOEXEC));
+    bytes = relativeImage(folder.get(), uri);
+  }
+  auto pixels = imagePixels(bytes, cancel);
+  return pixels ? std::make_shared<const LoadedImageFile>(std::move(*pixels)) : nullptr;
 }

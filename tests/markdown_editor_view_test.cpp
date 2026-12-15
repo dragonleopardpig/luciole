@@ -1,7 +1,9 @@
 #include "config/keybinds.h"
 #include "core/input/key_modifiers.h"
 #include "markdown/editor.h"
+#include "render/core/image_decoder.h"
 #include "render/core/renderer.h"
+#include "render/core/texture_manager.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "test_check.h"
@@ -13,6 +15,7 @@
 #include "ui/palette_file.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <linux/input-event-codes.h>
 #include <memory>
@@ -97,6 +100,49 @@ namespace {
     float m_advance, m_size;
   };
 
+  // Textures that hold nothing: the pictures of images only need a size here.
+  class FakeTextures final : public TextureManager {
+  public:
+    TextureHandle loadFromRgba(const std::uint8_t*, int width, int height, bool) override {
+      return made(width, height);
+    }
+    TextureHandle
+    loadFromRaw(const std::uint8_t*, std::size_t, int width, int height, int, PixmapFormat, bool) override {
+      return made(width, height);
+    }
+    TextureHandle
+    loadFromPixels(const std::uint8_t*, int width, int height, TextureDataFormat, TextureFilter, bool) override {
+      return made(width, height);
+    }
+    TextureHandle createEmpty(int width, int height, TextureDataFormat, TextureFilter) override {
+      return made(width, height);
+    }
+    bool replace(TextureHandle&, const std::uint8_t*, int, int, TextureDataFormat, TextureFilter, bool) override {
+      return true;
+    }
+    bool updateSubImage(TextureHandle&, const std::uint8_t*, int, int, int, int, TextureDataFormat) override {
+      return true;
+    }
+    void unload(TextureHandle& handle) override { handle = {}; }
+    void cleanup() override {}
+    void abandonGpuResources() noexcept override {}
+    void probeExtensions() override {}
+
+    int count = 0;
+
+  private:
+    TextureHandle made(int width, int height) {
+      ++count;
+      return {
+          .id = TextureId(static_cast<std::uint32_t>(count)),
+          .width = width,
+          .height = height,
+          .sourceWidth = width,
+          .sourceHeight = height,
+      };
+    }
+  };
+
   class MetricsRenderer final : public Renderer {
   public:
     TextMetrics measureText(
@@ -118,8 +164,10 @@ namespace {
     ) override {
       return std::make_unique<FixedLayout>(markup ? plain(text) : std::string(text), size);
     }
-    TextureManager& textureManager() override { std::abort(); }
+    TextureManager& textureManager() override { return textures; }
     float renderScale() const noexcept override { return 1; }
+
+    FakeTextures textures;
   };
 
   bool shown(const Node* node) {
@@ -167,7 +215,7 @@ namespace {
     int saves = 0, closes = 0, changes = 0;
     std::uint32_t serial = 1, time = 10;
 
-    explicit Harness(std::string_view markdown) {
+    explicit Harness(std::string_view markdown, MarkdownEditorSurface::PictureLoader pictures = {}) {
       root.setSize(kWidth, kHeight);
       auto owned = std::make_unique<MarkdownEditorView>(
           false, "Edit formatted", "/home/user/notes.md",
@@ -177,6 +225,7 @@ namespace {
               .close = [this] { ++closes; },
               .discard = {},
               .focus = [this](InputArea* area) { input.setFocus(area); },
+              .picture = std::move(pictures),
           }
       );
       view = owned.get();
@@ -391,6 +440,164 @@ namespace {
     TEST_CHECK(h.saves == 1);
   }
 
+  // The Table button makes a table to type into: Tab goes from cell to cell, a click picks a cell, and the table
+  // tools add, remove and align rows and columns while the caret is in it.
+  void tableTools() {
+    Harness h("Intro\n");
+    h.clickText(0, 5);
+    // The table tools stay in the toolbar, greyed out outside a table, so the text never moves under the pointer.
+    const auto* below = tool(*h.view, "Insert a row below");
+    TEST_CHECK(below != nullptr && !below->enabled());
+    float x = 0, top = 0;
+    Node::absolutePosition(&h.view->surface(), x, top);
+    h.press("Table");
+    float after = 0;
+    Node::absolutePosition(&h.view->surface(), x, after);
+    TEST_CHECK(below->enabled() && after == top);
+    TEST_CHECK(h.view->editor().inTable() && h.input.focusedArea() == h.view->editorInput());
+    h.type("Name");
+    h.key(XKB_KEY_Tab);
+    h.type("Size");
+    // Shift+Tab goes back a cell, and Tab forward again.
+    h.key(XKB_KEY_ISO_Left_Tab, 0, KeyMod::Shift);
+    TEST_CHECK(h.view->editor().selection().caret.block == 1);
+    h.key(XKB_KEY_Tab);
+    TEST_CHECK(h.view->editor().selection().caret.block == 2);
+    // A click in the second row's middle cell puts the caret there.
+    h.clickText(5, 0);
+    h.type("12");
+    h.press("Align the column right");
+    TEST_CHECK(same(
+        h.markdown(),
+        "Intro\n\n| Name | Size |     |\n| ---- | ---: | --- |\n|      |   12 |     |\n|      |      |     |\n"
+    ));
+    const auto* right = tool(*h.view, "Align the column right");
+    TEST_CHECK(right != nullptr && right->selected());
+    h.press("Delete the row");
+    h.press("Delete the column");
+    TEST_CHECK(same(h.markdown(), "Intro\n\n| Name |     |\n| ---- | --- |\n|      |     |\n"));
+    // Tab in the last cell adds a row; Enter in the last row leaves the table for the line after it.
+    h.key(XKB_KEY_Tab);
+    h.type("x");
+    h.key(XKB_KEY_Return);
+    h.type("end");
+    TEST_CHECK(same(h.markdown(), "Intro\n\n| Name |     |\n| ---- | --- |\n|      |     |\n| x    |     |\n\nend\n"));
+    TEST_CHECK(!h.view->editor().inTable() && !below->enabled());
+    // Down from the line above goes into the header's first cell.
+    h.clickText(0, 0);
+    h.key(XKB_KEY_Down);
+    TEST_CHECK(h.view->editor().selection().caret.block == 1);
+    // Up from the line after the table goes into its last row.
+    h.clickText(7, 0);
+    h.key(XKB_KEY_Up);
+    TEST_CHECK(h.view->editor().selection().caret.block == 5);
+  }
+  // A formula reads as math until the caret goes to it: then its TeX shows, to edit, and reads as math again once
+  // the caret leaves. The Formula button makes the selection a formula.
+  void formulas() {
+    Harness h("Area $\\pi r^2$ here.\n");
+    auto& surface = h.view->surface();
+    h.clickText(0, 0);
+    const float x0 = surface.caretRect().x;
+    h.key(XKB_KEY_Right);
+    const float advance = surface.caretRect().x - x0;
+    TEST_CHECK(advance > 0.0F);
+    const auto at = [&](float bytes) { return std::abs(surface.caretRect().x - (x0 + bytes * advance)) < 0.5F; };
+    // "Area " and then the formula drawn as π, r and a raised 2: four bytes where its TeX has seven.
+    h.clickText(0, 13);
+    TEST_CHECK(h.view->editor().selection().caret == (luciole::markdown::Position{0, 13}));
+    TEST_CHECK(at(10));
+    h.key(XKB_KEY_Left);
+    TEST_CHECK(at(12));
+    // Inside it, the TeX is edited as text.
+    h.key(XKB_KEY_Left);
+    h.type("3");
+    h.key(XKB_KEY_Delete);
+    h.key(XKB_KEY_End);
+    TEST_CHECK(same(h.markdown(), "Area $\\pi r^3$ here.\n"));
+    TEST_CHECK(at(15));
+    // A click on the drawn formula puts the caret at its nearer end, and shows its TeX.
+    h.clickText(0, 4);
+    const auto [left, y] = h.point(0, 5);
+    h.click(left + advance * 1.6F, y);
+    TEST_CHECK(h.view->editor().selection().caret == (luciole::markdown::Position{0, 5}));
+    // The Formula button turns a selected word into a formula.
+    h.drag(0, 13, 17);
+    h.press("Formula (Ctrl+M)");
+    TEST_CHECK(same(h.markdown(), "Area $\\pi r^3$ $here$.\n"));
+    const auto* formula = tool(*h.view, "Formula (Ctrl+M)");
+    TEST_CHECK(formula != nullptr && formula->selected());
+    // The guide's steps: typed LaTeX, selected and Ctrl+M, then typing after it goes outside it; Ctrl+M before and
+    // after typing makes a formula of what is typed.
+    Harness g("Intro\n");
+    g.clickText(0, 5);
+    g.key(XKB_KEY_Return);
+    g.type("E = mc^2");
+    g.key(XKB_KEY_Home, 0, KeyMod::Shift);
+    g.key(XKB_KEY_m, 'm', KeyMod::Ctrl);
+    TEST_CHECK(same(g.markdown(), "Intro\n\n$E = mc^2$\n"));
+    g.key(XKB_KEY_End);
+    g.type(", and ");
+    g.key(XKB_KEY_m, 'm', KeyMod::Ctrl);
+    g.type("x^2");
+    g.key(XKB_KEY_m, 'm', KeyMod::Ctrl);
+    g.type(" more.");
+    TEST_CHECK(same(g.markdown(), "Intro\n\n$E = mc^2$, and $x^2$ more.\n"));
+  }
+
+  std::shared_ptr<LoadedImageFile> pixels(int width, int height) {
+    auto image = std::make_shared<LoadedImageFile>();
+    image->width = image->sourceWidth = width;
+    image->height = image->sourceHeight = height;
+    image->rgba.assign(static_cast<std::size_t>(width * height * 4), 255);
+    return image;
+  }
+
+  // An image shows its picture under its line once it is read; the Image button changes the image beside the
+  // caret, or puts a new one there.
+  void pictures() {
+    std::vector<std::pair<std::string, std::function<void(std::shared_ptr<const LoadedImageFile>)>>> asked;
+    Harness h("Intro\n\n![A cat](pics/cat.png)\n", [&asked](const std::string& target, auto done) {
+      asked.emplace_back(target, std::move(done));
+    });
+    TEST_CHECK(asked.size() == 1 && asked[0].first == "pics/cat.png");
+    const auto before = h.view->surface().blockRect(1)->height;
+    // The picture comes from the reader a moment later: the line grows to show it, as wide as it is.
+    asked[0].second(pixels(200, 100));
+    h.layout();
+    TEST_CHECK(h.view->surface().blockRect(1)->height >= before + 100.0F);
+    TEST_CHECK(h.renderer.textures.count == 1);
+    // A click on the image's label puts the caret beside it, and the button reads it.
+    h.clickText(1, 3);
+    h.press("Image");
+    TEST_CHECK(h.input.focusedArea() != h.view->editorInput());
+    h.key(XKB_KEY_End);
+    h.type("2");
+    h.key(XKB_KEY_Return);
+    TEST_CHECK(same(h.markdown(), "Intro\n\n![A cat](pics/cat.png2)\n"));
+    TEST_CHECK(h.input.focusedArea() == h.view->editorInput());
+    TEST_CHECK(asked.size() == 2 && asked[1].first == "pics/cat.png2");
+    // A new image at the end of the first line, with its description typed in the second box.
+    h.clickText(0, 5);
+    h.press("Image");
+    h.type("dog.png");
+    const auto* description = h.view->descriptionInput();
+    TEST_CHECK(description != nullptr);
+    float left = 0, top = 0, right = 0, bottom = 0;
+    Node::transformedBounds(description, left, top, right, bottom);
+    h.click((left + right) / 2.0F, (top + bottom) / 2.0F);
+    h.type("A dog");
+    h.key(XKB_KEY_Return);
+    TEST_CHECK(same(h.markdown(), "Intro![A dog](dog.png)\n\n![A cat](pics/cat.png2)\n"));
+    // Remove image takes the one beside the caret away; undo brings it back.
+    h.press("Image");
+    const auto* remove = tool(*h.view, "Remove image");
+    TEST_CHECK(remove != nullptr);
+    h.pressButton(*remove);
+    TEST_CHECK(same(h.markdown(), "Intro\n\n![A cat](pics/cat.png2)\n"));
+    h.press("Undo (Ctrl+Z)");
+    TEST_CHECK(same(h.markdown(), "Intro![A dog](dog.png)\n\n![A cat](pics/cat.png2)\n"));
+  }
 } // namespace
 
 int main() {
@@ -403,5 +610,8 @@ int main() {
   typingAndBlocks();
   linkRow();
   savingLocks();
+  tableTools();
+  formulas();
+  pictures();
   std::println("Formatted editor checks passed");
 }

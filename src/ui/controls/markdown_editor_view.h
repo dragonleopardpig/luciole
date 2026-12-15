@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ui/controls/flex.h"
+#include "ui/controls/markdown_editor_surface.h"
 
 #include <cstdint>
 #include <functional>
@@ -16,7 +17,6 @@ class Button;
 class Input;
 class InputArea;
 class Label;
-class MarkdownEditorSurface;
 class ScrollView;
 
 // The preview pane's formatted Markdown editor: a toolbar of styles and block kinds over the text drawn as it
@@ -32,6 +32,8 @@ public:
     std::function<void()> discard;
     // Gives keyboard focus to one of the view's inputs.
     std::function<void(InputArea*)> focus;
+    // Reads the pictures of the note's images; without it they show only their descriptions.
+    MarkdownEditorSurface::PictureLoader picture;
   };
 
   // `popup` styles it as the quick preview's dialog; otherwise it fills the preview pane.
@@ -50,6 +52,8 @@ public:
   [[nodiscard]] MarkdownEditorSurface& surface() const { return *m_surface; }
   [[nodiscard]] InputArea* editorInput() const;
   [[nodiscard]] bool ownsInput(const InputArea* focus) const;
+  // The image row's description box: for tests.
+  [[nodiscard]] InputArea* descriptionInput() const;
   void sync(bool busy, const std::string& message, bool confirmDiscard);
   // A save is running: edits wait until it ends.
   [[nodiscard]] bool busy() const noexcept { return m_busy; }
@@ -58,6 +62,8 @@ private:
   struct Tool {
     Button* button = nullptr;
     std::function<bool()> active;
+    // Works on the table the caret is in.
+    bool table = false;
   };
 
   void addTool(
@@ -69,9 +75,14 @@ private:
   void edited();
   void refreshTools();
   bool shortcut(std::uint32_t sym, std::uint32_t modifiers);
+  void addLinkRow();
+  void addImageRow();
   void openLink();
   void closeLink();
   void applyLink(bool remove);
+  void openImage();
+  void closeImage();
+  void applyImage(bool remove);
 
   Actions m_actions;
   std::unique_ptr<luciole::markdown::Editor> m_editor;
@@ -79,6 +90,9 @@ private:
   ScrollView* m_scroll = nullptr;
   Flex* m_linkRow = nullptr;
   Input* m_linkInput = nullptr;
+  Flex* m_imageRow = nullptr;
+  Input* m_imageInput = nullptr;
+  Input* m_descriptionInput = nullptr;
   Label* m_message = nullptr;
   Button* m_save = nullptr;
   Button* m_discard = nullptr;

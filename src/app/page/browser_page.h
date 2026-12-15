@@ -196,6 +196,8 @@ public:
   void setForeignDrop(std::function<std::optional<std::pair<luciole::Location, LayoutRect>>(float, float)> callback);
   bool popupOwns(wl_surface* surface) const;
   bool popupCapturesAllKeys() const;
+  // The window's focused field takes every key, Tab included: the formatted Markdown editor.
+  bool windowCapturesAllKeys() const;
   bool popup() const;
   bool dimsWindow() const;
   bool overlay() const override;
