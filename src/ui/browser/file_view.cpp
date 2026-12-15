@@ -248,7 +248,7 @@ namespace {
       }
       m_name->setColor(colorSpecFromRole(path ? ColorRole::Primary : ColorRole::OnSurface));
       m_selectionGutters = presentation.selectionGutters;
-      const auto fill = selected && compact && !renaming ? colorSpecFromRole(ColorRole::Primary, 0.2F)
+      const auto fill = selected && compact && !renaming ? colorSpecFromRole(ColorRole::PrimaryContainer)
           : !selected && !renaming && (hovered || path)  ? colorSpecFromRole(ColorRole::SurfaceContainerHigh)
                                                          : clearColorSpec();
       m_background->setFill(fill);
