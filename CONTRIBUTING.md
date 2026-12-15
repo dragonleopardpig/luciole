@@ -108,6 +108,8 @@ Write test checks with `TEST_CHECK` and `TEST_NEAR` from `tests/test_check.h`, n
 
 Tests are listed in the table in `tests/meson.build`: each links the module libraries it exercises and never lists `src/` files.
 
+`just pointer-test` presses real pointer buttons on the debug build in a private headless sway (`tests/pointer_integration.sh`): the preview's Markdown editor button and Column view's side-column clicks, including a shaky press and a double-click. Run it after changing pointer handling; it fetches sway from the flake's nixpkgs and is not part of `meson test`.
+
 CI runs the full tests and lint on Arch Linux. A separate Alpine edge job builds with the native musl toolchain, runs the folder-total and disk-usage suites, and checks `--help` and `--version` without Wayland. Its compiler cache has a separate Alpine/musl key. Keep its development packages aligned with [PACKAGING.md](PACKAGING.md); checkout/cache actions run on the Ubuntu host while Docker runs the Alpine build. This job does not run the graphical application or full tests on musl.
 
 ## Releases and signing

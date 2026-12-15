@@ -2,6 +2,8 @@
 
 #include "browser/browser_controller.h"
 
+#include <chrono>
+
 namespace luciole {
   // Column controllers remain alive until the view has detached their adapters.
   class MillerColumns {
@@ -36,6 +38,9 @@ namespace luciole {
     // A divider moved by `delta` (a share of the view). The parent|current line keeps the next column's width; the
     // current|next line keeps the parent's.
     [[nodiscard]] static Fractions dragFractions(Fractions start, bool parentDivider, float delta);
+    // A share as settings keep it: rounded to four places, so a column at its float minimum saves as 0.12 and the
+    // settings' [0.12, 0.76] rule accepts it.
+    [[nodiscard]] static double savedFraction(float fraction);
     Fractions fractions;
     // Starts from `source`'s folder and its history.
     void start(BrowserController& source, bool showParents = true);
@@ -44,6 +49,8 @@ namespace luciole {
     void synchronize();
     // Explicit navigation makes this column the current folder.
     bool focus(std::size_t index);
+    // A click's move: like focus, but a parent column keeps the rows the click selected instead of its path.
+    bool bring(std::size_t index);
     // Focus for selection and file actions in the three-column window.
     bool focusInPlace(std::size_t index);
     void load(std::size_t index);
@@ -96,5 +103,33 @@ namespace luciole {
     std::function<void()> m_changed;
     std::function<void(const Location&)> m_activate;
     std::function<bool(const Location&)> m_isRoot;
+  };
+
+  // A click on a row in a side column of the three-column window brings that column into the middle once the click
+  // is over. Moving the columns under a held button would let pointer jitter drag the item onto whatever folder slid
+  // under the pointer, and would send a double-click's second press to a different item.
+  class SideColumnClick {
+  public:
+    // How long a release waits for a second click before the columns move: a row's double-click time.
+    static constexpr std::chrono::milliseconds kWait{400};
+    // A plain left press on a row of column `index`; the current column moves nothing.
+    void press(const MillerColumns& columns, std::size_t index);
+    // Any other press keeps the columns where they are.
+    void cancel() noexcept { m_pending.reset(); }
+    // The button's release: true when a move now waits kWait. A release that ends a drag moves nothing.
+    bool release(bool dragging) noexcept;
+    // After the wait: the column to bring into the middle, unless the folders changed meanwhile (a double-click
+    // opened a folder, or Back was pressed).
+    [[nodiscard]] std::optional<std::size_t> take(const MillerColumns& columns);
+
+  private:
+    struct Pending {
+      std::uint64_t column;
+      Location location;
+      std::uint64_t current;
+      Location currentLocation;
+      bool held = true;
+    };
+    std::optional<Pending> m_pending;
   };
 } // namespace luciole

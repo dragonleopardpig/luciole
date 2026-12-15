@@ -58,6 +58,8 @@ bool ToplevelSurface::initialize(wl_output* output, const ToplevelSurfaceConfig&
 
   m_pendingWidth = std::max<std::uint32_t>(1, config.width);
   m_pendingHeight = std::max<std::uint32_t>(1, config.height);
+  m_floatingWidth = m_pendingWidth;
+  m_floatingHeight = m_pendingHeight;
   m_lastToplevelWidth = 0;
   m_lastToplevelHeight = 0;
   m_maximized = m_fullscreen = m_activated = m_tiled = false;
@@ -251,13 +253,23 @@ void ToplevelSurface::handleToplevelConfigure(
         || state == XDG_TOPLEVEL_STATE_TILED_TOP
         || state == XDG_TOPLEVEL_STATE_TILED_BOTTOM;
   });
-  // Some compositors send 0x0 when leaving fullscreen. Keep the windowed
-  // size for that case, while still applying explicit configure dimensions.
+  // Some compositors send 0x0 when leaving fullscreen, maximized or tiled: the client picks its size. Return to the
+  // last size the window had in none of those states (never keep the screen-sized one, which would then be saved as
+  // the size the user chose), while still applying explicit configure dimensions.
+  const bool floating = !self->m_pendingMaximized && !self->m_pendingFullscreen && !self->m_pendingTiled;
   if (!self->m_pendingFullscreen && width > 0) {
     self->m_pendingWidth = static_cast<std::uint32_t>(width);
+  } else if (floating && width == 0 && self->m_floatingWidth > 0) {
+    self->m_pendingWidth = self->m_floatingWidth;
   }
   if (!self->m_pendingFullscreen && height > 0) {
     self->m_pendingHeight = static_cast<std::uint32_t>(height);
+  } else if (floating && height == 0 && self->m_floatingHeight > 0) {
+    self->m_pendingHeight = self->m_floatingHeight;
+  }
+  if (floating) {
+    self->m_floatingWidth = self->m_pendingWidth;
+    self->m_floatingHeight = self->m_pendingHeight;
   }
 }
 

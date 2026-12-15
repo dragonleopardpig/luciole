@@ -62,6 +62,22 @@ test m=mode *args: (_ensure-configured m)
     if [[ "$(just _option "$1" tests)" != enabled ]]; then meson configure "build-$1" -Dtests=enabled; fi
     meson test -C "build-$1" --print-errorlogs "${@:2}"
 
+# Presses real pointer buttons on the debug build in a headless sway: the preview's Markdown editor buttons and
+# Column view's side-column clicks (tests/pointer_integration.sh). Fetches sway and wlr-protocols from the flake's nixpkgs.
+pointer-test: (build "debug")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    sway="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#sway)"
+    protocols="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#wlr-protocols)"
+    xml="$protocols/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml"
+    out=build-debug/pointer-test
+    mkdir -p "$out"
+    wayland-scanner client-header "$xml" "$out/wlr-virtual-pointer-unstable-v1-client-protocol.h"
+    wayland-scanner private-code "$xml" "$out/wlr-virtual-pointer-unstable-v1-protocol.c"
+    cc -O2 -Wall -I"$out" -o "$out/virtual-pointer" tests/virtual_pointer.c "$out/wlr-virtual-pointer-unstable-v1-protocol.c" \
+        $(pkg-config --cflags --libs wayland-client)
+    PATH="$sway/bin:$PATH" dbus-run-session -- tests/pointer_integration.sh build-debug/luciole "$out/virtual-pointer"
+
 [arg("m", pattern="debug|release|asan")]
 install m:
     #!/usr/bin/env bash

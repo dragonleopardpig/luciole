@@ -517,6 +517,97 @@ namespace {
     TEST_CHECK(columns.focused() == 0);
   }
 
+  // A click on a side column's row moves the window only once it is over: a held press, a drag or the second press of
+  // a double-click keep the columns where the pointer found them.
+  void sideColumnClicks() {
+    Fixture fixture;
+    Pump pump;
+    const auto top = Location::fromPath(fixture.path.native());
+    const auto a = Location::fromPath((fixture.path / "a").native());
+    BrowserController source({}, false);
+    source.open(a);
+    pump.ready(source);
+    MillerColumns columns;
+    columns.setWindowed(true);
+    columns.setRootCallback([&](const Location& location) { return location == a; });
+    columns.start(source);
+    pump.loaded(columns);
+    TEST_CHECK(columns.columns().size() == 2 && columns.current() == 1 && columns.columns()[0]->location == top);
+    luciole::SideColumnClick click;
+
+    // Nothing pressed, or the current column pressed: a release moves nothing.
+    TEST_CHECK(!click.release(false));
+    click.press(columns, columns.current());
+    TEST_CHECK(!click.release(false) && !click.take(columns));
+
+    // Held, the press moves nothing; after the release and the wait, the parent column comes into the middle.
+    click.press(columns, 0);
+    TEST_CHECK(!click.take(columns));
+    click.press(columns, 0);
+    TEST_CHECK(click.release(false) && click.take(columns) == std::optional<std::size_t>(0));
+    TEST_CHECK(!click.take(columns));
+
+    // A release that ends a drag, or a press elsewhere, moves nothing.
+    click.press(columns, 0);
+    TEST_CHECK(!click.release(true) && !click.take(columns));
+    click.press(columns, 0);
+    click.cancel();
+    TEST_CHECK(!click.release(false) && !click.take(columns));
+
+    // A double-click on a file opens it from where it was; the column still comes into the middle after.
+    click.press(columns, 0);
+    TEST_CHECK(click.release(false));
+    click.press(columns, 0);
+    TEST_CHECK(click.release(false) && click.take(columns) == std::optional<std::size_t>(0));
+
+    // Once the current folder changed (a double-clicked folder opened, Back), the wait ends without a move.
+    click.press(columns, 0);
+    TEST_CHECK(click.release(false));
+    TEST_CHECK(columns.enter() || columns.focus(0));
+    pump.loaded(columns);
+    TEST_CHECK(!click.take(columns));
+  }
+
+  // The parent column brought into the middle by a click keeps the row the click selected, not the folder just left.
+  void bringKeepsClickedRow() {
+    Fixture fixture;
+    Pump pump;
+    const auto top = Location::fromPath(fixture.path.native());
+    const auto a = Location::fromPath((fixture.path / "a").native());
+    BrowserController source({}, false);
+    source.open(a);
+    pump.ready(source);
+    MillerColumns columns;
+    columns.setWindowed(true);
+    columns.setRootCallback([&](const Location& location) { return location == a; });
+    columns.start(source);
+    pump.loaded(columns);
+    auto& parent = *columns.columns()[0]->browser;
+    const auto sibling = entry(parent, "b");
+    // The press selects the row where it is; the release's move brings that column into the middle.
+    TEST_CHECK(columns.focusInPlace(0));
+    columns.interact(0);
+    parent.model().select(sibling);
+    columns.synchronize();
+    TEST_CHECK(columns.bring(0));
+    pump.loaded(columns);
+    TEST_CHECK(columns.columns()[columns.current()]->location == top && &columns.active() == &parent);
+    TEST_CHECK(parent.model().selectedIds() == std::vector{sibling});
+    // Moving the window by the keyboard still re-seeds the path to the folder just left.
+    BrowserController again({}, false);
+    again.open(a);
+    pump.ready(again);
+    MillerColumns keys;
+    keys.setWindowed(true);
+    keys.setRootCallback([&](const Location& location) { return location == a; });
+    keys.start(again);
+    pump.loaded(keys);
+    auto& keyParent = *keys.columns()[0]->browser;
+    TEST_CHECK(keys.focus(0));
+    pump.loaded(keys);
+    TEST_CHECK(keyParent.model().selection().selected.contains(entry(keyParent, "a")));
+  }
+
   // Columns count folders for a Size or Items sort like the other views, so the order holds when switching views.
   // HyprFM sizes Column view's three columns as shares of the view, and each divider moves only itself. A shared
   // side width used to move both dividers when either was dragged, so the columns seemed to resize on their own.
@@ -544,6 +635,9 @@ namespace {
     }
     moved = M::dragFractions(defaults, true, -1.0F);
     TEST_CHECK(near(moved.parent, M::kMinFraction) && near(moved.parent + moved.current, 0.7F));
+    // A divider dragged to the end saves the minimum itself: the float 0.12F as a double is below the settings' 0.12.
+    TEST_CHECK(static_cast<double>(moved.parent) < 0.12 && M::savedFraction(moved.parent) == 0.12);
+    TEST_CHECK(M::savedFraction(1.0F - 2 * M::kMinFraction) <= 0.76 && M::savedFraction(0.2F) == 0.2);
 
     // Saved shares out of range or not numbers clamp as HyprFM's do.
     auto clamped = M::clampFractions(0.9F, 0.9F);
@@ -584,6 +678,8 @@ int main() {
     resourceBoundAndIndependentPanes();
     rootsAndUp();
     windowedThreeColumns();
+    sideColumnClicks();
+    bringKeepsClickedRow();
     windowFractions();
     columnsSortByFolderTotals();
     std::println("Miller column checks passed");

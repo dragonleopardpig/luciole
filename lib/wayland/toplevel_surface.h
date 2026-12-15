@@ -80,6 +80,9 @@ private:
   std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
   std::uint32_t m_pendingWidth = 0;
   std::uint32_t m_pendingHeight = 0;
+  // The last size while neither maximized, full screen nor tiled: what a 0x0 configure returns to.
+  std::uint32_t m_floatingWidth = 0;
+  std::uint32_t m_floatingHeight = 0;
   std::int32_t m_lastToplevelWidth = 0;
   std::int32_t m_lastToplevelHeight = 0;
   bool m_maximized = false, m_fullscreen = false, m_activated = false, m_tiled = false;

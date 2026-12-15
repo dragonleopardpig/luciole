@@ -368,7 +368,8 @@ private:
   bool openInNewTab(float x, float y);
   void pointerOverlay(InputDispatcher& input, const PointerEvent& event, float x, float y);
   bool millerPointer(const PointerEvent& event, float x, float y);
-  void focusMillerColumn(std::size_t index, bool reveal, bool navigate);
+  // `click` moves the window as a side column's click does, keeping the clicked rows selected (MillerColumns::bring).
+  void focusMillerColumn(std::size_t index, bool reveal, bool navigate, bool click = false);
   void dispatchPointer(InputDispatcher& input, const PointerEvent& event, float x, float y);
   std::uint32_t resizeEdges(float x, float y) const;
   bool escapeGesture(const KeyboardEvent& event);
@@ -557,6 +558,9 @@ private:
   std::uint64_t m_visitSerial = 0;
   std::optional<luciole::BrowseViewport> m_pendingHistoryViewport;
   Timer m_clockRefresh;
+  // A click on a side column's row moves the three-column window after the click, never under a held button.
+  luciole::SideColumnClick m_sideClick;
+  Timer m_sideClickTimer;
   Node* m_root = nullptr;
   std::unique_ptr<Node> m_detachedRoot;
   Flex* m_body = nullptr;

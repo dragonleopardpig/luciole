@@ -267,14 +267,15 @@ void BrowserPage::focusCurrentColumn() {
   }
 }
 
-void BrowserPage::focusMillerColumn(std::size_t index, bool reveal, bool navigate) {
+void BrowserPage::focusMillerColumn(std::size_t index, bool reveal, bool navigate, bool click) {
   if (!m_millerView || index >= m_miller.columns().size()) {
     return;
   }
   if (index != m_miller.focused()) {
     m_renameController.commitOrCancelInline();
   }
-  const bool changed = navigate ? m_miller.focus(index) : m_miller.focusInPlace(index);
+  const bool changed =
+      navigate ? (click ? m_miller.bring(index) : m_miller.focus(index)) : m_miller.focusInPlace(index);
   if (auto* view = m_millerView->focusedView()) {
     m_list = view;
   } else {
@@ -832,9 +833,10 @@ void BrowserPage::prepare(LayoutRect bounds, bool active, bool roundCorner) {
   m_paneTitle->setText(title());
   m_paneTitle->setColor(colorSpecFromRole(active ? ColorRole::Primary : ColorRole::OnSurfaceVariant));
   if (m_millerView) {
-    // The scratchpad or source editor docked in Column view covers the third column's listing.
+    // The scratchpad or source editor docked in Column view covers the third column's listing. Only the active pane
+    // shows them, so the other pane of a split keeps its listing there instead of an empty column.
     m_millerView->setPreviewReserved(
-        previewInColumns() && (m_scratchpad.docked() || m_previewController.editorDocked())
+        active && previewInColumns() && (m_scratchpad.docked() || m_previewController.editorDocked())
     );
   }
   prepareFrame(true, true);
@@ -1277,6 +1279,10 @@ bool BrowserPage::millerPointer(const PointerEvent& event, float x, float y) {
   if (inComputer()) {
     return false;
   }
+  if (m_miller.enabled() && event.type == PointerEvent::Type::Button && event.pressed) {
+    m_sideClickTimer.stop();
+    m_sideClick.cancel();
+  }
   if (m_miller.enabled()
       && event.type == PointerEvent::Type::Button
       && event.pressed
@@ -1287,9 +1293,27 @@ bool BrowserPage::millerPointer(const PointerEvent& event, float x, float y) {
       const bool navigate = event.button == BTN_LEFT
           && m_connection.keyboardModifiers() == 0
           && grid->itemAtScene(x, y, true).has_value();
-      focusMillerColumn(*column, false, navigate);
+      if (navigate && m_miller.windowed() && *column != m_miller.current()) {
+        // The row is selected where it is; the column moves into the middle when the click is over.
+        focusMillerColumn(*column, false, false);
+        m_sideClick.press(m_miller, *column);
+      } else {
+        focusMillerColumn(*column, false, navigate);
+      }
       m_miller.interact(m_miller.focused());
     }
+  }
+  if (m_miller.enabled()
+      && event.type == PointerEvent::Type::Button
+      && !event.pressed
+      && event.button == BTN_LEFT
+      && m_sideClick.release(dragging())) {
+    m_sideClickTimer.start(luciole::SideColumnClick::kWait, [this] {
+      if (const auto column = m_sideClick.take(m_miller)) {
+        focusMillerColumn(*column, false, true, true);
+        m_miller.interact(m_miller.focused());
+      }
+    });
   }
   if (m_miller.enabled()
       && event.type == PointerEvent::Type::Axis
@@ -1636,7 +1660,9 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
             request.targets.size() == 1 ? browser().model().entry(request.targets.front().id) : nullptr;
         if (target && target->isFolderLink()) {
           dispatchAction(Action::Open, request);
-        } else {
+        } else if (m_miller.focused() < m_miller.current()) {
+          // From the parent column a file sends focus right, to the current column; from the next column there is
+          // nothing further right.
           focusCurrentColumn();
           focusFileList();
         }
@@ -2502,6 +2528,7 @@ void BrowserPage::setEntryFilter(const luciole::DirectoryModel::EntryFilter& fil
 void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool force) {
   m_terminal.setCommand(settings.terminalCommand);
   m_launcher.setTerminalCommand(settings.terminalCommand);
+  m_previewController.setMarkdownEditor(settings.markdownEditor);
   const auto before = m_savedSettings;
   if (!force && before == settings) {
     return;
@@ -2533,7 +2560,6 @@ void BrowserPage::applySettings(const luciole::BrowserSettings& settings, bool f
   if (m_settingsController.open() && (force || before.gridIconSize != settings.gridIconSize)) {
     m_gridZoom = static_cast<std::size_t>(
         std::ranges::find(luciole::kGridIconSizes, settings.gridIconSize) - luciole::kGridIconSizes.begin()
-  m_previewController.setMarkdownEditor(settings.markdownEditor);
     );
     m_zoomScroll = 0;
     browser().setDefaultIconSize(settings.gridIconSize);
@@ -3884,8 +3910,8 @@ std::unique_ptr<Flex> BrowserPage::buildFilePane() {
   miller->fractionsChanged = [this](luciole::MillerColumns::Fractions fractions) {
     m_miller.fractions = fractions;
     m_preferences.submit(
-        {{luciole::BrowserPreference::MillerParentFraction, static_cast<double>(fractions.parent)},
-         {luciole::BrowserPreference::MillerCurrentFraction, static_cast<double>(fractions.current)}}
+        {{luciole::BrowserPreference::MillerParentFraction, luciole::MillerColumns::savedFraction(fractions.parent)},
+         {luciole::BrowserPreference::MillerCurrentFraction, luciole::MillerColumns::savedFraction(fractions.current)}}
     );
   };
   miller->textInputClient = &m_fileKeys;

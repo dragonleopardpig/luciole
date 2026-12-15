@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <ranges>
+#include <utility>
 
 void luciole::MillerColumns::notify() const {
   if (m_changed) {
@@ -125,6 +126,10 @@ luciole::MillerColumns::Fractions luciole::MillerColumns::clampFractions(float p
   return {.parent = parent, .current = current};
 }
 
+double luciole::MillerColumns::savedFraction(float fraction) {
+  return std::round(static_cast<double>(fraction) * 10000.0) / 10000.0;
+}
+
 luciole::MillerColumns::Fractions
 luciole::MillerColumns::dragFractions(Fractions start, bool parentDivider, float delta) {
   start = clampFractions(start.parent, start.current);
@@ -219,6 +224,26 @@ bool luciole::MillerColumns::focus(std::size_t index) {
   m_focused = m_current = index;
   keepWindow();
   notify();
+  return true;
+}
+
+bool luciole::MillerColumns::bring(std::size_t index) {
+  if (index >= m_columns.size()) {
+    return false;
+  }
+  auto& column = *m_columns[index];
+  const auto selected = column.browser->model().selectedIds();
+  if (!focus(index)) {
+    return false;
+  }
+  if (!selected.empty()) {
+    column.seedPath = false;
+    auto& model = column.browser->model();
+    for (std::size_t i = 0; i < selected.size(); ++i) {
+      (void)model.select(selected[i], i == 0 ? SelectionMode::Replace : SelectionMode::Toggle);
+    }
+    notify();
+  }
   return true;
 }
 
@@ -494,4 +519,50 @@ void luciole::MillerColumns::reroot() {
   if (count > 0) {
     notify();
   }
+}
+
+void luciole::SideColumnClick::press(const MillerColumns& columns, std::size_t index) {
+  const auto& list = columns.columns();
+  const auto current = columns.current();
+  if (index >= list.size() || current >= list.size() || index == current) {
+    m_pending.reset();
+    return;
+  }
+  m_pending = Pending{
+      .column = list[index]->id,
+      .location = list[index]->location,
+      .current = list[current]->id,
+      .currentLocation = list[current]->location,
+  };
+}
+
+bool luciole::SideColumnClick::release(bool dragging) noexcept {
+  if (!m_pending || !m_pending->held) {
+    return false;
+  }
+  if (dragging) {
+    m_pending.reset();
+    return false;
+  }
+  m_pending->held = false;
+  return true;
+}
+
+std::optional<std::size_t> luciole::SideColumnClick::take(const MillerColumns& columns) {
+  const auto pending = std::exchange(m_pending, std::nullopt);
+  const auto& list = columns.columns();
+  const auto current = columns.current();
+  if (!pending
+      || pending->held
+      || current >= list.size()
+      || list[current]->id != pending->current
+      || !(list[current]->location == pending->currentLocation)) {
+    return std::nullopt;
+  }
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    if (list[i]->id == pending->column) {
+      return i != current && list[i]->location == pending->location ? std::optional{i} : std::nullopt;
+    }
+  }
+  return std::nullopt;
 }
