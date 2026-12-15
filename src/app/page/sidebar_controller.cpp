@@ -500,7 +500,10 @@ void SidebarController::openDriveMenu(const std::string& key, float x, float y, 
   };
   if (overview && !m_page.choosing()) {
     entries.push_back(
-        {.id = 5, .label = i18n::tr("computer.open-in-tab"), .enabled = drive->root.has_value(), .glyph = "browser-plus"}
+        {.id = 5,
+         .label = i18n::tr("computer.open-in-tab"),
+         .enabled = drive->root.has_value(),
+         .glyph = "browser-plus"}
     );
     entries.push_back(
         {.id = 6, .label = i18n::tr("computer.open-in-split"), .enabled = drive->root.has_value(), .glyph = "columns-2"}
