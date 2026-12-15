@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <format>
 #include <glib.h>
 #include <md4c.h>
 #include <optional>
@@ -226,13 +227,34 @@ namespace luciole::markdown {
     }
 
     // A list runs on through blank lines while what follows is indented or another item.
+    // A line inside lists and quotes without their marks and indentation: what a fence inside an item looks like.
+    std::string_view containerContent(std::string_view line) {
+      while (true) {
+        const auto start = line.find_first_not_of(" \t");
+        if (start == std::string_view::npos) {
+          return {};
+        }
+        line.remove_prefix(start);
+        if (line.starts_with('>')) {
+          line.remove_prefix(1);
+          continue;
+        }
+        if (listItem(line)) {
+          const auto marker = line.find_first_of(" \t");
+          line.remove_prefix(marker == std::string_view::npos ? line.size() : marker);
+          continue;
+        }
+        return line;
+      }
+    }
+
     std::size_t listEnd(const std::vector<Line>& lines, std::size_t i) {
-      std::optional<Fence> fence;
+      std::optional<Fence> fence = fenceOpening(containerContent(lines[i].text));
       ++i;
       while (i < lines.size()) {
         const auto& text = lines[i].text;
         if (fence) {
-          if (fenceClosing(text, *fence)) {
+          if (fenceClosing(containerContent(text), *fence)) {
             fence.reset();
           }
           ++i;
@@ -252,7 +274,7 @@ namespace luciole::markdown {
         if (indentation(text).first == 0 && !listItem(text) && interruptsParagraph(text)) {
           return i;
         }
-        fence = fenceOpening(text);
+        fence = fenceOpening(containerContent(text));
         ++i;
       }
       return i;
@@ -331,16 +353,16 @@ namespace luciole::markdown {
       std::string_view text;
     };
     constexpr std::array kEntities{
-        NamedEntity{"&amp;", "&"},    NamedEntity{"&lt;", "<"},     NamedEntity{"&gt;", ">"},
-        NamedEntity{"&quot;", "\""},  NamedEntity{"&apos;", "'"},   NamedEntity{"&nbsp;", " "},
-        NamedEntity{"&copy;", "©"},   NamedEntity{"&reg;", "®"},    NamedEntity{"&trade;", "™"},
-        NamedEntity{"&hellip;", "…"}, NamedEntity{"&mdash;", "—"},  NamedEntity{"&ndash;", "–"},
-        NamedEntity{"&laquo;", "«"},  NamedEntity{"&raquo;", "»"},  NamedEntity{"&ldquo;", "“"},
-        NamedEntity{"&rdquo;", "”"},  NamedEntity{"&lsquo;", "‘"},  NamedEntity{"&rsquo;", "’"},
-        NamedEntity{"&times;", "×"},  NamedEntity{"&divide;", "÷"}, NamedEntity{"&deg;", "°"},
-        NamedEntity{"&plusmn;", "±"}, NamedEntity{"&middot;", "·"}, NamedEntity{"&bull;", "•"},
-        NamedEntity{"&euro;", "€"},   NamedEntity{"&pound;", "£"},  NamedEntity{"&yen;", "¥"},
-        NamedEntity{"&cent;", "¢"},   NamedEntity{"&sect;", "§"},   NamedEntity{"&para;", "¶"},
+        NamedEntity{"&amp;", "&"},    NamedEntity{"&lt;", "<"},         NamedEntity{"&gt;", ">"},
+        NamedEntity{"&quot;", "\""},  NamedEntity{"&apos;", "'"},       NamedEntity{"&nbsp;", " "},
+        NamedEntity{"&copy;", "©"},   NamedEntity{"&reg;", "®"},        NamedEntity{"&trade;", "™"},
+        NamedEntity{"&hellip;", "…"}, NamedEntity{"&mdash;", "\u2014"}, NamedEntity{"&ndash;", "–"},
+        NamedEntity{"&laquo;", "«"},  NamedEntity{"&raquo;", "»"},      NamedEntity{"&ldquo;", "“"},
+        NamedEntity{"&rdquo;", "”"},  NamedEntity{"&lsquo;", "‘"},      NamedEntity{"&rsquo;", "’"},
+        NamedEntity{"&times;", "×"},  NamedEntity{"&divide;", "÷"},     NamedEntity{"&deg;", "°"},
+        NamedEntity{"&plusmn;", "±"}, NamedEntity{"&middot;", "·"},     NamedEntity{"&bull;", "•"},
+        NamedEntity{"&euro;", "€"},   NamedEntity{"&pound;", "£"},      NamedEntity{"&yen;", "¥"},
+        NamedEntity{"&cent;", "¢"},   NamedEntity{"&sect;", "§"},       NamedEntity{"&para;", "¶"},
     };
 
     // The character an entity stands for; nullopt for a name not in the table.
@@ -444,16 +466,19 @@ namespace luciole::markdown {
           return;
         case MD_BLOCK_QUOTE:
           finishLeaf();
+          startTaskBox();
           m_path.push_back({.kind = Container::Kind::Quote});
           return;
         case MD_BLOCK_UL: {
           finishLeaf();
+          startEmptyItem();
           const auto& list = *static_cast<MD_BLOCK_UL_DETAIL*>(detail);
           m_path.push_back({.kind = Container::Kind::Bullet, .marker = list.mark, .tight = list.is_tight != 0});
           return;
         }
         case MD_BLOCK_OL: {
           finishLeaf();
+          startEmptyItem();
           const auto& list = *static_cast<MD_BLOCK_OL_DETAIL*>(detail);
           m_path.push_back(
               {.kind = Container::Kind::Ordered,
@@ -471,16 +496,19 @@ namespace luciole::markdown {
         }
         case MD_BLOCK_HR:
           finishLeaf();
+          startTaskBox();
           startLeaf(BlockKind::Rule);
           finishLeaf();
           return;
         case MD_BLOCK_H:
           finishLeaf();
+          startTaskBox();
           startLeaf(BlockKind::Heading);
           m_leaf->level = static_cast<int>(static_cast<MD_BLOCK_H_DETAIL*>(detail)->level);
           return;
         case MD_BLOCK_CODE:
           finishLeaf();
+          startTaskBox();
           startLeaf(BlockKind::CodeBlock);
           m_leaf->info = attribute(static_cast<MD_BLOCK_CODE_DETAIL*>(detail)->info);
           return;
@@ -504,11 +532,8 @@ namespace luciole::markdown {
           return;
         case MD_BLOCK_LI:
           finishLeaf();
-          if (!m_items.empty() && !m_items.back().started) {
-            // An empty item is an empty paragraph with the item's marker.
-            startLeaf(BlockKind::Paragraph);
-            finishLeaf();
-          }
+          // An empty item is an empty paragraph with the item's marker.
+          startEmptyItem();
           if (!m_items.empty()) {
             m_items.pop_back();
           }
@@ -523,6 +548,23 @@ namespace luciole::markdown {
           return;
         default:
           return;
+        }
+      }
+
+      // A task's box sits on its item's own paragraph: a box alone on its line has an empty one, before the quote
+      // or code block that follows. (A tight list has no paragraph event for it.)
+      void startTaskBox() {
+        if (!m_items.empty() && !m_items.back().started && m_items.back().task) {
+          startLeaf(BlockKind::Paragraph);
+          finishLeaf();
+        }
+      }
+
+      // An item whose first content is a list (`- - a`, or `-` over an indented list) starts with an empty line.
+      void startEmptyItem() {
+        if (!m_items.empty() && !m_items.back().started) {
+          startLeaf(BlockKind::Paragraph);
+          finishLeaf();
         }
       }
 
@@ -707,7 +749,87 @@ namespace luciole::markdown {
 
     constexpr unsigned kFlags = MD_FLAG_TABLES | MD_FLAG_STRIKETHROUGH | MD_FLAG_TASKLISTS | MD_FLAG_LATEXMATHSPANS;
 
+    // md4c's reading of a text as a flat list of events.
+    class Reading {
+    public:
+      std::string events;
+
+      static int enterBlock(MD_BLOCKTYPE type, void* /*detail*/, void* self) {
+        if (type != MD_BLOCK_DOC) {
+          static_cast<Reading*>(self)->events += std::format("<{}", static_cast<int>(type));
+        }
+        return 0;
+      }
+      static int leaveBlock(MD_BLOCKTYPE type, void* /*detail*/, void* self) {
+        if (type != MD_BLOCK_DOC) {
+          static_cast<Reading*>(self)->events += std::format(">{}", static_cast<int>(type));
+        }
+        return 0;
+      }
+      static int enterSpan(MD_SPANTYPE type, void* /*detail*/, void* self) {
+        static_cast<Reading*>(self)->events += std::format("[{}", static_cast<int>(type));
+        return 0;
+      }
+      static int leaveSpan(MD_SPANTYPE type, void* /*detail*/, void* self) {
+        static_cast<Reading*>(self)->events += std::format("]{}", static_cast<int>(type));
+        return 0;
+      }
+      static int text(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* self) {
+        static_cast<Reading*>(self)->events +=
+            std::format("|{}:{}", static_cast<int>(type), std::string_view(text, size));
+        return 0;
+      }
+    };
+
+    // md4c's reading of `markdown` behind `shift` blank lines.
+    std::string shiftedReading(std::string_view markdown, std::size_t shift) {
+      std::string text(shift, '\n');
+      text += markdown;
+      Reading events;
+      const MD_PARSER parser{
+          .abi_version = 0,
+          .flags = kFlags,
+          .enter_block = &Reading::enterBlock,
+          .leave_block = &Reading::leaveBlock,
+          .enter_span = &Reading::enterSpan,
+          .leave_span = &Reading::leaveSpan,
+          .text = &Reading::text,
+          .debug_log = nullptr,
+          .syntax = nullptr,
+      };
+      md_parse(text.data(), static_cast<MD_SIZE>(text.size()), &parser, &events);
+      return std::move(events.events);
+    }
+
+    // md4c 0.5.3 takes the line data of a heading or code block it has closed for a block header when a blank line
+    // follows in a list item, and ends the item when a byte offset there happens to equal MD_BLOCK_LI. Blank lines
+    // in front shift every offset and change no meaning: two shifts in a row read alike only without that slip.
+    // Returns that shift and its reading.
+    std::pair<std::size_t, std::string> steadyReading(std::string_view markdown) {
+      constexpr std::size_t kTries = 8;
+      auto previous = shiftedReading(markdown, 0);
+      for (std::size_t shift = 1; shift < kTries; ++shift) {
+        auto current = shiftedReading(markdown, shift);
+        if (current == previous) {
+          return {shift - 1, std::move(previous)};
+        }
+        previous = std::move(current);
+      }
+      return {kTries - 1, std::move(previous)};
+    }
+
+    std::string reading(std::string_view markdown, const std::string& definitions) {
+      std::string text(markdown);
+      if (!definitions.empty()) {
+        text += "\n\n";
+        text += definitions;
+      }
+      return steadyReading(text).second;
+    }
+
     std::optional<std::vector<Block>> parseFragment(std::string_view markdown) {
+      std::string text(steadyReading(markdown).first, '\n');
+      text += markdown;
       Builder builder;
       const MD_PARSER parser{
           .abi_version = 0,
@@ -720,8 +842,7 @@ namespace luciole::markdown {
           .debug_log = nullptr,
           .syntax = nullptr,
       };
-      if (md_parse(markdown.data(), static_cast<MD_SIZE>(markdown.size()), &parser, &builder) != 0
-          || builder.unsupported) {
+      if (md_parse(text.data(), static_cast<MD_SIZE>(text.size()), &parser, &builder) != 0 || builder.unsupported) {
         return std::nullopt;
       }
       for (auto& block : builder.blocks) {
@@ -776,6 +897,32 @@ namespace luciole::markdown {
       }
       return {Block{.kind = BlockKind::Raw, .text = std::string(trimmed)}};
     }
+    // The line scan can cut inside a block (a fence it did not see open): a cut md4c does not read as two blocks
+    // apart joins its chunks again.
+    std::vector<ChunkRange> joinFalseCuts(
+        std::string_view markdown, const std::vector<ChunkRange>& ranges, const std::string& definitions,
+        bool frontMatter
+    ) {
+      std::vector<ChunkRange> out;
+      std::string last;
+      for (const auto& range : ranges) {
+        const auto text = markdown.substr(range.begin, range.end - range.begin);
+        auto events = reading(text, definitions);
+        const bool checked = !out.empty() && (!frontMatter || out.size() != 1 || out.front().begin != 0);
+        if (checked) {
+          const auto joined = markdown.substr(out.back().begin, range.end - out.back().begin);
+          auto together = reading(joined, definitions);
+          if (together != last + events) {
+            out.back().end = range.end;
+            last = std::move(together);
+            continue;
+          }
+        }
+        out.push_back(range);
+        last = std::move(events);
+      }
+      return out;
+    }
   } // namespace
 
   std::vector<ChunkRange> chunkRanges(std::string_view markdown) {
@@ -806,7 +953,7 @@ namespace luciole::markdown {
     const auto lines = splitLines(markdown);
     const auto definitions = linkDefinitions(lines);
     std::size_t position = 0;
-    for (const auto& range : chunkRanges(markdown)) {
+    for (const auto& range : joinFalseCuts(markdown, chunkRanges(markdown), definitions, frontMatterEnd(lines) > 0)) {
       const auto index = document.chunks.size();
       document.chunks.push_back(
           {.before = std::string(markdown.substr(position, range.begin - position)),
@@ -826,29 +973,42 @@ namespace luciole::markdown {
   std::string serialize(const Document& document) {
     std::string out;
     std::size_t next = 0;
-    bool previousDirty = false;
-    for (std::size_t chunk = 0; chunk < document.chunks.size(); ++chunk) {
-      const auto begin = next;
+    // The last chunk written was rewritten: what follows keeps a blank line from it.
+    bool previousRewritten = false;
+    const auto blocksOf = [&](std::size_t chunk) {
       while (next < document.blocks.size() && document.blocks[next].chunk == chunk) {
         ++next;
       }
+    };
+    for (std::size_t chunk = 0; chunk < document.chunks.size();) {
       const auto& part = document.chunks[chunk];
-      if (begin == next) {
-        continue;
-      }
-      // A rewritten chunk keeps a blank line from its neighbours, so a changed block never runs into the next.
-      const bool rewritten = part.dirty || previousDirty;
-      out += rewritten && part.before.empty() && !out.empty() ? std::string("\n") : part.before;
-      if (part.dirty) {
-        out += serializeBlocks(std::span(document.blocks).subspan(begin, next - begin));
-        out += '\n';
-      } else {
+      const auto begin = next;
+      if (!part.dirty) {
+        blocksOf(chunk++);
+        if (begin == next) {
+          continue;
+        }
+        out += previousRewritten && part.before.empty() && !out.empty() ? std::string("\n") : part.before;
         out += part.source;
-        if (!part.source.ends_with('\n') && chunk + 1 < document.chunks.size()) {
+        if (!part.source.ends_with('\n') && chunk < document.chunks.size()) {
           out += '\n';
         }
+        previousRewritten = false;
+        continue;
       }
-      previousDirty = part.dirty;
+      // Rewritten chunks in a row are written together, so a list the editor joined across them stays one list.
+      while (chunk < document.chunks.size() && document.chunks[chunk].dirty) {
+        blocksOf(chunk++);
+      }
+      const auto written = serializeBlocks(std::span(document.blocks).subspan(begin, next - begin));
+      if (written.empty()) {
+        continue;
+      }
+      // A changed block never runs into its neighbours.
+      out += part.before.empty() && !out.empty() ? std::string("\n") : part.before;
+      out += written;
+      out += '\n';
+      previousRewritten = true;
     }
     out += document.after;
     return out;

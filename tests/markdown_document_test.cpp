@@ -65,6 +65,11 @@ namespace {
     // An unclosed fence runs to the end; nothing after it is a chunk of its own.
     TEST_CHECK((chunkTexts("```\na\n\n# not a heading\n") == std::vector<std::string>{"```\na\n\n# not a heading\n"}));
     TEST_CHECK(chunkTexts("").empty() && chunkTexts("\n\n").empty());
+    // A fence after a list marker opens inside the item, and its closing line ends it there.
+    TEST_CHECK(
+        chunkTexts("- ```\n  a\n\n  ```\n- b\n\nc\n\n```\nd\n```\n")
+        == (std::vector<std::string>{"- ```\n  a\n\n  ```\n- b\n", "c\n", "```\nd\n```\n"})
+    );
   }
 
   void blocks() {
@@ -112,6 +117,14 @@ namespace {
         raw.blocks.size() == 2 && raw.blocks[0].kind == md::BlockKind::Raw && raw.blocks[0].text == "a <span>x</span>"
     );
     TEST_CHECK(raw.blocks[1].kind == md::BlockKind::Raw && raw.blocks[1].chunk == 1);
+    // md4c 0.5.3 ends this item at the blank line, as the heading's text starts at byte 4; Markdown keeps `b` in it.
+    for (const auto* markdown : {"- # a\n\n  b\n", "1. #\n\n   1. b\n"}) {
+      const auto item = md::parse(markdown).blocks;
+      TEST_CHECK(item.size() == 2 && item[1].text == "b" && !item[1].path.empty());
+    }
+    // A task's box stays on its item when a quote opens the rest of the item.
+    const auto task = md::parse("- [ ]\n\n  > -\n  > - x\n").blocks;
+    TEST_CHECK(task.size() == 3 && task[0].task && task[0].path.size() == 1 && !task[1].task && task[2].text == "x");
   }
 
   // What the editor writes for blocks it changed reads back as the same blocks.

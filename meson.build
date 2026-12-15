@@ -262,6 +262,7 @@ if md4c.found()
   markdown_lib = static_library('luciole-markdown',
     files(
       'src/markdown/document.cpp',
+      'src/markdown/editor.cpp',
       'src/markdown/inline_text.cpp',
       'src/markdown/writer.cpp',
     ),

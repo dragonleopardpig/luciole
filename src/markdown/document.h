@@ -89,6 +89,20 @@ namespace luciole::markdown {
   std::string serialize(const Document& document);
   // The Markdown of blocks written together, as the editor writes a changed chunk. No final line break.
   std::string serializeBlocks(std::span<const Block> blocks);
+  // How many of the containers around `next` are those around `previous`, the block before it: their paths'
+  // common start, except that a block starting an item is in none of the containers inside the item before.
+  std::size_t sharedContainers(const Block& previous, const Block& next);
+  // A paragraph Markdown writes as nothing: only whitespace and line breaks, no code, math or image.
+  bool blankParagraph(const Block& block);
+  // Markdown has no empty paragraph: the writer leaves out a blank one that starts no item.
+  bool leftOut(const Block& block);
+  // Whether `next` is the first content inside the empty item `previous` opens: an item opening with an empty
+  // line ends at the first blank line, so none may come between them.
+  bool opensEmptyItem(const Block& previous, const Block& next);
+  // Whether Markdown needs a blank line between these neighbours however tight their list is.
+  bool needsBlankLine(const Block& previous, const Block& next);
+  // The index in the block's path of its deepest list, the one whose item it starts or continues; -1 outside lists.
+  int itemDepth(const Block& block);
   // Blocks of a Markdown fragment parsed on its own: what serializeBlocks must give back.
   std::vector<Block> parseBlocks(std::string_view markdown);
 } // namespace luciole::markdown

@@ -7,24 +7,6 @@ namespace luciole::markdown {
   namespace {
     bool list(const Container& container) { return container.kind != Container::Kind::Quote; }
 
-    std::size_t sharedDepth(const std::vector<Container>& left, const std::vector<Container>& right) {
-      std::size_t depth = 0;
-      while (depth < left.size() && depth < right.size() && left[depth] == right[depth]) {
-        ++depth;
-      }
-      return depth;
-    }
-
-    // The deepest list in the path: the one whose item the block starts or continues.
-    int itemDepth(const Block& block) {
-      for (auto depth = static_cast<int>(block.path.size()) - 1; depth >= 0; --depth) {
-        if (list(block.path[static_cast<std::size_t>(depth)])) {
-          return depth;
-        }
-      }
-      return -1;
-    }
-
     std::string marker(const Container& container, int number) {
       return container.kind == Container::Kind::Bullet ? std::string(1, container.marker)
                                                        : std::to_string(number) + container.marker;
@@ -64,14 +46,14 @@ namespace luciole::markdown {
       std::string out;
 
       void add(const Block& block) {
-        if (skipped(block)) {
+        if (leftOut(block)) {
           return;
         }
         number(block);
         if (m_previous != nullptr) {
           out += '\n';
           if (blankBetween(*m_previous, block)) {
-            auto blank = prefix(block, sharedDepth(m_previous->path, block.path), false);
+            auto blank = prefix(block, sharedContainers(*m_previous, block), false);
             trimRight(blank);
             out += blank;
             out += '\n';
@@ -86,13 +68,8 @@ namespace luciole::markdown {
       // Per path depth: the number of the current item of an ordered list there.
       std::vector<int> m_numbers;
 
-      // Markdown has no empty paragraph; an empty list item is one.
-      static bool skipped(const Block& block) {
-        return block.kind == BlockKind::Paragraph && block.text.empty() && (block.continues || itemDepth(block) < 0);
-      }
-
       void number(const Block& block) {
-        const auto shared = m_previous != nullptr ? sharedDepth(m_previous->path, block.path) : 0;
+        const auto shared = m_previous != nullptr ? sharedContainers(*m_previous, block) : 0;
         m_numbers.resize(block.path.size());
         for (auto depth = shared; depth < block.path.size(); ++depth) {
           m_numbers[depth] = block.path[depth].start - 1;
@@ -126,28 +103,16 @@ namespace luciole::markdown {
       }
 
       bool blankBetween(const Block& previous, const Block& next) const {
-        if (previous.kind == BlockKind::Raw
-            || next.kind == BlockKind::Raw
-            || next.kind == BlockKind::Rule
-            || (next.continues && next.kind == BlockKind::Paragraph)) {
+        if (opensEmptyItem(previous, next)) {
+          return false;
+        }
+        if (needsBlankLine(previous, next)) {
           return true;
         }
-        const auto shared = sharedDepth(previous.path, next.path);
-        int deepest = -1;
-        for (std::size_t depth = 0; depth < shared; ++depth) {
-          if (list(previous.path[depth])) {
-            deepest = static_cast<int>(depth);
-          }
-        }
-        if (deepest < 0) {
-          return true;
-        }
-        const auto loose = [&](const std::vector<Container>& path) {
-          return std::ranges::any_of(path.begin() + deepest, path.end(), [](const Container& container) {
-            return list(container) && !container.tight;
-          });
-        };
-        return loose(previous.path) || loose(next.path);
+        // Only the deepest container holding both says how they are spaced: a loose list nested in a tight item
+        // leaves the outer list tight, and a quote is spaced like the document.
+        const auto shared = sharedContainers(previous, next);
+        return shared == 0 || !list(previous.path[shared - 1]) || !previous.path[shared - 1].tight;
       }
 
       void write(const Block& block) {
@@ -165,7 +130,8 @@ namespace luciole::markdown {
           code(block, continuation);
           break;
         case BlockKind::Rule:
-          out += "---";
+          // `- ---` would read as a rule outside the list.
+          out += itemDepth(block) >= 0 && !block.continues ? "***" : "---";
           break;
         case BlockKind::Raw:
           lines(block.text, continuation);
@@ -175,7 +141,6 @@ namespace luciole::markdown {
       }
 
       void heading(const Block& block) {
-        out.append(static_cast<std::size_t>(std::clamp(block.level, 1, 6)), '#');
         auto text = block.text;
         auto spans = block.spans;
         for (auto& c : text) {
@@ -186,6 +151,7 @@ namespace luciole::markdown {
           insertText(text, spans, at, " ", {});
         }
         auto written = inlineMarkdown(text, spans, {});
+        out.append(static_cast<std::size_t>(std::clamp(block.level, 1, 6)), '#');
         // A `#` ending the text would read as the heading's closing marks.
         if (written.ends_with('#')) {
           std::size_t slashes = 0;
@@ -296,6 +262,97 @@ namespace luciole::markdown {
       }
     };
   } // namespace
+
+  bool needsBlankLine(const Block& previous, const Block& next) {
+    if (previous.kind == BlockKind::Raw
+        || next.kind == BlockKind::Raw
+        || next.kind == BlockKind::Rule
+        || (next.continues && next.kind == BlockKind::Paragraph)) {
+      return true;
+    }
+    // An empty task box with more of its item under it: md4c sees no box over a quote or code block, and a
+    // paragraph would join the box's. A list right in the item reads fine.
+    if (previous.task && blankParagraph(previous)) {
+      const auto at = static_cast<std::size_t>(itemDepth(previous));
+      const bool inside =
+          sharedContainers(previous, next) > at && (next.continues || itemDepth(next) > static_cast<int>(at));
+      if (inside && (next.path.size() <= at + 1 || !list(next.path[at + 1]))) {
+        return true;
+      }
+    }
+    // md4c sees no task box right after a quote in the item before it.
+    if (next.task) {
+      const auto shared = sharedContainers(previous, next);
+      if (static_cast<int>(shared) > itemDepth(next)
+          && std::any_of(
+              previous.path.begin() + static_cast<long>(shared), previous.path.end(),
+              [](const Container& container) { return container.kind == Container::Kind::Quote; }
+          )) {
+        return true;
+      }
+    }
+    // A list starting right under a paragraph's line must be one that can break into the paragraph: an empty
+    // first item would be a setext underline, a number other than 1 more of the paragraph.
+    const auto depth = itemDepth(next);
+    if (depth < 0 || next.continues || previous.kind != BlockKind::Paragraph) {
+      return false;
+    }
+    const auto at = static_cast<std::size_t>(depth);
+    const bool starts = sharedContainers(previous, next) <= at;
+    const auto& container = next.path[at];
+    // A task's box is content: `- [ ]` is no empty item.
+    const bool empty = blankParagraph(next) && !next.task;
+    return starts && (empty || (container.kind == Container::Kind::Ordered && container.start != 1));
+  }
+
+  bool blankParagraph(const Block& block) {
+    if (block.kind != BlockKind::Paragraph
+        || std::ranges::any_of(block.spans, [](const Span& span) { return atomic(span.style); })) {
+      return false;
+    }
+    for (std::size_t at = 0; at < block.text.size();) {
+      if (std::string_view(block.text).substr(at).starts_with(kLineBreak)) {
+        at += kLineBreak.size();
+      } else if (block.text[at] == ' ' || block.text[at] == '\t' || block.text[at] == '\n') {
+        ++at;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool leftOut(const Block& block) { return blankParagraph(block) && (block.continues || itemDepth(block) < 0); }
+
+  bool opensEmptyItem(const Block& previous, const Block& next) {
+    const auto depth = itemDepth(previous);
+    if (depth < 0 || previous.continues || previous.task || !blankParagraph(previous)) {
+      return false;
+    }
+    return sharedContainers(previous, next) > static_cast<std::size_t>(depth)
+        && (next.continues || itemDepth(next) > depth);
+  }
+
+  std::size_t sharedContainers(const Block& previous, const Block& next) {
+    std::size_t shared = 0;
+    while (shared < previous.path.size() && shared < next.path.size() && previous.path[shared] == next.path[shared]) {
+      ++shared;
+    }
+    // A block starting an item is in none of the containers inside the item before.
+    if (const auto depth = itemDepth(next); depth >= 0 && !next.continues) {
+      shared = std::min(shared, static_cast<std::size_t>(depth) + 1);
+    }
+    return shared;
+  }
+
+  int itemDepth(const Block& block) {
+    for (auto depth = static_cast<int>(block.path.size()) - 1; depth >= 0; --depth) {
+      if (list(block.path[static_cast<std::size_t>(depth)])) {
+        return depth;
+      }
+    }
+    return -1;
+  }
 
   std::string serializeBlocks(std::span<const Block> blocks) {
     Writer writer;

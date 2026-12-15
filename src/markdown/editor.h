@@ -1,0 +1,154 @@
+#pragma once
+
+#include "markdown/document.h"
+
+#include <compare>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// The edits the visual Markdown editor makes: typing, line and block breaks, styles on a selection, block kinds,
+// lists, quotes and undo. It knows nothing of the screen; positions are byte offsets in a block's text, and the
+// view hands in the character steps it lays out (backspace(from), deleteForward(to)).
+namespace luciole::markdown {
+  struct Position {
+    std::size_t block = 0;
+    std::size_t offset = 0;
+    auto operator<=>(const Position&) const = default;
+  };
+
+  struct Selection {
+    Position anchor;
+    Position caret;
+    [[nodiscard]] Position begin() const { return std::min(anchor, caret); }
+    [[nodiscard]] Position end() const { return std::max(anchor, caret); }
+    [[nodiscard]] bool empty() const { return anchor == caret; }
+    bool operator==(const Selection&) const = default;
+  };
+
+  // Paragraphs and headings carry styles; code blocks and kept source are plain text; a rule holds none.
+  bool styledBlock(BlockKind kind);
+
+  // Per block, the number an ordered list shows on the item it starts; 0 for every other block.
+  std::vector<int> itemNumbers(const std::vector<Block>& blocks);
+
+  class Editor {
+  public:
+    explicit Editor(Document document);
+
+    [[nodiscard]] const std::vector<Block>& blocks() const { return m_document.blocks; }
+    [[nodiscard]] const Selection& selection() const { return m_selection; }
+    [[nodiscard]] const Block& caretBlock() const { return m_document.blocks[m_selection.caret.block]; }
+    // Changed since it was loaded or last saved; undoing back to that point clears it.
+    [[nodiscard]] bool modified() const { return m_revision != m_savedRevision; }
+    // Bumps on every change, including undo, so a view can tell when to redraw.
+    [[nodiscard]] std::uint64_t revision() const { return m_revision; }
+    [[nodiscard]] std::string markdown() const { return serialize(m_document); }
+    void markSaved() { m_savedRevision = m_revision; }
+
+    // Moves the selection; styles chosen for the next typing are dropped.
+    void select(Selection selection);
+    void select(Position caret) { select({caret, caret}); }
+    void selectAll();
+
+    // Replaces the selection with `text`; its line breaks start new paragraphs (new lines in code).
+    void type(std::string_view text);
+    // Enter: splits the block, or leaves an empty list item or quote.
+    void enter();
+    // Shift+Enter: a line break inside the paragraph.
+    void lineBreak();
+    // Backspace: removes the selection, else [from, caret) in the caret's block; at a block's start it drops a
+    // heading or code block to a paragraph, a task's box, the list item or quote around it, or joins it to the block
+    // before.
+    void backspace(std::size_t from);
+    // Delete: removes the selection, else [caret, to); at a block's end it joins the next block on.
+    void deleteForward(std::size_t to);
+    void eraseSelection();
+
+    // Whether the whole selection has the style; with no selection, whether typing would get it.
+    [[nodiscard]] bool active(Style style) const;
+    // Sets or clears the style on the selection; with no selection, on what is typed next.
+    void toggle(Style style);
+    // The target of the link at the selection's start.
+    [[nodiscard]] std::optional<std::string> link() const;
+    // Links the selection to `target`; an empty target removes the link. With no selection it changes the link at
+    // the caret, or inserts the target as linked text.
+    void setLink(const std::string& target);
+
+    // Level 1-6 turns the selected blocks into headings, 0 into paragraphs; choosing the level they all have
+    // already turns them back into paragraphs.
+    void setHeading(int level);
+    void toggleCodeBlock();
+    void toggleList(Container::Kind kind);
+    void toggleTask();
+    void setChecked(std::size_t block, bool checked);
+    void toggleQuote();
+    // Tab and Shift+Tab on list items; false when no selected block is a list item.
+    bool indent();
+    bool outdent();
+    void insertRule();
+
+    bool undo();
+    bool redo();
+    [[nodiscard]] bool canUndo() const { return !m_undo.empty(); }
+    [[nodiscard]] bool canRedo() const { return !m_redo.empty(); }
+
+    // The selection as Markdown (plain text inside code). Pasting that same text back keeps its styles and blocks;
+    // other pasted text goes in as typed.
+    std::string copy();
+    void paste(std::string_view text);
+
+  private:
+    enum class EditKind : std::uint8_t { Typing, Deleting, Other };
+    struct Snapshot {
+      std::vector<Block> blocks;
+      std::vector<bool> dirty;
+      Selection selection;
+      std::uint64_t revision = 0;
+    };
+    struct Clip {
+      std::string markdown;
+      std::vector<Block> blocks;
+    };
+
+    [[nodiscard]] Snapshot snapshot() const;
+    void restore(const Snapshot& state);
+    // Saves the state to undo, unless this edit continues the last one of its kind at the same caret.
+    void record(EditKind kind);
+    // Tidies lists and rewritten chunks after an edit.
+    void settle();
+    // Sets each edited list tight or loose as Markdown will read it back.
+    void fixTightness();
+    // Marks the blocks of a list or quote edited when some of them are, so the writer writes them together.
+    void writeTogether();
+    void touch(std::size_t block);
+    void insertBlock(std::size_t at, Block block, std::size_t chunkFrom);
+    [[nodiscard]] Position clamp(Position position) const;
+    // The blocks the selection covers; a selection ending at a block's start leaves that block out.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> selectedBlocks() const;
+    // The bytes of block `index` inside the selection.
+    [[nodiscard]] std::pair<std::size_t, std::size_t> rangeIn(std::size_t index) const;
+
+    void eraseRange(Position begin, Position end);
+    void insertPlain(std::string_view text);
+    void insertStyled(std::string_view text);
+    void split();
+    void liftItem(std::size_t first, std::size_t depth, bool asItem);
+    void insertFragment(const std::vector<Block>& fragment);
+
+    Document m_document;
+    Selection m_selection;
+    std::vector<Style> m_typingOn;
+    std::vector<Style> m_typingOff;
+    std::vector<Snapshot> m_undo;
+    std::vector<Snapshot> m_redo;
+    EditKind m_lastKind = EditKind::Other;
+    Position m_lastCaret;
+    std::uint64_t m_revision = 0;
+    std::uint64_t m_savedRevision = 0;
+    std::uint64_t m_nextRevision = 0;
+    std::optional<Clip> m_clip;
+  };
+} // namespace luciole::markdown
