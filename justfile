@@ -76,7 +76,16 @@ pointer-test: (build "debug")
     wayland-scanner private-code "$xml" "$out/wlr-virtual-pointer-unstable-v1-protocol.c"
     cc -O2 -Wall -I"$out" -o "$out/virtual-pointer" tests/virtual_pointer.c "$out/wlr-virtual-pointer-unstable-v1-protocol.c" \
         $(pkg-config --cflags --libs wayland-client)
-    PATH="$sway/bin:$PATH" dbus-run-session -- tests/pointer_integration.sh build-debug/luciole "$out/virtual-pointer"
+    # The keyboard and input method come from wlroots' own protocols.
+    wlroots="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#wlroots.src)/protocol"
+    for name in input-method-unstable-v2 virtual-keyboard-unstable-v1; do
+        wayland-scanner client-header "$wlroots/$name.xml" "$out/$name-client-protocol.h"
+        wayland-scanner private-code "$wlroots/$name.xml" "$out/$name-protocol.c"
+    done
+    cc -O2 -Wall -I"$out" -o "$out/virtual-input" tests/virtual_input.c "$out/input-method-unstable-v2-protocol.c" \
+        "$out/virtual-keyboard-unstable-v1-protocol.c" $(pkg-config --cflags --libs wayland-client xkbcommon)
+    PATH="$sway/bin:$PATH" dbus-run-session -- tests/pointer_integration.sh build-debug/luciole "$out/virtual-pointer" \
+        "$out/virtual-input"
 
 [arg("m", pattern="debug|release|asan")]
 install m:

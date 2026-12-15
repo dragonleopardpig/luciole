@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Presses real pointer buttons on Luciole in a private headless sway, as a user does: the preview's Markdown editor
-# buttons, the formatted editor's toolbar, and Column view's side-column clicks. Run through `just pointer-test`,
-# which provides sway and the pointer.
+# buttons, the formatted editor's toolbar, and Column view's side-column clicks. Keys come from a virtual keyboard
+# and text from an input method, composing first and then committed. Run through `just pointer-test`, which
+# provides sway, the pointer and the keyboard with its input method.
 # Each case gets its own sway, private XDG folders and fake desktop apps that log the files they are given.
 # The coordinates are for the 1600x1000 output below with the default layout.
 set -euo pipefail
 luciole=$(realpath "${1:?Pass the luciole executable}")
 pointer=$(realpath "${2:?Pass the virtual-pointer executable}")
+input=$(realpath "${3:?Pass the virtual-input executable}")
 root=$(mktemp -d)
 failures=0
 sway_pid=
@@ -14,6 +16,7 @@ app_pid=
 
 stop_case() {
   exec 3>&-
+  exec 4>&-
   [[ -n $app_pid ]] && kill "$app_pid" 2>/dev/null && wait "$app_pid" 2>/dev/null || true
   [[ -n $sway_pid ]] && kill "$sway_pid" 2>/dev/null && wait "$sway_pid" 2>/dev/null || true
   app_pid=
@@ -68,8 +71,9 @@ start_case() {
     sleep 0.1
   done
   export WAYLAND_DISPLAY SWAYSOCK
-  # The pointer is plugged in before the app starts, so the app binds it at once.
+  # The pointer and the keyboard are plugged in before the app starts, so the app binds them at once.
   exec 3> >("$pointer" > "$case/pointer.log" 2>&1)
+  exec 4> >("$input" > "$case/input.log" 2>&1)
   sleep 0.5
   "$luciole" "${open:-$case/docs}" > "$case/luciole.log" 2>&1 &
   app_pid=$!
@@ -102,6 +106,18 @@ double_click() {
   echo release >&3
   sleep 0.15
 }
+# send <command>: a key (`key ctrl+s`) or input method text (`preedit ni`, `commit 你`) for the focused field. The
+# keyboard answers each command once the compositor has seen it; the next click must not overtake it.
+send() {
+  local before
+  before=$(wc -l < "$case/input.log")
+  echo "$1" >&4
+  for _ in $(seq 50); do
+    (($(wc -l < "$case/input.log") > before)) && break
+    sleep 0.1
+  done
+  sleep 0.1
+}
 check() {
   if eval "$2"; then
     echo "ok: $1"
@@ -124,7 +140,8 @@ check "Edit in MarkText opens the selected file in MarkText" \
 stop_case
 
 # Edit formatted edits the Markdown as it reads, in the pane: a double click picks a word, Bold makes it bold and
-# Save writes the Markdown. The pane's toolbar starts with Undo at x=1168; Bold is at x=1236 and Save at the foot.
+# Save writes the Markdown. The pane's toolbar starts with Undo at x=1168 in three rows; Bold is at x=1236, Table
+# at (1360, 226), the table's tools in the third row at y=262, the first paragraph at y=344 and Save at the foot.
 new_case formatted
 printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
 start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
@@ -132,12 +149,69 @@ click 400 165
 sleep 1
 click 1504 120
 sleep 1.5
-double_click 1180 308
+double_click 1180 344
 click 1236 190
 click 1558 969
 sleep 1.5
 check "Edit formatted: a double-clicked word, Bold, then Save writes it bold" \
   '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\n**First** paragraph.")" ]]'
+stop_case
+
+# A table made with the Table button, filled by typing and Tab, its Qty column aligned right with its button and
+# its empty third column deleted with another; the input method composes the last cell. Ctrl+S saves.
+new_case formatted-table
+printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
+start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
+click 400 165
+sleep 1
+click 1504 120
+sleep 1.5
+click 1450 344
+click 1360 226
+send "commit Name"
+send "key Tab"
+send "commit Qty"
+send "key Tab"
+send "key Tab"
+send "commit Pears"
+send "key Tab"
+send "preedit shi er"
+send "commit 十二"
+click 1332 262
+send "key Tab"
+click 1200 262
+send "key ctrl+s"
+sleep 1.5
+check "Edit formatted: Table, typing, Tab, Align right and Delete the column write a Markdown table" \
+  '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\nFirst paragraph.\n\n| Name  |  Qty |\n| ----- | ---: |\n| Pears | 十二 |\n|       |      |")" ]]'
+check "the input method's text reached the table" '! grep -q inactive "$case/input.log"'
+stop_case
+
+# The quick preview's own Edit formatted: the same editor in the popup, with Bold, typed text and Save there.
+# Its menu item Preview is at (455, 268), the popup's Edit formatted at (932, 218), Bold at (456, 302), the first
+# paragraph at y=424 and Save at (1198, 768).
+new_case quick-formatted
+printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
+start_case '[browser]\nshow_preview = false\nview_mode = "list"\n'
+move 400 165
+echo rpress >&3
+sleep 0.08
+echo rrelease >&3
+sleep 0.8
+click 455 268
+sleep 1.5
+click 932 218
+sleep 1.5
+double_click 397 424
+click 456 302
+click 700 424
+send "commit  again"
+send "preedit ni"
+send "commit 你"
+click 1198 768
+sleep 1.5
+check "quick preview Edit formatted: Bold, typed and composed text, then Save" \
+  '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\n**First** paragraph. again你")" ]]'
 stop_case
 
 # Column view of docs/mid: the parent column lists mid, other.txt and top.txt, whose row is at y=184.
