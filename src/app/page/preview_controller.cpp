@@ -4,6 +4,9 @@
 #include "app/page/application_chooser_controller.h"
 #include "app/page/page_context.h"
 #include "app/page/scratchpad_controller.h"
+#ifdef LUCIOLE_EMBEDDED_VIDEO
+#include "app/page/video_preview.h"
+#endif
 #include "browser/browser_controller.h"
 #include "config/settings.h"
 #include "core/deferred_call.h"
@@ -317,6 +320,23 @@ bool PreviewController::quickPreviewKey(const KeyboardEvent& event) {
   return false;
 }
 
+bool PreviewController::videoFullscreen() const {
+#ifdef LUCIOLE_EMBEDDED_VIDEO
+  return m_video && m_video->fullscreen();
+#else
+  return false;
+#endif
+}
+
+bool PreviewController::videoKey(const KeyboardEvent& event) {
+#ifdef LUCIOLE_EMBEDDED_VIDEO
+  return m_video && m_video->keyboard(event);
+#else
+  (void)event;
+  return false;
+#endif
+}
+
 void PreviewController::layoutPane(bool show) {
   auto& surface = m_page.surface();
   const bool editing = m_sourceEditor.layout(show ? m_bounds : std::nullopt);
@@ -343,13 +363,34 @@ void PreviewController::layoutPane(bool show) {
       m_view->clear(surface.renderTarget().renderer());
     }
     m_view->arrangeFilling(surface.renderTarget().renderer(), *m_bounds);
+#ifdef LUCIOLE_EMBEDDED_VIDEO
+    const auto& entry = snapshot.entry;
+    const auto path = !m_quickPreview
+            && entry
+            && entry->type == luciole::FileType::Regular
+            && entry->contentType
+            && entry->contentType->starts_with("video/")
+        ? entry->location().nativePath()
+        : std::nullopt;
+    if (!path) {
+      stopVideo();
+    } else {
+      if (!m_video || m_video->path() != *path) {
+        stopVideo();
+        m_video = std::make_shared<VideoPreview>(m_page, m_renderer, m_view->stage(), *path);
+      }
+      m_video->layout();
+    }
+#endif
   } else if (m_view) {
+    stopVideo();
     m_view->setVisible(false);
     m_view->clear(surface.renderTarget().renderer());
   }
 }
 
 void PreviewController::hidePane() {
+  stopVideo();
   m_preview.clear();
   m_sourceEditor.layout(std::nullopt);
   if (m_view) {

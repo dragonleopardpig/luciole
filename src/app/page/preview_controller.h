@@ -20,6 +20,7 @@ class FilePreviewView;
 class PageContext;
 class RenderContext;
 class ScratchpadController;
+class VideoPreview;
 
 // File preview: the preview pane beside the file list and the quick preview dialog.
 class PreviewController {
@@ -48,6 +49,9 @@ public:
   void layoutPane(bool show);
   // BrowserPage::deactivate(): hides the pane and clears its image.
   void hidePane();
+  void stopVideo() { m_video.reset(); }
+  bool videoFullscreen() const;
+  bool videoKey(const KeyboardEvent& event);
   // Dialog frame hook, before the dialog measures itself: sizes and syncs the quick preview.
   void layoutQuickPreview();
 
@@ -78,6 +82,7 @@ private:
   SourceEditorController m_sourceEditor;
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
+  std::shared_ptr<VideoPreview> m_video;
   bool m_expandQuickPreview = false;
   int m_sideTextZoom = 100, m_quickTextZoom = 100;
   int m_sideImageZoom = 100, m_quickImageZoom = 100;

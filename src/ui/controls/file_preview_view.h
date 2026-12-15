@@ -32,6 +32,7 @@ public:
   // The docked pane's arrange: after laying out, the stage takes the height left under the facts (never less than
   // the size sync() gave it), so the preview reaches the bottom of the pane like HyprFM's preview column.
   void arrangeFilling(Renderer& renderer, const LayoutRect& rect);
+  Node& stage() { return *m_stage; }
   // False while the image row is hidden (no selection, or a text preview); only then may its texture be released.
   [[nodiscard]] bool showsImage() const;
   void clear(Renderer& renderer);

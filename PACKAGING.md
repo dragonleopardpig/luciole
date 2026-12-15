@@ -80,6 +80,7 @@ These are pkg-config modules or header paths. Install the corresponding developm
 | `cairo`, `cairo-ft` | Cairo with FreeType integration |
 | `pango`, `pangocairo`, `pangoft2` | Pango 1.50+ |
 | `harfbuzz`, `xkbcommon` | Text shaping and keyboard input |
+| `mpv` | Optional libmpv client API 2.0+ with OpenGL ES rendering for video playback in the preview pane. Use `-Dembedded_video=enabled` to require it or `disabled` for thumbnail previews only. |
 | `gdk-pixbuf-2.0` | 2.42+; a Glycin-enabled 2.44+ build is recommended |
 | `librsvg-2.0`, `libpng` | SVG and PNG libraries |
 | `libarchive`, `liblzma` | Archive libraries |

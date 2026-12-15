@@ -251,10 +251,12 @@ void ToplevelSurface::handleToplevelConfigure(
         || state == XDG_TOPLEVEL_STATE_TILED_TOP
         || state == XDG_TOPLEVEL_STATE_TILED_BOTTOM;
   });
-  if (width > 0) {
+  // Some compositors send 0x0 when leaving fullscreen. Keep the windowed
+  // size for that case, while still applying explicit configure dimensions.
+  if (!self->m_pendingFullscreen && width > 0) {
     self->m_pendingWidth = static_cast<std::uint32_t>(width);
   }
-  if (height > 0) {
+  if (!self->m_pendingFullscreen && height > 0) {
     self->m_pendingHeight = static_cast<std::uint32_t>(height);
   }
 }

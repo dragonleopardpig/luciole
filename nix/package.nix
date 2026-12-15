@@ -37,6 +37,9 @@
   stb,
   ffmpeg,
   ffmpegthumbnailer,
+  mpv-unwrapped,
+  mpvScripts,
+  makeFontsConf,
   bat,
   pandoc,
   bubblewrap,
@@ -105,6 +108,9 @@ let
       ];
   });
   svgWithGlycin = librsvg.override { gdk-pixbuf = pixbufWithGlycin; };
+  playerScripts = [ mpvScripts.uosc mpvScripts.thumbfast ];
+  scriptPath = script: "${script}/share/mpv/scripts/${script.scriptName}";
+  playerFonts = makeFontsConf { inherit (mpvScripts.uosc) fontDirectories; };
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "luciole";
@@ -168,6 +174,7 @@ stdenv.mkDerivation (finalAttrs: {
     xz
     acl
     libwebp
+    mpv-unwrapped
     pixbufWithGlycin
     svgWithGlycin
     glycin-loaders
@@ -185,12 +192,16 @@ stdenv.mkDerivation (finalAttrs: {
   mesonBuildType = "release";
   postFixup = ''
     wrapProgram "$out/bin/luciole" \
+      --set LUCIOLE_MPV_SCRIPTS "${lib.concatMapStringsSep ":" scriptPath playerScripts}" \
+      --set FONTCONFIG_FILE "${playerFonts}" \
+      ${lib.escapeShellArgs mpvScripts.uosc.extraWrapperArgs} \
       --prefix PATH : "${lib.makeBinPath [ bubblewrap ]}" \
       --suffix PATH : "${
         lib.makeBinPath [
           xdg-terminal-exec
           ffmpeg
           ffmpegthumbnailer
+          mpv-unwrapped
           bat
           pandoc
           poppler-utils
@@ -216,6 +227,7 @@ stdenv.mkDerivation (finalAttrs: {
   '';
   mesonFlags = [
     "-Dtests=disabled"
+    "-Dembedded_video=enabled"
     (lib.mesonOption "build_revision" buildRevision)
   ] ++ lib.optional (libghostty-vt != null) "-Dembedded_terminal=enabled";
   passthru.glycinLoaders = glycin-loaders;

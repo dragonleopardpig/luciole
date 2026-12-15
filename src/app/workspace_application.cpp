@@ -672,6 +672,9 @@ void WorkspaceApplication::keyboard(const KeyboardEvent& event) {
     page.keyboard(event);
     return;
   }
+  if (page.videoKey(event)) {
+    return;
+  }
   if (event.pressed && !event.preedit) {
     if (!host.chooser && luciole::keybindMatches(luciole::KeybindCommand::CloseWindow, event.sym, event.modifiers)) {
       host.surface.requestClose();
@@ -825,6 +828,10 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
   const auto& window = found->second;
   auto& active = *m_pages.at(window.active);
   const auto x = static_cast<float>(event.sx), y = static_cast<float>(event.sy);
+  if (active.videoFullscreen()) {
+    dispatch(host->dispatcher, event);
+    return;
+  }
   if (host->previewDragWidth) {
     if (event.type == PointerEvent::Type::Motion && host->previewWidthLimit > 0) {
       const auto width = static_cast<float>(host->surface.width()) - x + host->previewDragOffset;

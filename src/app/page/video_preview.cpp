@@ -1,0 +1,389 @@
+#include "app/page/video_preview.h"
+
+#include "app/page/page_context.h"
+#include "core/deferred_call.h"
+#include "core/input/key_symbols.h"
+#include "i18n/i18n.h"
+#include "platform/desktop_integration.h"
+#include "render/render_context.h"
+#include "render/scene/image_node.h"
+#include "render/scene/input_dispatcher.h"
+#include "ui/builders.h"
+#include "ui/controls/button.h"
+#include "wayland/wayland_seat.h"
+
+#include <EGL/egl.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <linux/input-event-codes.h>
+#include <mpv/client.h>
+#include <mpv/render_gl.h>
+#include <vector>
+#include <xkbcommon/xkbcommon.h>
+
+namespace {
+  constexpr float kPlaySize = 52.0F;
+
+  // libmpv can change the viewport and scissor box behind the renderer's
+  // state cache. Keep both in sync across the offscreen pass.
+  class PlayerPass {
+  public:
+    explicit PlayerPass(RenderContext& renderer) {
+      renderer.backend().setBlendMode(RenderBlendMode::Disabled);
+      renderer.backend().disableScissor();
+      glGetIntegerv(GL_VIEWPORT, m_viewport);
+      glGetIntegerv(GL_SCISSOR_BOX, m_scissor);
+    }
+    ~PlayerPass() {
+      GlesFramebuffer::bindDefault();
+      glViewport(m_viewport[0], m_viewport[1], m_viewport[2], m_viewport[3]);
+      glScissor(m_scissor[0], m_scissor[1], m_scissor[2], m_scissor[3]);
+    }
+
+  private:
+    GLint m_viewport[4]{}, m_scissor[4]{};
+  };
+
+  const char* mouseKey(std::uint32_t button) {
+    switch (button) {
+    case BTN_RIGHT:
+      return "MBTN_RIGHT";
+    case BTN_MIDDLE:
+      return "MBTN_MID";
+    default:
+      return "MBTN_LEFT";
+    }
+  }
+
+  std::string playerKey(const KeyboardEvent& event) {
+    switch (event.sym) {
+    case XKB_KEY_Escape:
+      return "ESC";
+    case XKB_KEY_space:
+      return "SPACE";
+    case XKB_KEY_Return:
+    case XKB_KEY_KP_Enter:
+      return event.modifiers & KeyMod::Shift ? "Shift+ENTER" : "ENTER";
+    case XKB_KEY_BackSpace:
+      return "BS";
+    case XKB_KEY_Delete:
+      return "DEL";
+    case XKB_KEY_Left:
+      return "LEFT";
+    case XKB_KEY_Right:
+      return "RIGHT";
+    case XKB_KEY_Up:
+      return "UP";
+    case XKB_KEY_Down:
+      return "DOWN";
+    case XKB_KEY_Home:
+      return "HOME";
+    case XKB_KEY_End:
+      return "END";
+    case XKB_KEY_Tab:
+      return "TAB";
+    default:
+      break;
+    }
+    char text[8]{};
+    if (xkb_keysym_to_utf8(event.sym, text, sizeof(text)) < 2 || static_cast<unsigned char>(text[0]) < 32) {
+      return {};
+    }
+    return (event.modifiers & KeyMod::Ctrl ? std::string("Ctrl+") : std::string()) + text;
+  }
+} // namespace
+
+VideoPreview::VideoPreview(PageContext& page, RenderContext& renderer, Node& stage, std::string path)
+    : m_page(page), m_renderer(renderer), m_stage(stage), m_path(std::move(path)) {
+  auto play = ui::button(
+      {.out = &m_play,
+       .glyph = "player-play-filled",
+       .glyphSize = 28.0F,
+       .controlHeight = kPlaySize,
+       .variant = ButtonVariant::Primary,
+       .tooltip = i18n::tr("preview.controls.play"),
+       .minWidth = kPlaySize,
+       .padding = 0.0F,
+       .onClick = [this] {
+         DeferredCall::callLater([weak = weak_from_this()] {
+           if (auto view = weak.lock()) {
+             view->start();
+           }
+         });
+       }}
+  );
+  play->setParticipatesInLayout(false);
+  play->setZIndex(1);
+  m_stage.addChild(std::move(play));
+
+  auto area = std::make_unique<InputArea>();
+  m_area = area.get();
+  area->setParticipatesInLayout(false);
+  area->setVisible(false);
+  area->setFocusable(true);
+  area->setRetainsFocusOnPointerRelease(true);
+  area->setAcceptedButtons(InputArea::buttonMask({BTN_LEFT, BTN_RIGHT, BTN_MIDDLE}));
+  area->setOnEnter([this](const auto& event) { pointer(event); });
+  area->setOnMotion([this](const auto& event) { pointer(event); });
+  area->setOnLeave([this] { send({"mouse", "-1", "-1"}); });
+  area->setOnPress([this](const auto& event) {
+    pointer(event);
+    send({event.pressed ? "keydown" : "keyup", mouseKey(event.button)});
+  });
+  area->setOnCancel([this] { send({"keyup"}); });
+  area->setOnAxisHandler([this](const auto& event) {
+    pointer(event);
+    const auto steps = event.scrollSteps();
+    for (int i = 0; i < std::abs(steps); ++i) {
+      send({"keypress", steps < 0 ? "WHEEL_UP" : "WHEEL_DOWN"});
+    }
+    return true;
+  });
+  auto image = std::make_unique<ImageNode>();
+  m_frame = image.get();
+  area->addChild(std::move(image));
+  area->setZIndex(2);
+  m_stage.addChild(std::move(area));
+}
+
+VideoPreview::~VideoPreview() {
+  stop();
+  m_stage.removeChild(m_play);
+  m_stage.removeChild(m_area);
+}
+
+void VideoPreview::start() {
+  if (m_player || !m_renderer.makeCurrent(m_page.surface().renderTarget())) {
+    return;
+  }
+  m_player = mpv_create();
+  if (m_player) {
+    // libmpv normally ignores the desktop player's config and keyboard bindings.
+    mpv_set_option_string(m_player, "config", "yes");
+    mpv_set_option_string(m_player, "input-default-bindings", "yes");
+    mpv_set_option_string(m_player, "input-cursor", "yes");
+    mpv_set_option_string(m_player, "vo", "libmpv");
+    mpv_set_option_string(m_player, "idle", "yes");
+    mpv_set_option_string(m_player, "keep-open", "yes");
+    mpv_set_option_string(m_player, "loop-file", "inf");
+    mpv_set_option_string(m_player, "screenshot-dir", "~~desktop/");
+    // Avoid multi-pass scaling artifacts on GLES when switching preview sizes.
+    mpv_set_option_string(m_player, "scale", "bicubic_fast");
+    mpv_set_option_string(m_player, "dscale", "bilinear");
+    mpv_set_option_string(m_player, "cscale", "bilinear");
+    if (const auto* scripts = std::getenv("LUCIOLE_MPV_SCRIPTS")) {
+      mpv_set_option_string(m_player, "scripts", scripts);
+      mpv_set_option_string(m_player, "osc", "no");
+    } else {
+      mpv_set_option_string(m_player, "osc", "yes");
+    }
+    if (mpv_initialize(m_player) >= 0) {
+      mpv_opengl_init_params gl{
+          .get_proc_address = [](void*, const char* name) { return reinterpret_cast<void*>(eglGetProcAddress(name)); },
+          .get_proc_address_ctx = nullptr
+      };
+      mpv_render_param params[] = {
+          {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(MPV_RENDER_API_TYPE_OPENGL)},
+          {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl},
+          {}
+      };
+      PlayerPass pass(m_renderer);
+      mpv_render_context_create(&m_render, m_player, params);
+    }
+  }
+  if (!m_render) {
+    stop();
+    m_page.actionError(i18n::tr("preview.error.video"));
+    return;
+  }
+  m_play->setVisible(false);
+  m_area->setVisible(true);
+  m_page.dispatcher().setFocus(m_area);
+  layout();
+  mpv_observe_property(m_player, 0, "fullscreen", MPV_FORMAT_FLAG);
+  mpv_set_wakeup_callback(m_player, wake, this);
+  mpv_render_context_set_update_callback(m_render, wake, this);
+  send({"loadfile", m_path.c_str(), "replace"});
+}
+
+void VideoPreview::stop() {
+  if (!m_player) {
+    return;
+  }
+  mpv_set_wakeup_callback(m_player, nullptr, nullptr);
+  setFullscreen(false);
+  m_frame->setTextureId({});
+  if (m_render) {
+    mpv_render_context_set_update_callback(m_render, nullptr, nullptr);
+    const bool current = m_renderer.makeCurrent(m_page.surface().renderTarget());
+    mpv_render_context_free(m_render);
+    m_render = nullptr;
+    if (current) {
+      m_buffer.destroy();
+    } else {
+      m_buffer.abandon();
+    }
+  }
+  mpv_terminate_destroy(m_player);
+  m_player = nullptr;
+  m_area->setVisible(false);
+  m_play->setVisible(true);
+  m_page.surface().requestRedraw();
+}
+
+void VideoPreview::setFullscreen(bool enabled) {
+  if (enabled == m_fullscreen) {
+    return;
+  }
+  auto& window = m_page.surface();
+  auto* parent = enabled ? m_page.sceneRoot().parent() : &m_stage;
+  if (!parent) {
+    return;
+  }
+  if (enabled) {
+    m_restoreWindow = !window.fullscreen();
+  }
+  m_fullscreen = enabled;
+  auto area = m_area->parent()->removeChild(m_area);
+  area->setZIndex(enabled ? 200 : 2);
+  parent->addChild(std::move(area));
+  m_page.dispatcher().setFocus(m_area);
+  if (m_restoreWindow && window.fullscreen() != enabled) {
+    window.toggleFullscreen();
+  }
+  window.requestLayout();
+}
+
+void VideoPreview::layout() {
+  auto& window = m_page.surface();
+  const auto width = m_fullscreen ? static_cast<float>(window.width()) : m_stage.width();
+  const auto height = m_fullscreen ? static_cast<float>(window.height()) : m_stage.height();
+  if (!m_render) {
+    m_play->arrange(
+        window.renderTarget().renderer(), {(width - kPlaySize) / 2, (height - kPlaySize) / 2, kPlaySize, kPlaySize}
+    );
+    return;
+  }
+  m_area->setSize(width, height);
+  m_frame->setSize(width, height);
+  if (std::lround(width) != m_buffer.width() || std::lround(height) != m_buffer.height()) {
+    m_resized = true;
+    wake(this);
+  }
+}
+
+void VideoPreview::send(std::initializer_list<const char*> args) {
+  if (m_player) {
+    std::vector<const char*> command(args);
+    command.push_back(nullptr);
+    mpv_command_async(m_player, 0, command.data());
+  }
+}
+
+void VideoPreview::pointer(const InputArea::PointerData& event) {
+  const auto x = std::to_string(std::lround(event.localX));
+  const auto y = std::to_string(std::lround(event.localY));
+  send({"mouse", x.c_str(), y.c_str()});
+}
+
+bool VideoPreview::keyboard(const KeyboardEvent& event) {
+  if (!m_render
+      || (!m_fullscreen && !m_area->focused())
+      || event.preedit
+      || (event.modifiers & (KeyMod::Alt | KeyMod::Super))) {
+    return false;
+  }
+  if (event.sym == XKB_KEY_F11) {
+    if (event.pressed && !event.repeat) {
+      send({"cycle", "fullscreen"});
+    }
+    return true;
+  }
+  const auto key = playerKey(event);
+  if (key.empty()) {
+    return m_fullscreen;
+  }
+  if (event.pressed) {
+    send({"keypress", key.c_str()});
+  }
+  return true;
+}
+
+// Both callbacks run on mpv threads. Coalesce work on the Wayland thread, where
+// Luciole owns the EGL context, and ignore queued updates after selection changes.
+void VideoPreview::wake(void* data) {
+  auto& view = *static_cast<VideoPreview*>(data);
+  if (!view.m_pending.exchange(true)) {
+    DeferredCall::callLater([weak = view.weak_from_this()] {
+      if (auto player = weak.lock()) {
+        player->m_pending = false;
+        player->update();
+      }
+    });
+  }
+}
+
+void VideoPreview::update() {
+  if (!m_render) {
+    return;
+  }
+  for (;;) {
+    const auto* event = mpv_wait_event(m_player, 0);
+    if (event->event_id == MPV_EVENT_NONE) {
+      break;
+    }
+    if (event->event_id == MPV_EVENT_SHUTDOWN) {
+      stop();
+      return;
+    }
+    if (event->event_id == MPV_EVENT_END_FILE) {
+      const auto* file = static_cast<mpv_event_end_file*>(event->data);
+      if (file->reason == MPV_END_FILE_REASON_ERROR) {
+        const std::string error = mpv_error_string(file->error);
+        stop();
+        m_page.actionError(error);
+        return;
+      }
+    }
+    if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+      const auto* prop = static_cast<mpv_event_property*>(event->data);
+      if (prop->format == MPV_FORMAT_FLAG) {
+        setFullscreen(*static_cast<int*>(prop->data) != 0);
+      }
+    }
+  }
+  if (m_renderer.makeCurrent(m_page.surface().renderTarget())
+      && ((mpv_render_context_update(m_render) & MPV_RENDER_UPDATE_FRAME) || m_resized)) {
+    draw();
+  }
+}
+
+void VideoPreview::draw() {
+  auto& surface = m_page.surface();
+  const int width = std::max(1L, std::lround(m_area->width()));
+  const int height = std::max(1L, std::lround(m_area->height()));
+  PlayerPass pass(m_renderer);
+  if (m_resized) {
+    m_resized = false;
+    if (!m_buffer.create(m_renderer.textureManager(), width, height)) {
+      stop();
+      m_page.actionError(i18n::tr("preview.error.video"));
+      return;
+    }
+    m_frame->setTextureId(m_buffer.colorTexture());
+  }
+  // Draw into a normal scene texture so the pane's scroll clip still applies.
+  mpv_opengl_fbo fbo{static_cast<int>(m_buffer.id()), width, height, 0};
+  int block = 0;
+  mpv_render_param params[] = {
+      {MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {}
+  };
+  if (mpv_render_context_render(m_render, params) < 0) {
+    stop();
+    m_page.actionError(i18n::tr("preview.error.video"));
+    return;
+  }
+  m_frame->markPaintDirty();
+  surface.requestRedraw();
+}

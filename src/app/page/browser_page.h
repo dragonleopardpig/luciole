@@ -202,6 +202,8 @@ public:
   // Mouse Back/Forward while an overlay covers the page: Disk Usage walks its own folder history.
   void overlayNavigate(bool back);
   bool previewVisible() const;
+  bool videoFullscreen() const { return m_previewController.videoFullscreen(); }
+  bool videoKey(const KeyboardEvent& event) { return m_previewController.videoKey(event); }
   // Column view shows the preview in its third column, as HyprFM does, instead of the window's side pane.
   bool previewInColumns() const;
   int previewWidth() const;

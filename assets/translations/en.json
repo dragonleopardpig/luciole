@@ -1525,6 +1525,7 @@
       "last-page": "Last Page",
       "next-page": "Next Page",
       "page-number": "{page} / {pages}",
+      "play": "Play in preview",
       "previous-page": "Previous Page",
       "reset-zoom": "Reset preview zoom to 100%",
       "show-rendered": "Show Rendered Preview",
@@ -1545,7 +1546,8 @@
       "unsupported": "Select a local text file under 1 MiB with a single filename."
     },
     "error": {
-      "source-changed": "The previewed item changed. Select it again."
+      "source-changed": "The previewed item changed. Select it again.",
+      "video": "Could not display the video preview. Try opening the file in your video player."
     },
     "panel": {
       "calculating": "Calculating…",

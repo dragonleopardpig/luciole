@@ -463,6 +463,10 @@ app_jobs_dep = declare_dependency(link_with: app_jobs_lib, include_directories: 
   dependencies: [browser_dep, operations_dep],
 )
 
+mpv = dependency('mpv', version: '>=2.0', required: get_option('embedded_video'))
+video_sources = mpv.found() ? files('src/app/page/video_preview.cpp') : []
+video_args = mpv.found() ? ['-DLUCIOLE_EMBEDDED_VIDEO'] : []
+
 app = executable('luciole',
   files(
     'src/app/application.cpp',
@@ -515,9 +519,10 @@ app = executable('luciole',
   completions,
   app_icon,
   terminal_sources,
+  video_sources,
   include_directories: include_directories('src', '.'),
-  cpp_args: terminal_args,
-  dependencies: [app_jobs_dep, ui_dep, clipboard_dep, platform_dep, imaging_dep, system_dep, event_loop_dep, browser_dep,
+  cpp_args: terminal_args + video_args,
+  dependencies: [mpv, app_jobs_dep, ui_dep, clipboard_dep, platform_dep, imaging_dep, system_dep, event_loop_dep, browser_dep,
     config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, wayland_client, dependency('threads')] + terminal_deps,
   install: true,
 )

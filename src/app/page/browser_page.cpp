@@ -923,6 +923,7 @@ void BrowserPage::mount(Node& host) {
 }
 
 void BrowserPage::unmount() {
+  m_previewController.stopVideo();
   m_dragDrop.unmount();
   if (m_root && m_root->parent()) {
     m_detachedRoot = m_root->parent()->removeChild(m_root);
