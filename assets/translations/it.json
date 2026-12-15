@@ -1904,10 +1904,6 @@
       "hint": "Trascina un'intestazione di colonna per spostarla",
       "label": "Ordine colonne"
     },
-    "column-width": {
-      "hint": "Larghezza preferita; le colonne ridimensionate mantengono la propria",
-      "label": "Larghezza colonna"
-    },
     "column-widths": {
       "name": "Nome (0 = auto)"
     },

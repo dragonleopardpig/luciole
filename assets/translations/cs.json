@@ -1907,10 +1907,6 @@
       "hint": "Přetažením záhlaví sloupce jej přesunete",
       "label": "Pořadí sloupců"
     },
-    "column-width": {
-      "hint": "Upřednostňovaná šířka; změněné velikosti sloupců si zachovají svou vlastní",
-      "label": "Šířka sloupce"
-    },
     "column-widths": {
       "name": "Název (0 = auto)"
     },

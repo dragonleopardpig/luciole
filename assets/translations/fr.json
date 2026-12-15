@@ -1907,10 +1907,6 @@
       "hint": "Glissez un en-tête de colonne pour le déplacer",
       "label": "Ordre des colonnes"
     },
-    "column-width": {
-      "hint": "Largeur préférée ; les colonnes redimensionnées gardent la leur",
-      "label": "Largeur de colonne"
-    },
     "column-widths": {
       "name": "Nom (0 = auto)"
     },

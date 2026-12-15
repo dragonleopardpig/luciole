@@ -1904,10 +1904,6 @@
       "hint": "Sleep een kolomkop om deze te verplaatsen",
       "label": "Kolomvolgorde"
     },
-    "column-width": {
-      "hint": "Voorkeursbreedte; aangepaste kolommen behouden hun eigen breedte",
-      "label": "Kolombreedte"
-    },
     "column-widths": {
       "name": "Naam (0 = automatisch)"
     },

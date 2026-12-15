@@ -1907,10 +1907,6 @@
       "hint": "Spaltenüberschrift ziehen, um sie zu verschieben",
       "label": "Spaltenreihenfolge"
     },
-    "column-width": {
-      "hint": "Bevorzugte Breite; angepasste Spalten behalten ihre eigene",
-      "label": "Spaltenbreite"
-    },
     "column-widths": {
       "name": "Name (0 = automatisch)"
     },

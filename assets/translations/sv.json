@@ -1907,10 +1907,6 @@
       "hint": "Dra en kolumnrubrik för att flytta den",
       "label": "Kolumnordning"
     },
-    "column-width": {
-      "hint": "Önskad bredd; manuellt ändrade kolumner behåller sin bredd",
-      "label": "Kolumnbredd"
-    },
     "column-widths": {
       "name": "Namn (0 = automatiskt)"
     },

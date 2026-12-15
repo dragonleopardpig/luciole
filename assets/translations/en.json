@@ -1997,10 +1997,6 @@
       "hint": "Drag a column header to move it",
       "label": "Column Order"
     },
-    "column-width": {
-      "hint": "Left and right columns; the middle one takes the rest",
-      "label": "Column Width"
-    },
     "column-widths": {
       "name": "Name (0 = auto)"
     },
@@ -2174,13 +2170,13 @@
     },
     "long-filenames": {
       "end": "Shorten at the End",
-    "markdown-editor": {
-      "hint": "Desktop file of the app that the preview's Edit in… button opens for Markdown files, such as marktext.desktop. Leave empty to hide the button.",
-      "label": "Markdown Editor"
-    },
       "hint": "Grid view wraps names over two lines first",
       "label": "Long Filenames",
       "middle": "Shorten in the Middle"
+    },
+    "markdown-editor": {
+      "hint": "Desktop file of the app that the preview's Edit in… button opens for Markdown files, such as marktext.desktop. Leave empty to hide the button.",
+      "label": "Markdown Editor"
     },
     "menu-icons": {
       "hint": "Action icons at the start of each row",

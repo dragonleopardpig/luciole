@@ -168,10 +168,8 @@ void StatusBarController::sync(
     role = ColorRole::Error;
   } else if (snapshot.location && snapshot.location->isComputer()) {
     needed = alwaysShow || selectedDrives > 0;
-    status = i18n::trp(
-        selectedDrives ? "computer.selected" : "computer.drives",
-        static_cast<long>(selectedDrives ? selectedDrives : drives)
-    );
+    status = selectedDrives ? i18n::trp("computer.selected", static_cast<long>(selectedDrives))
+                            : i18n::trp("computer.drives", static_cast<long>(drives));
   } else if (!m_page.browser().searchQuery().empty()) {
     status = loading                                             ? i18n::tr("status-bar.search.in-progress") + " · "
         : snapshot.status == luciole::DirectoryStatus::Cancelled ? i18n::tr("status-bar.search.stopped") + " · "

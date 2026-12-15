@@ -1904,10 +1904,6 @@
       "hint": "Arrastra un encabezado de columna para moverlo",
       "label": "Orden de columnas"
     },
-    "column-width": {
-      "hint": "Ancho preferido; las columnas redimensionadas mantienen el suyo",
-      "label": "Ancho de columna"
-    },
     "column-widths": {
       "name": "Nombre (0 = automático)"
     },

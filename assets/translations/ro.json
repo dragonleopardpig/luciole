@@ -1905,10 +1905,6 @@
       "hint": "Trage un antet de coloană pentru a-l muta",
       "label": "Ordinea coloanelor"
     },
-    "column-width": {
-      "hint": "Lățimea preferată; coloanele redimensionate își păstrează propria lățime",
-      "label": "Lățimea coloanei"
-    },
     "column-widths": {
       "name": "Nume (0 = automat)"
     },

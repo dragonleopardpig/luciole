@@ -1907,10 +1907,6 @@
       "hint": "Arraste um cabeçalho de coluna para movê-lo",
       "label": "Ordem das colunas"
     },
-    "column-width": {
-      "hint": "Largura preferida; colunas redimensionadas mantém suas próprias",
-      "label": "Largura da coluna"
-    },
     "column-widths": {
       "name": "Nome (0 = automático)"
     },
