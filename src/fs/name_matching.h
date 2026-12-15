@@ -59,9 +59,17 @@ namespace luciole {
       const char* const end = start + name.size();
       for (const char* p = start; p < end;) {
         const char* const character = p;
+        gunichar base = g_utf8_get_char(p);
         p = g_utf8_next_char(p);
-        while (p < end && g_unichar_ismark(g_utf8_get_char(p))) {
-          p = g_utf8_next_char(p);
+        // A character runs on through its combining marks and through what composes with it: decomposed Hangul
+        // (common in names made on macOS) folds to whole syllables, which one jamo alone never matches.
+        for (gunichar joined = 0; p < end; p = g_utf8_next_char(p)) {
+          const gunichar next = g_utf8_get_char(p);
+          if (g_unichar_compose(base, next, &joined)) {
+            base = joined;
+          } else if (!g_unichar_ismark(next)) {
+            break;
+          }
         }
         const auto part = foldedDisplayText(std::string(character, p));
         folded += part;
@@ -94,7 +102,8 @@ namespace luciole {
     std::size_t offset = 0;
     for (const auto& range : ranges) {
       append(name.substr(offset, range.begin - offset));
-      markup += color.empty() ? std::string("<b>") : "<span weight=\"bold\" foreground=\"" + std::string(color) + "\">";
+      markup +=
+          color.empty() ? std::string("<b>") : R"(<span weight="bold" foreground=")" + std::string(color) + R"(">)";
       append(name.substr(range.begin, range.end - range.begin));
       markup += color.empty() ? "</b>" : "</span>";
       offset = range.end;

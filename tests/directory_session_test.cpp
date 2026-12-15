@@ -525,6 +525,35 @@ namespace {
             "e"
         )
     );
+    // A 64 KiB read ending inside a character, as one in three ends in three-byte text, still shows the line.
+    std::string chinese;
+    for (int i = 0; i < 10000; ++i) {
+      chinese += "\xE6\x96\x87";
+    }
+    chinese += "\xE9\xA2\x84\xE7\xAE\x97";
+    for (int i = 0; i < 20000; ++i) {
+      chinese += "\xE6\x96\x87";
+    }
+    fixture.write("chinese.txt", chinese);
+    const auto cut = luciole::findTextLine((fixture.path / "chinese.txt").native(), folded("\xE9\xA2\x84\xE7\xAE\x97"));
+    TEST_CHECK(cut && cut->contains("\xE9\xA2\x84\xE7\xAE\x97") && cut->ends_with("\u2026"));
+    TEST_CHECK(cut && g_utf8_validate(cut->data(), static_cast<gssize>(cut->size()), nullptr));
+    // A Latin-1 byte in an old log shows as U+FFFD; the line around the match still shows.
+    fixture.write("latin1.log", "caf\xE9 tally line\n");
+    TEST_CHECK(
+        luciole::findTextLine((fixture.path / "latin1.log").native(), folded("tally")) == "caf\uFFFD tally line"
+    );
+    // A file listed by its name is read only so far for its line.
+    std::string late(2 * luciole::kNameMatchReadBytes, 'x');
+    late += "\nneedle\n";
+    fixture.write("late.txt", late);
+    TEST_CHECK(luciole::findTextLine((fixture.path / "late.txt").native(), folded("needle")) == "needle");
+    TEST_CHECK(!luciole::findTextLine(
+        (fixture.path / "late.txt").native(), folded("needle"), nullptr, luciole::kNameMatchReadBytes
+    ));
+    for (const auto* name : {"chinese.txt", "latin1.log", "late.txt"}) {
+      fs::remove(fixture.path / name);
+    }
     // Binary files, links, special files and very large files are not read.
     fixture.write("image.bin", std::string("PNG\0\0budget", 11));
     TEST_CHECK(!contains("image.bin", "budget"));

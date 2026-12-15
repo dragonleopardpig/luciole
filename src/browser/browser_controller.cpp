@@ -506,6 +506,12 @@ void luciole::BrowserController::setSearchContents(bool contents) {
 }
 
 void luciole::BrowserController::searchScopeChanged() {
+  // With nothing typed the listing is the same either way. A tick changes every pane in every window, so an empty one
+  // keeps its mount, the opens waiting for metadata and its Back/Forward restore; the ticks still repaint.
+  if (m_query.empty()) {
+    notify();
+    return;
+  }
   m_restoring = false;
   m_restoredViewport.reset();
   advanceContext();

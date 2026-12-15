@@ -156,6 +156,15 @@ namespace {
     browser.setSearchQuery("fil");
     pump.ready(browser);
     TEST_CHECK(!browser.searchResults() && names() == (std::vector<std::string>{"file"}));
+    // With nothing typed a tick leaves the listing alone: every pane of every window takes the setting, and one in the
+    // middle of a mount or a Back/Forward restore keeps it.
+    browser.setSearchQuery("");
+    pump.ready(browser);
+    const auto generation = browser.model().snapshot().generation;
+    browser.setSearchContents(true);
+    browser.setSearchRecursive(true);
+    TEST_CHECK(browser.searchContents() && browser.searchRecursive());
+    TEST_CHECK(browser.model().snapshot().generation == generation && !browser.searchResults());
   }
 
   void testActionContextsAndFileLinks() {

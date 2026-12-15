@@ -31,6 +31,14 @@ namespace {
     // "Café" with a combining acute (NFD) matches a typed composed "é".
     TEST_CHECK(ranges("Cafe\xCC\x81.md", "caf\xC3\xA9") == (Ranges{{0, 6}}));
     TEST_CHECK(ranges("\xC3\x89t\xC3\xA9.ods", "\xC3\xA9") == (Ranges{{0, 2}, {3, 5}}));
+    // Hangul written as separate jamo (NFD, as macOS names files) matches typed syllables, and the mark covers the
+    // jamo of each syllable.
+    TEST_CHECK(
+        ranges(
+            "\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB\xE1\x84\x80\xE1\x85\xB3\xE1\x86\xAF.txt", "\xED\x95\x9C\xEA\xB8\x80"
+        )
+        == (Ranges{{0, 18}})
+    );
     // Not UTF-8: nothing is marked rather than a broken range.
     TEST_CHECK(ranges("bad\xFF", "bad").empty());
   }

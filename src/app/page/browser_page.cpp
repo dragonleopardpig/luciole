@@ -449,7 +449,8 @@ void BrowserPage::leaveDrive(const luciole::Location& root) {
     const auto& location = controller.model().snapshot().location;
     return location
         && (inside(*location)
-            || (controller.searchResults()
+            || (controller.searchRecursive()
+                && controller.searchResults()
                 && root.uri().starts_with(location->uri() + (location->uri().ends_with('/') ? "" : "/"))));
   };
   if (affected(m_browser)
@@ -2471,7 +2472,9 @@ void BrowserPage::setSearchContents(bool contents) {
 }
 
 void BrowserPage::chooseSearchSubfolders(bool recursive) {
-  resetFileView();
+  if (!browser().searchQuery().empty()) {
+    resetFileView();
+  }
   setSearchRecursive(recursive);
   if (m_savedSettings.typingMode != luciole::TypingMode::Typeahead) {
     m_preferences.submit(
@@ -2482,7 +2485,9 @@ void BrowserPage::chooseSearchSubfolders(bool recursive) {
 }
 
 void BrowserPage::chooseSearchContents(bool contents) {
-  resetFileView();
+  if (!browser().searchQuery().empty()) {
+    resetFileView();
+  }
   setSearchContents(contents);
   m_preferences.submit({{luciole::BrowserPreference::SearchContents, contents}});
 }

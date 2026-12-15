@@ -16,7 +16,30 @@ namespace {
 
   // The snippet of the first line of `text` holding the query; `startsFile` and `endsFile` when the text begins at the
   // file's start or reaches its end.
-  std::string matchedLine(std::string_view text, std::string_view foldedQuery, bool startsFile, bool endsFile) {
+  std::string matchedLine(std::string_view raw, std::string_view foldedQuery, bool startsFile, bool endsFile) {
+    const auto continuation = [](char c) { return (static_cast<unsigned char>(c) & 0xC0U) == 0x80U; };
+    // A read starts and stops at any byte, so the text can begin or end inside a character; drop those pieces.
+    if (!startsFile) {
+      while (!raw.empty() && continuation(raw.front())) {
+        raw.remove_prefix(1);
+      }
+    }
+    if (!endsFile) {
+      std::size_t lead = raw.size();
+      while (lead > 0 && raw.size() - lead < 4 && continuation(raw[lead - 1])) {
+        --lead;
+      }
+      if (lead > 0) {
+        const auto first = static_cast<unsigned char>(raw[lead - 1]);
+        const std::size_t length = first >= 0xF0U ? 4 : first >= 0xE0U ? 3 : first >= 0xC0U ? 2 : 1;
+        if (raw.size() - (lead - 1) < length) {
+          raw = raw.substr(0, lead - 1);
+        }
+      }
+    }
+    // Anything else invalid (a Latin-1 byte in an old log) shows as U+FFFD, so the line around the match still shows.
+    const luciole::GString valid(g_utf8_make_valid(raw.data(), static_cast<gssize>(raw.size())));
+    const std::string_view text(valid.get());
     for (std::size_t start = 0; start <= text.size();) {
       auto end = text.find('\n', start);
       // A line that runs to the end of what was read may go on in the file.
@@ -83,8 +106,9 @@ bool luciole::fileContainsText(const std::string& path, std::string_view foldedQ
   return findTextLine(path, foldedQuery, cancellable).has_value();
 }
 
-std::optional<std::string>
-luciole::findTextLine(const std::string& path, std::string_view foldedQuery, GCancellable* cancellable) {
+std::optional<std::string> luciole::findTextLine(
+    const std::string& path, std::string_view foldedQuery, GCancellable* cancellable, std::uint64_t readLimit
+) {
   if (foldedQuery.empty()) {
     return std::nullopt;
   }
@@ -140,6 +164,9 @@ luciole::findTextLine(const std::string& path, std::string_view foldedQuery, GCa
       if (foldedDisplayText(clean).contains(foldedQuery)) {
         return matchedLine(text, foldedQuery, first, total >= static_cast<std::uint64_t>(status.st_size));
       }
+    }
+    if (total >= readLimit) {
+      return std::nullopt;
     }
     if (text.size() > keep) {
       text.erase(0, text.size() - keep);

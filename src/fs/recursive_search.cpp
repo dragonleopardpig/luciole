@@ -223,10 +223,11 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
   // Reads the batch's candidates off the main thread, then lists those holding the query or matching by name, and takes
   // the next batch.
   void readContents(const std::shared_ptr<Scan>& scan) {
-    std::vector<std::string> paths;
+    // A file listed by its name is read only for its line, and only so far: the batch never waits on it.
+    std::vector<std::pair<std::string, std::uint64_t>> paths;
     paths.reserve(scan->candidates.size());
     for (const auto& candidate : scan->candidates) {
-      paths.push_back(candidate.path);
+      paths.emplace_back(candidate.path, candidate.nameMatches ? kNameMatchReadBytes : kMaxContentSearchBytes);
     }
     GioPtr<GCancellable> cancellable(G_CANCELLABLE(g_object_ref(scan->cancellable.get())));
     using Lines = std::vector<std::optional<std::string>>;
@@ -234,8 +235,8 @@ struct luciole::RecursiveSearch::State : std::enable_shared_from_this<State> {
         [paths = std::move(paths), query = scan->query, cancellable = std::move(cancellable)] {
           Lines found;
           found.reserve(paths.size());
-          for (const auto& path : paths) {
-            found.push_back(findTextLine(path, query, cancellable.get()));
+          for (const auto& [path, limit] : paths) {
+            found.push_back(findTextLine(path, query, cancellable.get(), limit));
           }
           return found;
         },
