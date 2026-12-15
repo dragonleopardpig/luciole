@@ -15,6 +15,10 @@
 #include <cstring>
 #include <gio/gio.h>
 #include <limits>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace {
@@ -130,10 +134,45 @@ bool luciole::DirectoryModel::applySnapshot(
           entry.symlink || entry.type == FileType::Symlink || (!regular && entry.type != FileType::Unknown);
     }
   }
+  // A file saved by replacing it, as editors save, is listed again under a new ID at the same place: what the user
+  // held there (selected, focused, the range anchor, the scroll anchor) moves to it, so the selection and the
+  // preview stay on the file.
+  std::unordered_map<EntryId, EntryId> replaced;
+  if (sameLocation && !slots.empty() && !m_sourceSlots.empty()) {
+    std::optional<std::unordered_map<std::string, EntryId>> arrivals;
+    const auto follow = [&](EntryId id) {
+      const auto old = sourceOf(id);
+      if (!old || replaced.contains(id) || slots[sourceSlot(slots, snapshot.entries, id)] != kNoRow) {
+        return;
+      }
+      // Built once, and only when a held entry has left the listing.
+      if (!arrivals) {
+        arrivals.emplace();
+        for (std::size_t i = 0; i < count; ++i) {
+          const auto arrival = snapshot.entries.brief(i).id;
+          if (m_sourceSlots[sourceSlot(m_sourceSlots, m_snapshot.entries, arrival)] == kNoRow) {
+            arrivals->emplace(snapshot.entries.location(i).uri(), arrival);
+          }
+        }
+      }
+      if (const auto found = arrivals->find(m_snapshot.entries.location(*old).uri()); found != arrivals->end()) {
+        replaced.emplace(id, found->second);
+      }
+    };
+    for (const auto id : m_selection.selected) {
+      follow(id);
+    }
+    for (const auto* id : {&m_selection.focused, &m_selection.anchor, &m_scrollAnchor}) {
+      if (*id) {
+        follow(**id);
+      }
+    }
+  }
   std::vector<EntryId> removalOrder;
   if (sameLocation
       && snapshot.status == DirectoryStatus::Ready
       && focused
+      && !replaced.contains(*focused)
       && (slots.empty() || slots[sourceSlot(slots, snapshot.entries, *focused)] == kNoRow)) {
     if (const auto focusedRow = rowOf(*focused)) {
       // Keep the previous visible order only for an actual removal, never a filter or an incomplete scan.
@@ -152,6 +191,20 @@ bool luciole::DirectoryModel::applySnapshot(
   m_sourceSlots = std::move(slots);
   m_typeLabels = std::move(labels);
   m_snapshot = std::move(snapshot);
+  if (!replaced.empty()) {
+    std::unordered_set<EntryId> selected;
+    selected.reserve(m_selection.selected.size());
+    for (const auto id : m_selection.selected) {
+      const auto found = replaced.find(id);
+      selected.insert(found == replaced.end() ? id : found->second);
+    }
+    m_selection.selected = std::move(selected);
+    for (auto* id : {&m_selection.focused, &m_selection.anchor, &m_scrollAnchor}) {
+      if (const auto found = *id ? replaced.find(**id) : replaced.end(); found != replaced.end()) {
+        *id = found->second;
+      }
+    }
+  }
   rebuildProjection();
   if (!removalOrder.empty()) {
     const auto next = std::ranges::find_if(removalOrder, [&](EntryId id) {

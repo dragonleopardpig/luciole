@@ -1006,8 +1006,15 @@ namespace {
     model.applySnapshot(data);
     selected(model, {1});
     TEST_CHECK(model.entry(1)->name == "z-renamed" && model.scrollAnchor() == 1);
+    // A new ID at the same name is the file saved over itself: the selection and anchors stay on it.
     data.generation = 12;
     test::editEntries(data, [&](auto& entries) { entries[0] = entry(3, "z-renamed"); });
+    model.applySnapshot(data);
+    selected(model, {3});
+    TEST_CHECK(model.selection().focused == 3 && model.selection().anchor == 3 && model.scrollAnchor() == 3);
+    // Gone for good, the file passes the selection to the next one.
+    data.generation = 13;
+    test::editEntries(data, [&](auto& entries) { entries.erase(entries.begin()); });
     model.applySnapshot(data);
     selected(model, {2});
     TEST_CHECK(model.selection().focused == 2 && model.selection().anchor == 2 && !model.scrollAnchor());
@@ -1034,6 +1041,24 @@ namespace {
     auto dying = std::make_unique<DirectoryModel>();
     dying->setChangedCallback([&dying] { dying.reset(); });
     dying->applySnapshot(other);
+  }
+
+  // An editor saves by writing a new file over the old one: the listing names it again under a new ID. The user's
+  // selection, focus and range anchor stay on it, so the preview goes on showing it; a file that is gone for good
+  // still leaves them.
+  void testSelectionFollowsReplacedFile() {
+    DirectoryModel model;
+    model.applySnapshot(snapshot({entry(1, "a"), entry(2, "notes.md"), entry(3, "z")}));
+    TEST_CHECK(model.select(2) && model.select(3, SelectionMode::Toggle));
+    TEST_CHECK(model.select(2, SelectionMode::Toggle) && model.select(2, SelectionMode::Toggle));
+    selected(model, {2, 3});
+    model.applySnapshot(snapshot({entry(1, "a"), entry(7, "notes.md"), entry(3, "z")}, 2));
+    selected(model, {7, 3});
+    TEST_CHECK(model.selection().focused == 7);
+    // A replaced file the user did not hold takes nothing; another name at a new ID is a new file.
+    model.applySnapshot(snapshot({entry(8, "a"), entry(7, "notes.md"), entry(9, "other")}, 3));
+    selected(model, {7});
+    TEST_CHECK(!model.entry(1) && model.entry(8));
   }
 
   void testSelectionAfterRemoval() {
@@ -1258,6 +1283,7 @@ int main() {
     testSingleSelectionAndEntryFilter();
     testSnapshotReconciliation();
     testSelectionAfterRemoval();
+    testSelectionFollowsReplacedFile();
     testDirectoryServiceIntegration();
     std::println("directory model checks passed");
     return 0;
