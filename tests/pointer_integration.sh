@@ -187,6 +187,81 @@ check "Edit formatted: Table, typing, Tab, Align right and Delete the column wri
 check "the input method's text reached the table" '! grep -q inactive "$case/input.log"'
 stop_case
 
+# A formula set apart is drawn stacked, its fraction bar at y=352 in the middle of the pane: a click on its right
+# half puts the caret at its end and shows its TeX, Left steps into it, and the typed 0 goes into the denominator.
+new_case formatted-math
+printf '# Before\n\n$$\\frac{a+b+c}{2}$$\n\nLast.\n' > "$case/docs/notes.md"
+start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
+click 400 165
+sleep 1
+click 1504 120
+sleep 1.5
+click 1385 352
+send "key Left"
+send "commit 0"
+send "key ctrl+s"
+sleep 1.5
+check "Edit formatted: a click on a drawn fraction opens its TeX to edit" \
+  '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\n\$\$\\\\frac{a+b+c}{20}\$\$\n\nLast.")" ]]'
+stop_case
+
+# A picture dragged from the file list, its row at y=207, onto the first paragraph's end goes in as an image named
+# after its file; it is in the note's folder, so it is linked where it is. Ctrl+S saves.
+new_case formatted-drop
+printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
+python3 - "$case/docs/zebra.png" <<'PNG'
+import struct, sys, zlib
+w, h = 80, 50
+rows = b"".join(b"\x00" + bytes([200, 80, 40]) * w for _ in range(h))
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+png += chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+open(sys.argv[1], "wb").write(png)
+PNG
+start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
+click 400 165
+sleep 1
+click 1504 120
+sleep 1.5
+move 400 207
+echo press >&3
+sleep 0.1
+for i in $(seq 1 20); do
+  move $((400 + i * 45)) $((207 + i * 7))
+done
+sleep 0.3
+echo release >&3
+sleep 1.5
+send "key ctrl+s"
+sleep 1.5
+check "Edit formatted: a picture dragged from the list onto the text goes in as an image" \
+  '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\nFirst paragraph.![zebra](zebra.png)")" ]]'
+stop_case
+
+# Rows copied from a spreadsheet, cells split by tabs and one quoted with a tab inside, pasted with Ctrl+V at the
+# end of the first paragraph become a table after it. wl-copy keeps them on the clipboard until it is stopped.
+new_case formatted-paste
+printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
+start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
+click 400 165
+sleep 1
+click 1504 120
+sleep 1.5
+click 1450 344
+printf 'Fruit\tQty\nPears\t12\nFigs\t"3\t4"\n' | wl-copy --foreground &
+clip=$!
+sleep 0.8
+send "key ctrl+v"
+sleep 0.5
+send "key ctrl+s"
+sleep 1.5
+kill "$clip" 2>/dev/null || true
+wait "$clip" 2>/dev/null || true
+check "Edit formatted: spreadsheet rows pasted with Ctrl+V become a table" \
+  '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\nFirst paragraph.\n\n| Fruit | Qty |\n| ----- | --- |\n| Pears | 12  |\n| Figs  | 3 4 |")" ]]'
+stop_case
+
 # The quick preview's own Edit formatted: the same editor in the popup, with Bold, typed text and Save there.
 # Its menu item Preview is at (455, 268), the popup's Edit formatted at (932, 218), Bold at (456, 302), the first
 # paragraph at y=424 and Save at (1198, 768).

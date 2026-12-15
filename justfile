@@ -68,6 +68,8 @@ pointer-test: (build "debug")
     #!/usr/bin/env bash
     set -euo pipefail
     sway="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#sway)"
+    # wl-copy holds text on the clipboard for the paste case, as a spreadsheet does.
+    clipboard="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#wl-clipboard)"
     protocols="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#wlr-protocols)"
     xml="$protocols/share/wlr-protocols/unstable/wlr-virtual-pointer-unstable-v1.xml"
     out=build-debug/pointer-test
@@ -84,7 +86,7 @@ pointer-test: (build "debug")
     done
     cc -O2 -Wall -I"$out" -o "$out/virtual-input" tests/virtual_input.c "$out/input-method-unstable-v2-protocol.c" \
         "$out/virtual-keyboard-unstable-v1-protocol.c" $(pkg-config --cflags --libs wayland-client xkbcommon)
-    PATH="$sway/bin:$PATH" dbus-run-session -- tests/pointer_integration.sh build-debug/luciole "$out/virtual-pointer" \
+    PATH="$sway/bin:$clipboard/bin:$PATH" dbus-run-session -- tests/pointer_integration.sh build-debug/luciole "$out/virtual-pointer" \
         "$out/virtual-input"
 
 [arg("m", pattern="debug|release|asan")]
