@@ -28,9 +28,10 @@ namespace luciole::markdown {
   // How a bold, italic or strikethrough range is marked: `**`/`*`/`~~`, `__`/`_`/`~`, or `<b>`/`<i>`/`<s>`.
   enum class Delimiters : std::uint8_t { Stars, Underscores, Html };
   // Markdown for canonical inline text, with `delimiters[i]` marking `spans[i]` (Stars where it is missing).
-  // `continuation` follows each line break: the quote marks and list indents.
+  // `continuation` follows each line break: the quote marks and list indents. A table `cell` is one line: line
+  // breaks are `<br>`, and pipes are escaped everywhere.
   std::string writeInline(
       std::string_view text, const std::vector<Span>& spans, std::string_view continuation,
-      std::span<const Delimiters> delimiters
+      std::span<const Delimiters> delimiters, bool cell = false
   );
 } // namespace luciole::markdown

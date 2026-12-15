@@ -103,7 +103,13 @@ namespace luciole::markdown {
     }
 
     // A blank line before an empty item leaves its list tight; any other one between blocks of a list loosens it.
-    bool loosens(const Block& next) { return !blankParagraph(next) || !itemStart(next) || next.task; }
+    // None can come between the cells of a table.
+    bool loosens(const Block& next) {
+      if (next.kind == BlockKind::Cell && !tableStart(next)) {
+        return false;
+      }
+      return !blankParagraph(next) || !itemStart(next) || next.task;
+    }
 
     // The list a blank line between two neighbours would loosen: the deepest container both are in, when it
     // is a list; -1 for none, as a blank line in a quote loosens no list around it.
@@ -277,7 +283,9 @@ namespace luciole::markdown {
     }
   } // namespace
 
-  bool styledBlock(BlockKind kind) { return kind == BlockKind::Paragraph || kind == BlockKind::Heading; }
+  bool styledBlock(BlockKind kind) {
+    return kind == BlockKind::Paragraph || kind == BlockKind::Heading || kind == BlockKind::Cell;
+  }
 
   std::vector<int> itemNumbers(const std::vector<Block>& blocks) {
     std::vector<int> numbers(blocks.size(), 0);
@@ -367,10 +375,25 @@ namespace luciole::markdown {
   }
 
   void Editor::settle() {
+    tidyTables();
     auto& blocks = m_document.blocks;
     const auto dirty = [&](std::size_t i) { return m_document.chunks[blocks[i].chunk].dirty; };
     for (std::size_t i = 0; i < blocks.size(); ++i) {
-      if (!dirty(i)) {
+      // A block is checked when it changed or the one before it did: what it is in depends on what precedes it.
+      if (!dirty(i) && (i == 0 || !dirty(i - 1))) {
+        continue;
+      }
+      const auto before = blocks[i];
+      // A table's later cells sit where its first does.
+      if (blocks[i].kind == BlockKind::Cell
+          && !tableStart(blocks[i])
+          && i > 0
+          && blocks[i - 1].kind == BlockKind::Cell) {
+        blocks[i].path = blocks[i - 1].path;
+        blocks[i].continues = itemDepth(blocks[i]) >= 0;
+        if (blocks[i] != before) {
+          touch(i);
+        }
         continue;
       }
       // A list starts with an item: a block that would open an outer list without one leaves that list.
@@ -400,8 +423,15 @@ namespace luciole::markdown {
           || itemDepth(blocks[i]) + 1 != static_cast<int>(blocks[i].path.size())) {
         blocks[i].task = blocks[i].checked = false;
       }
-      // An empty item opens the quotes that a list in it starts in: `-` over `  > - a` reads as `- > - a`, while
-      // the quote of `- >` holds nothing and is no quote.
+      if (blocks[i] != before) {
+        touch(i);
+      }
+    }
+    // An empty item opens the quotes that a list in it starts in: `-` over `  > - a` reads as `- > - a`, while
+    // the quote of `- >` holds nothing and is no quote. Each empty item is checked once the blocks after it are
+    // settled, whether or not it changed: what it opens depends on what follows it.
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+      const auto before = blocks[i];
       if (const auto depth = itemDepth(blocks[i]);
           itemStart(blocks[i]) && !blocks[i].task && blankParagraph(blocks[i])) {
         const auto at = static_cast<std::size_t>(depth);
@@ -424,6 +454,9 @@ namespace luciole::markdown {
         } else {
           blocks[i].path.resize(at + 1);
         }
+      }
+      if (blocks[i] != before) {
+        touch(i);
       }
     }
     // An empty item's later blocks have nowhere to go in Markdown: the first of them starts the item instead.
@@ -498,11 +531,60 @@ namespace luciole::markdown {
         }
       }
     }
+    tidyTables();
     writeTogether();
     fixTightness();
     writeTogether();
     m_selection = {clamp(m_selection.anchor), clamp(m_selection.caret)};
     m_lastCaret = m_selection.caret;
+  }
+
+  void Editor::tidyTables() {
+    auto& blocks = m_document.blocks;
+    for (std::size_t i = 0; i < blocks.size();) {
+      if (blocks[i].kind != BlockKind::Cell) {
+        ++i;
+        continue;
+      }
+      auto end = i + 1;
+      while (end < blocks.size() && blocks[end].kind == BlockKind::Cell && !tableStart(blocks[end])) {
+        ++end;
+      }
+      std::size_t columns = 0;
+      while (i + columns < end && blocks[i + columns].row == 0) {
+        ++columns;
+      }
+      bool table = tableStart(blocks[i]) && columns > 0 && (end - i) % columns == 0;
+      for (auto k = i; table && k < end; ++k) {
+        table = std::cmp_equal(blocks[k].row, (k - i) / columns) && std::cmp_equal(blocks[k].column, (k - i) % columns);
+      }
+      const auto path = blocks[i].path;
+      const bool continues = blocks[i].continues;
+      const auto chunk = blocks[i].chunk;
+      for (auto k = i; k < end; ++k) {
+        auto cell = blocks[k];
+        if (table) {
+          cell.path = path;
+          cell.continues = k == i ? continues : itemDepth(cell) >= 0;
+          cell.align = blocks[i + (k - i) % columns].align;
+          cell.task = cell.checked = false;
+          cell.level = 0;
+          cell.info.clear();
+          cell.chunk = chunk;
+          std::ranges::replace(cell.text, '\n', ' ');
+        } else {
+          cell.kind = BlockKind::Paragraph;
+          cell.row = cell.column = 0;
+          cell.align = '\0';
+        }
+        if (cell != blocks[k]) {
+          touch(k);
+          blocks[k] = std::move(cell);
+          touch(k);
+        }
+      }
+      i = end;
+    }
   }
 
   void Editor::fixTightness() {
@@ -622,9 +704,16 @@ namespace luciole::markdown {
     for (auto i = begin.block; i <= end.block; ++i) {
       touch(i);
     }
+    const bool cells = std::any_of(
+        blocks.begin() + static_cast<long>(begin.block), blocks.begin() + static_cast<long>(end.block) + 1,
+        [](const Block& block) { return block.kind == BlockKind::Cell; }
+    );
     if (begin.block == end.block) {
       auto& block = blocks[begin.block];
       eraseText(block.text, block.spans, begin.offset, end.offset);
+    } else if (cells) {
+      eraseAcrossTables(begin, end);
+      return;
     } else {
       auto& first = blocks[begin.block];
       const auto& last = blocks[end.block];
@@ -645,6 +734,61 @@ namespace luciole::markdown {
       );
     }
     m_selection = {begin, begin};
+  }
+
+  void Editor::eraseAcrossTables(Position begin, Position end) {
+    auto& blocks = m_document.blocks;
+    const auto first = begin.block;
+    const auto last = end.block;
+    const auto shape = blocks[first];
+    std::vector<bool> drop(last - first + 1, false);
+    for (auto i = first; i <= last; ++i) {
+      auto& block = blocks[i];
+      const auto k = i - first;
+      if (block.kind == BlockKind::Cell) {
+        const auto table = tableAt(blocks, i);
+        const bool whole =
+            begin <= Position{table.begin, 0} && end >= Position{table.end - 1, blocks[table.end - 1].text.size()};
+        if (whole) {
+          drop[k] = true;
+        } else {
+          eraseText(block.text, block.spans, i == first ? begin.offset : 0, i == last ? end.offset : block.text.size());
+        }
+      } else if (i != first && i != last) {
+        drop[k] = true;
+      } else if (block.kind == BlockKind::Rule) {
+        // A rule the range starts on goes; one it ends on, at its start, stays.
+        drop[k] = i == first;
+      } else if (i == first) {
+        eraseText(block.text, block.spans, begin.offset, block.text.size());
+      } else {
+        eraseText(block.text, block.spans, 0, end.offset);
+      }
+    }
+    if (!drop.front()
+        && !drop.back()
+        && blocks[first].kind != BlockKind::Cell
+        && blocks[last].kind != BlockKind::Cell) {
+      append(blocks[first], blocks[last]);
+      drop.back() = true;
+    }
+    for (auto k = drop.size(); k-- > 0;) {
+      if (drop[k]) {
+        blocks.erase(blocks.begin() + static_cast<long>(first + k));
+      }
+    }
+    if (!drop.front()) {
+      m_selection = {begin, begin};
+      return;
+    }
+    // What the range started on went: the caret goes to what now stands there, or to a new line at the end.
+    if (first >= blocks.size()) {
+      Block paragraph{.path = shape.path, .continues = shape.continues};
+      paragraph.chunk = shape.chunk;
+      m_document.chunks[shape.chunk].dirty = true;
+      blocks.push_back(std::move(paragraph));
+    }
+    m_selection = {{first, 0}, {first, 0}};
   }
 
   void Editor::insertStyled(std::string_view text) {
@@ -675,6 +819,13 @@ namespace luciole::markdown {
     }
     const auto at = m_selection.caret;
     auto& block = blocks[at.block];
+    if (block.kind == BlockKind::Cell) {
+      // A table row is one line.
+      std::string line(text);
+      std::ranges::replace(line, '\n', ' ');
+      insertStyled(line);
+      return;
+    }
     if (!styledBlock(block.kind)) {
       block.text.insert(at.offset, text);
       touch(at.block);
@@ -729,9 +880,32 @@ namespace luciole::markdown {
   }
 
   void Editor::enter() {
+    auto& blocks = m_document.blocks;
+    if (m_selection.empty() && inTable()) {
+      // Enter moves down the table; in its last row it leaves the table for a line after it.
+      const auto at = m_selection.caret;
+      const auto table = tableAt(blocks, at.block);
+      const auto cell = caretBlock();
+      if (cell.row + 1 < table.rows) {
+        const auto below = at.block + static_cast<std::size_t>(table.columns);
+        select(Position{below, blocks[below].text.size()});
+        return;
+      }
+      if (table.end < blocks.size()
+          && blankParagraph(blocks[table.end])
+          && blocks[table.end].path == cell.path
+          && !itemStart(blocks[table.end])) {
+        select(Position{table.end, 0});
+        return;
+      }
+      record(EditKind::Other);
+      insertBlock(table.end, Block{.path = cell.path, .continues = itemDepth(cell) >= 0}, at.block);
+      m_selection = {{table.end, 0}, {table.end, 0}};
+      settle();
+      return;
+    }
     record(EditKind::Other);
     eraseRange(m_selection.begin(), m_selection.end());
-    auto& blocks = m_document.blocks;
     const auto at = m_selection.caret;
     auto& block = blocks[at.block];
     const bool inList = itemDepth(block) >= 0;
@@ -756,6 +930,9 @@ namespace luciole::markdown {
       insertBlock(at.block + 1, Block{.path = block.path, .continues = inList}, at.block);
       m_selection = {{at.block + 1, 0}, {at.block + 1, 0}};
       break;
+    case BlockKind::Cell:
+      // Enter over a selection in a table only removes it.
+      break;
     default:
       if (block.text.empty() && itemStart(block)) {
         liftItem(at.block, static_cast<std::size_t>(itemDepth(block)), false);
@@ -772,10 +949,13 @@ namespace luciole::markdown {
 
   void Editor::lineBreak() {
     const auto kind = caretBlock().kind;
-    if (kind == BlockKind::Paragraph) {
+    if (kind == BlockKind::Paragraph || kind == BlockKind::Cell) {
       record(EditKind::Other);
       eraseRange(m_selection.begin(), m_selection.end());
-      insertStyled(kLineBreak);
+      // Erasing a whole table can leave the caret on a rule, which holds no text.
+      if (caretBlock().kind == BlockKind::Paragraph || caretBlock().kind == BlockKind::Cell) {
+        insertStyled(kLineBreak);
+      }
       settle();
     } else if (kind == BlockKind::CodeBlock || kind == BlockKind::Raw) {
       type("\n");
@@ -807,6 +987,10 @@ namespace luciole::markdown {
       return;
     }
     auto& block = blocks[at.block];
+    if (block.kind == BlockKind::Cell) {
+      // Nothing joins at a cell's start.
+      return;
+    }
     const bool firstInContainer =
         !block.path.empty() && (at.block == 0 || !shares(blocks[at.block - 1], block, block.path.size() - 1));
     if (block.kind == BlockKind::Heading || block.kind == BlockKind::CodeBlock) {
@@ -824,6 +1008,16 @@ namespace luciole::markdown {
       record(EditKind::Other);
       block.path.pop_back();
       touch(at.block);
+    } else if (at.block > 0 && blocks[at.block - 1].kind == BlockKind::Cell) {
+      // Text after a table stays out of it; an empty line there goes, the caret into the last cell.
+      if (!blankParagraph(block)) {
+        return;
+      }
+      record(EditKind::Other);
+      touch(at.block);
+      blocks.erase(blocks.begin() + static_cast<long>(at.block));
+      const auto end = blocks[at.block - 1].text.size();
+      m_selection = {{at.block - 1, end}, {at.block - 1, end}};
     } else if (at.block > 0) {
       record(EditKind::Other);
       auto& previous = blocks[at.block - 1];
@@ -851,6 +1045,17 @@ namespace luciole::markdown {
     if (at.offset < block.text.size()) {
       record(EditKind::Deleting);
       eraseRange(at, {at.block, std::clamp(to, at.offset, block.text.size())});
+    } else if (block.kind == BlockKind::Cell) {
+      return;
+    } else if (at.block + 1 < blocks.size() && blocks[at.block + 1].kind == BlockKind::Cell) {
+      // Nothing joins onto a table; an empty line before one goes.
+      if (!blankParagraph(block)) {
+        return;
+      }
+      record(EditKind::Other);
+      touch(at.block);
+      blocks.erase(blocks.begin() + static_cast<long>(at.block));
+      m_selection = {{at.block, 0}, {at.block, 0}};
     } else if (block.kind == BlockKind::Rule && blocks.size() > 1) {
       record(EditKind::Other);
       touch(at.block);
@@ -1008,6 +1213,89 @@ namespace luciole::markdown {
     settle();
   }
 
+  std::optional<std::pair<std::size_t, std::size_t>> Editor::imageAt() const {
+    const auto begin = m_selection.begin();
+    const auto end = m_selection.end();
+    const auto& spans = m_document.blocks[begin.block].spans;
+    const auto find = [&](auto test) -> std::optional<std::pair<std::size_t, std::size_t>> {
+      for (std::size_t k = 0; k < spans.size(); ++k) {
+        if (spans[k].style == Style::Image && test(spans[k])) {
+          return std::pair{begin.block, k};
+        }
+      }
+      return std::nullopt;
+    };
+    if (!m_selection.empty()) {
+      if (begin.block != end.block) {
+        return std::nullopt;
+      }
+      return find([&](const Span& span) { return span.begin == begin.offset && span.end == end.offset; });
+    }
+    if (const auto after = find([&](const Span& span) { return span.begin == begin.offset; })) {
+      return after;
+    }
+    return find([&](const Span& span) { return span.end == begin.offset; });
+  }
+
+  std::optional<Editor::Picture> Editor::image() const {
+    const auto at = imageAt();
+    if (!at) {
+      return std::nullopt;
+    }
+    const auto& span = m_document.blocks[at->first].spans[at->second];
+    return Picture{.target = span.target, .description = span.title};
+  }
+
+  void Editor::setImage(const Picture& asked) {
+    auto& blocks = m_document.blocks;
+    // An address and a description are one line each.
+    auto picture = asked;
+    for (auto* text : {&picture.target, &picture.description}) {
+      std::ranges::replace_if(*text, [](char c) { return static_cast<unsigned char>(c) < 0x20U; }, ' ');
+    }
+    if (const auto at = imageAt()) {
+      auto& block = blocks[at->first];
+      auto& span = block.spans[at->second];
+      if (!picture.target.empty() && span.target == picture.target && span.title == picture.description) {
+        return;
+      }
+      record(EditKind::Other);
+      if (picture.target.empty()) {
+        const auto begin = span.begin;
+        eraseText(block.text, block.spans, begin, span.end);
+        m_selection = {{at->first, begin}, {at->first, begin}};
+      } else {
+        span.target = picture.target;
+        span.title = picture.description;
+      }
+      touch(at->first);
+      settle();
+      return;
+    }
+    if (picture.target.empty() || !styledBlock(blocks[m_selection.begin().block].kind)) {
+      return;
+    }
+    record(EditKind::Other);
+    eraseRange(m_selection.begin(), m_selection.end());
+    const auto at = m_selection.caret;
+    auto& block = blocks[at.block];
+    if (!styledBlock(block.kind)) {
+      settle();
+      return;
+    }
+    const auto end = at.offset + kObject.size();
+    insertText(block.text, block.spans, at.offset, kObject, {});
+    // Code and math hold no images: one around the caret stops on either side of it.
+    for (const auto style : {Style::Code, Style::Math, Style::DisplayMath}) {
+      removeStyle(block.spans, at.offset, end, style);
+    }
+    block.spans.push_back({at.offset, end, Style::Image, picture.target, picture.description});
+    normalizeSpans(block.spans);
+    touch(at.block);
+    m_selection = {{at.block, end}, {at.block, end}};
+    settle();
+  }
+
   // ── Blocks ────────────────────────────────────────────────────────────────────────────────────────────────────
 
   void Editor::setHeading(int level) {
@@ -1017,7 +1305,7 @@ namespace luciole::markdown {
     bool any = false;
     for (auto i = first; i <= last; ++i) {
       const auto kind = blocks[i].kind;
-      if (kind == BlockKind::Rule || kind == BlockKind::Raw) {
+      if (kind == BlockKind::Rule || kind == BlockKind::Raw || kind == BlockKind::Cell) {
         continue;
       }
       any = true;
@@ -1029,7 +1317,7 @@ namespace luciole::markdown {
     record(EditKind::Other);
     for (auto i = first; i <= last; ++i) {
       auto& block = blocks[i];
-      if (block.kind == BlockKind::Rule || block.kind == BlockKind::Raw) {
+      if (block.kind == BlockKind::Rule || block.kind == BlockKind::Raw || block.kind == BlockKind::Cell) {
         continue;
       }
       if (level <= 0 || all) {
@@ -1045,6 +1333,12 @@ namespace luciole::markdown {
   void Editor::toggleCodeBlock() {
     auto& blocks = m_document.blocks;
     const auto [first, last] = selectedBlocks();
+    if (std::any_of(
+            blocks.begin() + static_cast<long>(first), blocks.begin() + static_cast<long>(last) + 1,
+            [](const Block& block) { return block.kind == BlockKind::Cell; }
+        )) {
+      return;
+    }
     const bool all = std::all_of(
         blocks.begin() + static_cast<long>(first), blocks.begin() + static_cast<long>(last) + 1,
         [](const Block& block) { return block.kind == BlockKind::CodeBlock || block.kind == BlockKind::Rule; }
@@ -1111,7 +1405,7 @@ namespace luciole::markdown {
     auto& blocks = m_document.blocks;
     const auto [first, last] = selectedBlocks();
     const auto editable = [&](const Block& block) {
-      return block.kind != BlockKind::Raw && block.kind != BlockKind::Rule;
+      return block.kind != BlockKind::Raw && block.kind != BlockKind::Rule && block.kind != BlockKind::Cell;
     };
     const auto inKind = [&](const Block& block) {
       const auto depth = itemDepth(block);
@@ -1228,7 +1522,10 @@ namespace luciole::markdown {
       bool outside = false;
       for (auto i = first; i <= last; ++i) {
         outside = outside
-            || (itemDepth(blocks[i]) < 0 && blocks[i].kind != BlockKind::Raw && blocks[i].kind != BlockKind::Rule);
+            || (itemDepth(blocks[i]) < 0
+                && blocks[i].kind != BlockKind::Raw
+                && blocks[i].kind != BlockKind::Rule
+                && blocks[i].kind != BlockKind::Cell);
       }
       if (outside) {
         // Making the list records the undo step for both.
@@ -1263,7 +1560,14 @@ namespace luciole::markdown {
 
   void Editor::toggleQuote() {
     auto& blocks = m_document.blocks;
-    const auto [first, last] = selectedBlocks();
+    auto [first, last] = selectedBlocks();
+    // A table goes into a quote or out of it whole.
+    if (blocks[first].kind == BlockKind::Cell) {
+      first = tableAt(blocks, first).begin;
+    }
+    if (blocks[last].kind == BlockKind::Cell) {
+      last = tableAt(blocks, last).end - 1;
+    }
     const auto quoted = [](const Block& block) {
       return !block.path.empty() && block.path.front().kind == Container::Kind::Quote;
     };
@@ -1359,6 +1663,10 @@ namespace luciole::markdown {
   }
 
   void Editor::insertRule() {
+    if (m_document.blocks[m_selection.begin().block].kind == BlockKind::Cell
+        || m_document.blocks[m_selection.end().block].kind == BlockKind::Cell) {
+      return;
+    }
     record(EditKind::Other);
     eraseRange(m_selection.begin(), m_selection.end());
     auto& blocks = m_document.blocks;
@@ -1393,6 +1701,229 @@ namespace luciole::markdown {
     }
     m_selection = {{at.block + 1, 0}, {at.block + 1, 0}};
     settle();
+  }
+
+  // ── Tables ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  std::vector<std::vector<Block>> Editor::grid(const TableSpan& table) const {
+    std::vector<std::vector<Block>> rows(static_cast<std::size_t>(table.rows));
+    for (auto i = table.begin; i < table.end; ++i) {
+      rows[static_cast<std::size_t>(m_document.blocks[i].row)].push_back(m_document.blocks[i]);
+    }
+    return rows;
+  }
+
+  void Editor::replaceTable(const TableSpan& table, std::vector<std::vector<Block>> rows, int row, int column) {
+    auto& blocks = m_document.blocks;
+    const auto first = blocks[table.begin];
+    touch(table.begin);
+    std::vector<Block> cells;
+    for (std::size_t r = 0; r < rows.size(); ++r) {
+      for (std::size_t c = 0; c < rows[r].size(); ++c) {
+        auto cell = std::move(rows[r][c]);
+        cell.kind = BlockKind::Cell;
+        cell.row = static_cast<int>(r);
+        cell.column = static_cast<int>(c);
+        cell.path = first.path;
+        cell.continues = r == 0 && c == 0 ? first.continues : itemDepth(first) >= 0;
+        cell.align = r == 0 ? cell.align : cells[c].align;
+        cell.task = cell.checked = false;
+        cell.chunk = first.chunk;
+        cells.push_back(std::move(cell));
+      }
+    }
+    const auto columns = rows.front().size();
+    blocks.erase(blocks.begin() + static_cast<long>(table.begin), blocks.begin() + static_cast<long>(table.end));
+    blocks.insert(blocks.begin() + static_cast<long>(table.begin), cells.begin(), cells.end());
+    const auto index = table.begin + static_cast<std::size_t>(row) * columns + static_cast<std::size_t>(column);
+    m_selection = {{index, 0}, {index, 0}};
+  }
+
+  void Editor::insertTable(int rows, int columns) {
+    auto& blocks = m_document.blocks;
+    if (blocks[m_selection.begin().block].kind == BlockKind::Cell
+        || blocks[m_selection.end().block].kind == BlockKind::Cell) {
+      return;
+    }
+    rows = std::clamp(rows, 1, 100);
+    columns = std::clamp(columns, 1, 30);
+    record(EditKind::Other);
+    eraseRange(m_selection.begin(), m_selection.end());
+    auto at = m_selection.caret;
+    // Mid-line, the table goes between the two halves.
+    if (styledBlock(blocks[at.block].kind) && at.offset > 0 && at.offset < blocks[at.block].text.size()) {
+      split();
+    }
+    at = m_selection.caret;
+    const auto block = blocks[at.block];
+    const bool replace = block.kind == BlockKind::Paragraph && blankParagraph(block) && !block.task;
+    const auto index = replace ? at.block : at.block + 1;
+    const bool inItem = itemDepth(block) >= 0;
+    std::vector<Block> cells;
+    for (int r = 0; r < rows; ++r) {
+      for (int c = 0; c < columns; ++c) {
+        Block cell{.kind = BlockKind::Cell, .path = block.path};
+        cell.continues = r == 0 && c == 0 && replace ? block.continues : inItem;
+        cell.row = r;
+        cell.column = c;
+        cell.chunk = block.chunk;
+        cells.push_back(std::move(cell));
+      }
+    }
+    touch(at.block);
+    if (replace) {
+      blocks.erase(blocks.begin() + static_cast<long>(at.block));
+    }
+    blocks.insert(blocks.begin() + static_cast<long>(index), cells.begin(), cells.end());
+    // A line to go on writing on after the table.
+    const auto after = index + cells.size();
+    if (after == blocks.size() || blocks[after].kind == BlockKind::Cell) {
+      insertBlock(after, Block{.path = block.path, .continues = inItem}, index);
+    }
+    m_selection = {{index, 0}, {index, 0}};
+    settle();
+  }
+
+  void Editor::insertRow(bool below) {
+    if (!inTable()) {
+      return;
+    }
+    const auto table = tableAt(m_document.blocks, m_selection.caret.block);
+    const auto cell = caretBlock();
+    record(EditKind::Other);
+    auto rows = grid(table);
+    std::vector<Block> fresh;
+    for (const auto& above : rows.front()) {
+      fresh.push_back({.kind = BlockKind::Cell, .align = above.align});
+    }
+    const auto at = cell.row + (below ? 1 : 0);
+    rows.insert(rows.begin() + at, std::move(fresh));
+    replaceTable(table, std::move(rows), at, cell.column);
+    settle();
+  }
+
+  void Editor::insertColumn(bool after) {
+    if (!inTable()) {
+      return;
+    }
+    const auto table = tableAt(m_document.blocks, m_selection.caret.block);
+    const auto cell = caretBlock();
+    record(EditKind::Other);
+    auto rows = grid(table);
+    const auto at = cell.column + (after ? 1 : 0);
+    for (auto& row : rows) {
+      row.insert(row.begin() + at, Block{.kind = BlockKind::Cell});
+    }
+    replaceTable(table, std::move(rows), cell.row, at);
+    settle();
+  }
+
+  void Editor::removeRow() {
+    if (!inTable()) {
+      return;
+    }
+    const auto table = tableAt(m_document.blocks, m_selection.caret.block);
+    if (table.rows == 1) {
+      removeTable();
+      return;
+    }
+    const auto cell = caretBlock();
+    record(EditKind::Other);
+    auto rows = grid(table);
+    rows.erase(rows.begin() + cell.row);
+    const auto row = std::min(cell.row, static_cast<int>(rows.size()) - 1);
+    replaceTable(table, std::move(rows), row, cell.column);
+    settle();
+  }
+
+  void Editor::removeColumn() {
+    if (!inTable()) {
+      return;
+    }
+    const auto table = tableAt(m_document.blocks, m_selection.caret.block);
+    if (table.columns == 1) {
+      removeTable();
+      return;
+    }
+    const auto cell = caretBlock();
+    record(EditKind::Other);
+    auto rows = grid(table);
+    for (auto& row : rows) {
+      row.erase(row.begin() + cell.column);
+    }
+    const auto column = std::min(cell.column, static_cast<int>(rows.front().size()) - 1);
+    replaceTable(table, std::move(rows), cell.row, column);
+    settle();
+  }
+
+  void Editor::removeTable() {
+    if (!inTable()) {
+      return;
+    }
+    auto& blocks = m_document.blocks;
+    const auto table = tableAt(blocks, m_selection.caret.block);
+    record(EditKind::Other);
+    const auto first = blocks[table.begin];
+    touch(table.begin);
+    blocks.erase(blocks.begin() + static_cast<long>(table.begin), blocks.begin() + static_cast<long>(table.end));
+    // An empty line where the table was, in the list item or quote it was in.
+    Block paragraph{.path = first.path, .continues = first.continues};
+    paragraph.chunk = first.chunk;
+    blocks.insert(blocks.begin() + static_cast<long>(table.begin), std::move(paragraph));
+    m_selection = {{table.begin, 0}, {table.begin, 0}};
+    settle();
+  }
+
+  void Editor::setAlignment(char align) {
+    if (!inTable()) {
+      return;
+    }
+    auto& blocks = m_document.blocks;
+    const auto table = tableAt(blocks, m_selection.caret.block);
+    const auto begin = m_selection.begin().block;
+    const auto end = m_selection.end().block;
+    auto from = caretBlock().column;
+    auto to = from;
+    if (begin >= table.begin && end < table.end) {
+      // A selection in one row covers its columns; one over rows covers them all.
+      from = blocks[begin].row == blocks[end].row ? std::min(blocks[begin].column, blocks[end].column) : 0;
+      to =
+          blocks[begin].row == blocks[end].row ? std::max(blocks[begin].column, blocks[end].column) : table.columns - 1;
+    }
+    const auto covered = [&](const Block& cell) { return cell.column >= from && cell.column <= to; };
+    if (std::all_of(
+            blocks.begin() + static_cast<long>(table.begin), blocks.begin() + static_cast<long>(table.end),
+            [&](const Block& cell) { return !covered(cell) || cell.align == align; }
+        )) {
+      return;
+    }
+    record(EditKind::Other);
+    for (auto i = table.begin; i < table.end; ++i) {
+      if (covered(blocks[i])) {
+        blocks[i].align = align;
+        touch(i);
+      }
+    }
+    settle();
+  }
+
+  bool Editor::nextCell(bool backward) {
+    if (!inTable()) {
+      return false;
+    }
+    auto& blocks = m_document.blocks;
+    auto index = m_selection.caret.block;
+    const auto table = tableAt(blocks, index);
+    if (backward) {
+      index = index > table.begin ? index - 1 : index;
+    } else if (index + 1 < table.end) {
+      ++index;
+    } else {
+      insertRow(true);
+      index = table.end;
+    }
+    select({{index, 0}, {index, blocks[index].text.size()}});
+    return true;
   }
 
   // ── History and clipboard ─────────────────────────────────────────────────────────────────────────────────────
@@ -1447,6 +1978,21 @@ namespace luciole::markdown {
       piece.chunk = 0;
       fragment.push_back(std::move(piece));
     }
+    // Cells of a table copied in part come as lines of their text; a whole table comes as a table.
+    for (auto i = begin.block; i <= end.block; ++i) {
+      if (blocks[i].kind != BlockKind::Cell) {
+        continue;
+      }
+      const auto table = tableAt(blocks, i);
+      const bool whole =
+          begin <= Position{table.begin, 0} && end >= Position{table.end - 1, blocks[table.end - 1].text.size()};
+      if (!whole) {
+        auto& piece = fragment[i - begin.block];
+        piece.kind = BlockKind::Paragraph;
+        piece.row = piece.column = 0;
+        piece.align = '\0';
+      }
+    }
     // The containers every piece sits in are where the copy came from, not part of it.
     auto shared = fragment.front().path.size();
     for (const auto& piece : fragment) {
@@ -1476,7 +2022,10 @@ namespace luciole::markdown {
   void Editor::insertFragment(const std::vector<Block>& fragment) {
     auto& blocks = m_document.blocks;
     const auto at = m_selection.caret;
-    if (!styledBlock(blocks[at.block].kind) || (fragment.size() == 1 && !styledBlock(fragment.front().kind))) {
+    const bool intoCell = blocks[at.block].kind == BlockKind::Cell;
+    if (!styledBlock(blocks[at.block].kind)
+        || (fragment.size() == 1 && !styledBlock(fragment.front().kind))
+        || (intoCell && fragment.size() > 1)) {
       std::string text;
       for (const auto& piece : fragment) {
         text += (text.empty() ? "" : "\n") + plainText(piece);
@@ -1497,6 +2046,9 @@ namespace luciole::markdown {
       append(block, piece);
       const auto caret = block.text.size();
       append(block, tail);
+      if (intoCell) {
+        std::ranges::replace(block.text, '\n', ' ');
+      }
       touch(at.block);
       m_selection = {{at.block, caret}, {at.block, caret}};
       return;
@@ -1513,6 +2065,15 @@ namespace luciole::markdown {
       piece.path.insert(piece.path.begin(), base.begin(), base.end());
       return piece;
     };
+    // Tables come whole: every piece goes between the two halves of the line.
+    if (std::ranges::any_of(fragment, [](const Block& piece) { return piece.kind == BlockKind::Cell; })) {
+      for (std::size_t k = 0; k < fragment.size(); ++k) {
+        insertBlock(head + 1 + k, rebase(fragment[k]), head);
+      }
+      const auto last = head + fragment.size();
+      m_selection = {{last, blocks[last].text.size()}, {last, blocks[last].text.size()}};
+      return;
+    }
     // On an empty line the pieces at the ends come whole; otherwise their text joins the line's.
     const auto whole = [&](std::size_t index, const Block& piece) {
       auto& block = blocks[index];

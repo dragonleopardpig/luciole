@@ -116,7 +116,7 @@ namespace {
     TEST_CHECK(
         raw.blocks.size() == 2 && raw.blocks[0].kind == md::BlockKind::Raw && raw.blocks[0].text == "a <span>x</span>"
     );
-    TEST_CHECK(raw.blocks[1].kind == md::BlockKind::Raw && raw.blocks[1].chunk == 1);
+    TEST_CHECK(raw.blocks[1].kind == md::BlockKind::Cell && raw.blocks[1].text == "a" && raw.blocks[1].chunk == 1);
     // md4c 0.5.3 ends this item at the blank line, as the heading's text starts at byte 4; Markdown keeps `b` in it.
     for (const auto* markdown : {"- # a\n\n  b\n", "1. #\n\n   1. b\n"}) {
       const auto item = md::parse(markdown).blocks;
@@ -125,6 +125,16 @@ namespace {
     // A task's box stays on its item when a quote opens the rest of the item.
     const auto task = md::parse("- [ ]\n\n  > -\n  > - x\n").blocks;
     TEST_CHECK(task.size() == 3 && task[0].task && task[0].path.size() == 1 && !task[1].task && task[2].text == "x");
+
+    // A link whose text holds an escaped bracket and a colon defines nothing: it reads as the link, not as source.
+    const auto bracket = md::parseBlocks("[a \\[x\\]://e.org](https://e.org) b");
+    TEST_CHECK(
+        bracket.size() == 1 && bracket[0].kind == md::BlockKind::Paragraph && bracket[0].text == "a [x]://e.org b"
+    );
+    // A real definition still serves the links that use it.
+    const auto defined = md::parse("[see][x]\n\n[x]: https://x.org\n").blocks;
+    TEST_CHECK(!defined.empty() && defined[0].kind == md::BlockKind::Paragraph);
+    TEST_CHECK(!defined.empty() && defined[0].spans.size() == 1 && defined[0].spans[0].target == "https://x.org");
   }
 
   // What the editor writes for blocks it changed reads back as the same blocks.
@@ -154,6 +164,38 @@ namespace {
     check("1\\. not a list\n\n\\# not a heading\n", "1\\. not a list\n\n\\# not a heading\n");
     check("snake_case and \\_x\\_ and 2\\*3\n", "snake_case and \\_x\\_ and 2\\*3\n");
     check("$$\nE = mc^2\n$$\n", "$$\nE = mc^2\n$$\n");
+  }
+
+  // Tables read as their cells, row by row, and are written back as tables lined up in their columns.
+  void tables() {
+    const auto cells = md::parse("| Name | Size |\n|:--|--:|\n| a **b** | 1 |\n| `x\\|y` c\\|d |\n").blocks;
+    TEST_CHECK(cells.size() == 6);
+    TEST_CHECK(md::tableStart(cells[0]) && cells[0].text == "Name" && cells[0].align == 'l' && cells[1].align == 'r');
+    TEST_CHECK(cells[2].row == 1 && cells[2].column == 0 && cells[2].text == "a b" && cells[2].spans.size() == 1);
+    TEST_CHECK(cells[3].row == 1 && cells[3].column == 1 && cells[3].align == 'r');
+    // A pipe in a cell is `\|`, inside code as well.
+    TEST_CHECK(cells[4].text == "x|y c|d" && cells[4].spans.size() == 1 && cells[4].spans[0].end == 3);
+    const auto table = md::tableAt(cells, 3);
+    TEST_CHECK(table.begin == 0 && table.end == 6 && table.rows == 3 && table.columns == 2);
+    // Short rows are filled; a table in a list item continues it after its first cell.
+    const auto item = md::parse("- intro\n\n  | a | b |\n  | - | - |\n  | 1 |\n").blocks;
+    TEST_CHECK(item.size() == 5 && item[1].kind == md::BlockKind::Cell && item[1].continues);
+    TEST_CHECK(item[4].row == 1 && item[4].text.empty() && item[4].continues && item[4].path.size() == 1);
+    const auto check = [](std::string_view markdown, std::string_view expected) {
+      const auto written = rewritten(markdown);
+      if (written != expected) {
+        std::println(stderr, "rewrote {:?}\n     as {:?}\n   want {:?}", markdown, written, expected);
+      }
+      TEST_CHECK(written == expected);
+      TEST_CHECK(withoutChunks(md::parse(written).blocks) == withoutChunks(md::parse(markdown).blocks));
+    };
+    check("|a|b|\n|-|:-:|\n|long cell|x|\n", "| a         |  b  |\n| --------- | :-: |\n| long cell |  x  |\n");
+    check("| `a\\|b` | <b>x</b><br>y |\n|---|---|\n", "| `a\\|b` | **x**<br>y |\n| ------ | ---------- |\n");
+    check("> | q |\n> |---|\n> | 1 |\n", "> | q   |\n> | --- |\n> | 1   |\n");
+    check("- | a |\n  |---|\n", "- | a   |\n  | --- |\n");
+    check("| 表 | x |\n|--|--|\n", "| 表  | x   |\n| --- | --- |\n");
+    // Two tables keep the blank line between them, and the line after a table one of its own.
+    check("| a |\n|---|\n\n| b |\n|---|\n\nafter\n", "| a   |\n| --- |\n\n| b   |\n| --- |\n\nafter\n");
   }
 
   // Styles the editor sets on any range are written so they read back.
@@ -332,6 +374,7 @@ int main() {
   chunks();
   blocks();
   writing();
+  tables();
   styledRanges();
   randomStyles();
   corpus();

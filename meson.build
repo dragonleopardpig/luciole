@@ -264,6 +264,7 @@ if md4c.found()
       'src/markdown/document.cpp',
       'src/markdown/editor.cpp',
       'src/markdown/inline_text.cpp',
+      'src/markdown/tex_markup.cpp',
       'src/markdown/writer.cpp',
     ),
     include_directories: src_inc,

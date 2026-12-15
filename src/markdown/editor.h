@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // The edits the visual Markdown editor makes: typing, line and block breaks, styles on a selection, block kinds,
@@ -76,6 +77,16 @@ namespace luciole::markdown {
     // Links the selection to `target`; an empty target removes the link. With no selection it changes the link at
     // the caret, or inserts the target as linked text.
     void setLink(const std::string& target);
+    // An image in the text: the file or address it shows, and the words that describe it.
+    struct Picture {
+      std::string target;
+      std::string description;
+      bool operator==(const Picture&) const = default;
+    };
+    // The image the selection holds alone; with no selection, the one just after the caret, else just before it.
+    [[nodiscard]] std::optional<Picture> image() const;
+    // Changes that image, or with none puts a new one in place of the selection; an empty target removes it.
+    void setImage(const Picture& asked);
 
     // Level 1-6 turns the selected blocks into headings, 0 into paragraphs; choosing the level they all have
     // already turns them back into paragraphs.
@@ -89,6 +100,24 @@ namespace luciole::markdown {
     bool indent();
     bool outdent();
     void insertRule();
+
+    // Tables. insertTable puts an empty table, its first row the header, after the caret's block, or in its place
+    // when that is an empty line, with the caret in its first cell. The rest act on the table the caret is in and do
+    // nothing elsewhere; removing a table's last row or column removes the table.
+    [[nodiscard]] bool inTable() const { return caretBlock().kind == BlockKind::Cell; }
+    void insertTable(int rows, int columns);
+    void insertRow(bool below);
+    void insertColumn(bool after);
+    void removeRow();
+    void removeColumn();
+    void removeTable();
+    // Aligns the columns the selection covers: 0 for none, 'l', 'c' or 'r'.
+    void setAlignment(char align);
+    // The alignment of the caret's column; 0 outside tables.
+    [[nodiscard]] char alignment() const { return inTable() ? caretBlock().align : '\0'; }
+    // Tab and Shift+Tab in a table: the text of the next or the previous cell selected; Tab in the last cell adds a
+    // row first. False outside tables.
+    bool nextCell(bool backward);
 
     bool undo();
     bool redo();
@@ -137,6 +166,18 @@ namespace luciole::markdown {
     void split();
     void liftItem(std::size_t first, std::size_t depth, bool asItem);
     void insertFragment(const std::vector<Block>& fragment);
+    // The range's text goes; tables it covers whole go too, and the cells of one it covers in part stay, emptied
+    // in the range. The ends join only when neither is a cell.
+    void eraseAcrossTables(Position begin, Position end);
+    // Where image() finds its image: the block and the span's index.
+    [[nodiscard]] std::optional<std::pair<std::size_t, std::size_t>> imageAt() const;
+    // Every run of cells read as a table, the way Markdown will: one path and one item for all, each column with
+    // the header's alignment. A run that is no table becomes paragraphs.
+    void tidyTables();
+    // The table holding the caret, as rows of cells.
+    [[nodiscard]] std::vector<std::vector<Block>> grid(const TableSpan& table) const;
+    // Puts `rows` in place of `table`, numbered and shaped as one table, the caret in cell (row, column).
+    void replaceTable(const TableSpan& table, std::vector<std::vector<Block>> rows, int row, int column);
 
     Document m_document;
     Selection m_selection;

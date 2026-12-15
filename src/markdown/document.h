@@ -40,9 +40,10 @@ namespace luciole::markdown {
     bool operator==(const Container&) const = default;
   };
 
-  // Raw holds source the editor does not shape (tables, HTML, front matter, link definitions): its text is the
-  // chunk's Markdown, edited as plain text.
-  enum class BlockKind : std::uint8_t { Paragraph, Heading, CodeBlock, Rule, Raw };
+  // Raw holds source the editor does not shape (HTML, front matter, link definitions, tables it cannot write back):
+  // its text is the chunk's Markdown, edited as plain text. A Cell is one cell of a table: a table is its cells in
+  // a row, row by row, starting with the cell at row 0 and column 0, every row as long as the first.
+  enum class BlockKind : std::uint8_t { Paragraph, Heading, CodeBlock, Rule, Raw, Cell };
 
   struct Block {
     BlockKind kind = BlockKind::Paragraph;
@@ -56,6 +57,11 @@ namespace luciole::markdown {
     std::vector<Span> spans = {}; // NOLINT(readability-redundant-member-init)
     // A code block's language.
     std::string info = {}; // NOLINT(readability-redundant-member-init)
+    // A cell's place, row 0 being the header, and its column's alignment: 0 for none, or 'l', 'c' or 'r'. Its
+    // other blocks continue the list item the table is in, as a paragraph after the first would.
+    int row = 0;
+    int column = 0;
+    char align = 0;
     std::size_t chunk = 0;
     bool operator==(const Block&) const = default;
   };
@@ -105,4 +111,15 @@ namespace luciole::markdown {
   int itemDepth(const Block& block);
   // Blocks of a Markdown fragment parsed on its own: what serializeBlocks must give back.
   std::vector<Block> parseBlocks(std::string_view markdown);
+
+  // The first cell of a table.
+  bool tableStart(const Block& block);
+  // The table holding cell `index`: its first cell and one past its last.
+  struct TableSpan {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    int rows = 0;
+    int columns = 0;
+  };
+  TableSpan tableAt(std::span<const Block> blocks, std::size_t index);
 } // namespace luciole::markdown

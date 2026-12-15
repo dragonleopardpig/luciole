@@ -2,6 +2,7 @@
 #include "markdown/inline_text.h"
 
 #include <algorithm>
+#include <glib.h>
 
 namespace luciole::markdown {
   namespace {
@@ -16,6 +17,16 @@ namespace luciole::markdown {
       while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) {
         text.pop_back();
       }
+    }
+
+    // Columns a monospace font gives the text: a table's source lines up in them.
+    std::size_t displayWidth(std::string_view text) {
+      std::size_t width = 0;
+      for (const char* at = text.data(); at < text.data() + text.size(); at = g_utf8_next_char(at)) {
+        const auto c = g_utf8_get_char(at);
+        width += g_unichar_iszerowidth(c) ? 0 : g_unichar_iswide(c) ? 2 : 1;
+      }
+      return width;
     }
 
     // The spans read back from text that is `text` with marks shown as characters, moved onto `text`; empty when
@@ -63,6 +74,64 @@ namespace luciole::markdown {
         m_previous = &block;
       }
 
+      // A table: its cells, from its first.
+      void table(std::span<const Block> cells) {
+        const auto& first = cells.front();
+        number(first);
+        if (m_previous != nullptr) {
+          out += '\n';
+          if (blankBetween(*m_previous, first)) {
+            auto blank = prefix(first, sharedContainers(*m_previous, first), false);
+            trimRight(blank);
+            out += blank;
+            out += '\n';
+          }
+        }
+        std::size_t rows = 0;
+        std::size_t columns = 0;
+        for (const auto& cell : cells) {
+          rows = std::max(rows, static_cast<std::size_t>(cell.row) + 1);
+          columns = std::max(columns, static_cast<std::size_t>(cell.column) + 1);
+        }
+        std::vector<std::vector<std::string>> texts(rows, std::vector<std::string>(columns));
+        std::vector<char> aligns(columns, '\0');
+        for (const auto& cell : cells) {
+          const auto column = static_cast<std::size_t>(cell.column);
+          texts[static_cast<std::size_t>(cell.row)][column] = inlineMarkdown(cell.text, cell.spans, {}, true);
+          if (cell.row == 0) {
+            aligns[column] = cell.align;
+          }
+        }
+        std::vector<std::size_t> widths(columns, 3);
+        for (const auto& row : texts) {
+          for (std::size_t column = 0; column < columns; ++column) {
+            widths[column] = std::max(widths[column], displayWidth(row[column]));
+          }
+        }
+        const auto continuation = prefix(first, first.path.size(), false);
+        out += prefix(first, first.path.size(), true);
+        tableRow(texts.front(), aligns, widths);
+        out += '\n';
+        out += continuation;
+        out += '|';
+        for (std::size_t column = 0; column < columns; ++column) {
+          std::string dashes(widths[column], '-');
+          if (aligns[column] == 'l' || aligns[column] == 'c') {
+            dashes.front() = ':';
+          }
+          if (aligns[column] == 'c' || aligns[column] == 'r') {
+            dashes.back() = ':';
+          }
+          out += ' ' + dashes + " |";
+        }
+        for (std::size_t row = 1; row < rows; ++row) {
+          out += '\n';
+          out += continuation;
+          tableRow(texts[row], aligns, widths);
+        }
+        m_previous = &cells.back();
+      }
+
     private:
       const Block* m_previous = nullptr;
       // Per path depth: the number of the current item of an ordered list there.
@@ -102,6 +171,22 @@ namespace luciole::markdown {
         return text;
       }
 
+      // A row's cells padded to their columns, as their alignment places them.
+      void tableRow(
+          const std::vector<std::string>& texts, const std::vector<char>& aligns, const std::vector<std::size_t>& widths
+      ) {
+        out += '|';
+        for (std::size_t column = 0; column < texts.size(); ++column) {
+          const auto pad = widths[column] - displayWidth(texts[column]);
+          const auto left = aligns[column] == 'r' ? pad : aligns[column] == 'c' ? pad / 2 : 0;
+          out += ' ';
+          out.append(left, ' ');
+          out += texts[column];
+          out.append(pad - left, ' ');
+          out += " |";
+        }
+      }
+
       bool blankBetween(const Block& previous, const Block& next) const {
         if (opensEmptyItem(previous, next)) {
           return false;
@@ -135,6 +220,10 @@ namespace luciole::markdown {
           break;
         case BlockKind::Raw:
           lines(block.text, continuation);
+          break;
+        case BlockKind::Cell:
+          // Cells are written as their table, by table().
+          out += inlineMarkdown(block.text, block.spans, continuation, true);
           break;
         }
         trimTrailingLine();
@@ -223,7 +312,9 @@ namespace luciole::markdown {
       // Writes the text so it reads back as the same text and styles. Every range starts with `**`, `*` or `~~`;
       // a range that does not read back moves on to `__`, `_` or `~`, then to an HTML tag, so one awkward range
       // leaves the others as they are.
-      static std::string inlineMarkdown(std::string text, std::vector<Span> spans, const std::string& continuation) {
+      // A table `cell` is checked read back in a table of its own.
+      static std::string
+      inlineMarkdown(std::string text, std::vector<Span> spans, const std::string& continuation, bool cell = false) {
         canonicalizeInline(text, spans);
         const auto marked = [](const Span& span) {
           return span.style == Style::Bold || span.style == Style::Italic || span.style == Style::Strike;
@@ -237,10 +328,12 @@ namespace luciole::markdown {
           return true;
         };
         for (int round = 0; round < 8; ++round) {
-          const auto back = parseBlocks(writeInline(text, spans, {}, chosen));
-          const bool paragraph = back.size() == 1 && back.front().kind == BlockKind::Paragraph;
+          const auto written = writeInline(text, spans, {}, chosen, cell);
+          const auto back = parseBlocks(cell ? "| " + written + " |\n| --- |\n" : written);
+          const bool paragraph =
+              back.size() == 1 && back.front().kind == (cell ? BlockKind::Cell : BlockKind::Paragraph);
           if (text.empty() || (paragraph && back.front().text == text && back.front().spans == spans)) {
-            return writeInline(text, spans, continuation, chosen);
+            return writeInline(text, spans, continuation, chosen, cell);
           }
           bool raised = false;
           const auto found = paragraph ? alignedSpans(text, back.front()) : std::vector<Span>{};
@@ -258,16 +351,19 @@ namespace luciole::markdown {
           }
         }
         chosen.assign(spans.size(), Delimiters::Html);
-        return writeInline(text, spans, continuation, chosen);
+        return writeInline(text, spans, continuation, chosen, cell);
       }
     };
   } // namespace
 
   bool needsBlankLine(const Block& previous, const Block& next) {
+    // A table cannot break into a paragraph, and a line right under a table is one more row of it.
     if (previous.kind == BlockKind::Raw
         || next.kind == BlockKind::Raw
         || next.kind == BlockKind::Rule
-        || (next.continues && next.kind == BlockKind::Paragraph)) {
+        || (next.continues && next.kind == BlockKind::Paragraph)
+        || tableStart(next)
+        || (previous.kind == BlockKind::Cell && next.kind != BlockKind::Cell)) {
       return true;
     }
     // An empty task box with more of its item under it: md4c sees no box over a quote or code block, and a
@@ -356,8 +452,17 @@ namespace luciole::markdown {
 
   std::string serializeBlocks(std::span<const Block> blocks) {
     Writer writer;
-    for (const auto& block : blocks) {
-      writer.add(block);
+    for (std::size_t i = 0; i < blocks.size();) {
+      if (blocks[i].kind != BlockKind::Cell) {
+        writer.add(blocks[i++]);
+        continue;
+      }
+      auto end = i + 1;
+      while (end < blocks.size() && blocks[end].kind == BlockKind::Cell && !tableStart(blocks[end])) {
+        ++end;
+      }
+      writer.table(blocks.subspan(i, end - i));
+      i = end;
     }
     return std::move(writer.out);
   }

@@ -1,6 +1,7 @@
 #include "markdown/inline_text.h"
 
 #include <algorithm>
+#include <cctype>
 #include <glib.h>
 #include <tuple>
 
@@ -162,16 +163,17 @@ namespace luciole::markdown {
     // Plain text, escaped so nothing in it reads as Markdown.
     void writeText(
         std::string& out, std::string_view text, std::size_t begin, std::size_t end, std::string_view continuation,
-        bool lineAware
+        bool lineAware, bool cell = false
     ) {
       for (std::size_t i = begin; i < end;) {
         if (text[i] == '\n') {
-          out += '\n';
-          out += continuation;
+          // A table row is one line.
+          out += cell ? " " : "\n";
+          out += cell ? "" : continuation;
           ++i;
         } else if (text.substr(i).starts_with(kLineBreak)) {
-          out += "\\\n";
-          out += continuation;
+          out += cell ? "<br>" : "\\\n";
+          out += cell ? "" : continuation;
           i += kLineBreak.size();
         } else if (static_cast<unsigned char>(text[i]) < 0x80) {
           escapeInto(out, text, i, lineAware);
@@ -184,8 +186,12 @@ namespace luciole::markdown {
     }
 
     // Literal text (code, math) whose line breaks still need the continuation.
-    void writeLiteral(std::string& out, std::string_view text, std::string_view continuation) {
+    // In a table cell every pipe is escaped, as GFM reads `\|` in a cell as a pipe even in code and math.
+    void writeLiteral(std::string& out, std::string_view text, std::string_view continuation, bool cell = false) {
       for (const char c : text) {
+        if (cell && c == '|') {
+          out += '\\';
+        }
         out += c;
         if (c == '\n') {
           out += continuation;
@@ -193,7 +199,7 @@ namespace luciole::markdown {
       }
     }
 
-    std::string codeSpan(std::string_view content, std::string_view continuation) {
+    std::string codeSpan(std::string_view content, std::string_view continuation, bool cell) {
       std::size_t longest = 0;
       for (std::size_t i = 0; i < content.size();) {
         if (content[i] != '`') {
@@ -215,7 +221,7 @@ namespace luciole::markdown {
       if (pad) {
         out += ' ';
       }
-      writeLiteral(out, content, continuation);
+      writeLiteral(out, content, continuation, cell);
       if (pad) {
         out += ' ';
       }
@@ -223,14 +229,14 @@ namespace luciole::markdown {
       return out;
     }
 
-    std::string destination(std::string_view url) {
+    std::string destination(std::string_view url, bool cell) {
       const bool angled =
           url.empty() || std::ranges::any_of(url, [](char c) {
             return c == ' ' || c == '<' || c == '>' || c == '(' || c == ')' || static_cast<unsigned char>(c) < 0x20;
           });
       std::string out = angled ? "<" : "";
       for (const char c : url) {
-        if (c == '\\' || (angled && (c == '<' || c == '>'))) {
+        if (c == '\\' || (angled && (c == '<' || c == '>')) || (cell && c == '|')) {
           out += '\\';
         }
         out += c;
@@ -241,12 +247,12 @@ namespace luciole::markdown {
       return out;
     }
 
-    std::string linkEnd(const Span& span) {
-      std::string out = "](" + destination(span.target);
+    std::string linkEnd(const Span& span, bool cell) {
+      std::string out = "](" + destination(span.target, cell);
       if (!span.title.empty()) {
         out += " \"";
         for (const char c : span.title) {
-          if (c == '"' || c == '\\') {
+          if (c == '"' || c == '\\' || (cell && c == '|')) {
             out += '\\';
           }
           out += c;
@@ -257,15 +263,16 @@ namespace luciole::markdown {
       return out;
     }
 
-    bool autolink(std::string_view text, const Span& span, const std::vector<Span>& spans) {
+    bool autolink(std::string_view text, const Span& span, const std::vector<Span>& spans, bool cell) {
       if (span.style != Style::Link || !span.title.empty()) {
         return false;
       }
       const auto label = text.substr(span.begin, span.end - span.begin);
       const bool url = label.contains("://") || label.starts_with("mailto:");
+      // An autolink reads no escapes, so in a table cell it can hold no pipe.
       return url
           && label == span.target
-          && label.find_first_of(" <>\n") == std::string_view::npos
+          && label.find_first_of(cell ? " <>\n|" : " <>\n") == std::string_view::npos
           && std::ranges::none_of(spans, [&](const Span& other) {
                return &other != &span && other.begin < span.end && other.end > span.begin;
              });
@@ -288,9 +295,9 @@ namespace luciole::markdown {
       }
     }
 
-    std::string closer(const Span& span, Delimiters delimiters) {
+    std::string closer(const Span& span, Delimiters delimiters, bool cell) {
       if (span.style == Style::Link) {
-        return linkEnd(span);
+        return linkEnd(span, cell);
       }
       if (delimiters == Delimiters::Html) {
         return span.style == Style::Bold ? "</b>" : span.style == Style::Italic ? "</i>" : "</s>";
@@ -298,22 +305,24 @@ namespace luciole::markdown {
       return std::string(opener(span.style, delimiters));
     }
 
-    void writeAtomic(std::string& out, std::string_view text, const Span& span, std::string_view continuation) {
+    void
+    writeAtomic(std::string& out, std::string_view text, const Span& span, std::string_view continuation, bool cell) {
       const auto content = text.substr(span.begin, span.end - span.begin);
       switch (span.style) {
       case Style::Code:
-        out += codeSpan(content, continuation);
+        out += codeSpan(content, continuation, cell);
         return;
       case Style::Math:
         out += '$';
-        writeLiteral(out, content, continuation);
+        writeLiteral(out, content, continuation, cell);
         out += '$';
         return;
       case Style::DisplayMath: {
         // Markdown reads the line breaks in math as spaces, so spaces at the ends can be the usual own-line layout;
         // only when the first line cannot start a block of its own.
         const auto inner = content.size() > 2 ? content.substr(1, content.size() - 2) : std::string_view{};
-        const bool ownLines = content.size() > 2
+        const bool ownLines = !cell
+            && content.size() > 2
             && content.front() == ' '
             && content.back() == ' '
             && (g_ascii_isalnum(inner.front()) != 0
@@ -329,15 +338,15 @@ namespace luciole::markdown {
           out += '\n';
           out += continuation;
         } else {
-          writeLiteral(out, content, continuation);
+          writeLiteral(out, content, continuation, cell);
         }
         out += "$$";
         return;
       }
       case Style::Image:
         out += "![";
-        writeText(out, span.title, 0, span.title.size(), {}, false);
-        out += linkEnd({.style = Style::Image, .target = span.target});
+        writeText(out, span.title, 0, span.title.size(), {}, false, cell);
+        out += linkEnd({.style = Style::Image, .target = span.target}, cell);
         return;
       case Style::Link:
         out += '<';
@@ -413,6 +422,44 @@ namespace luciole::markdown {
 
   void canonicalizeInline(std::string& text, std::vector<Span>& spans) {
     normalizeSpans(spans);
+    // Markdown opens a formula only after a space, punctuation or the line's start, and closes one only before
+    // them: a formula inside a word can only be written as its plain text. So can one holding what ends it early: a
+    // dollar sign, a backtick (code is read first, across a whole table row), a backslash at its end that escapes
+    // the closing dollar, or in a link a bracket that ends the link's text.
+    const auto apart = [&](std::size_t at, bool before) {
+      const auto side = before ? std::string_view(text).substr(0, at) : std::string_view(text).substr(at);
+      if (side.empty()) {
+        return true;
+      }
+      const auto c = static_cast<unsigned char>(before ? side.back() : side.front());
+      if (c < 0x80U) {
+        return std::isspace(c) != 0 || std::ispunct(c) != 0;
+      }
+      return before ? side.ends_with(kLineBreak) || side.ends_with(kObject)
+                    : side.starts_with(kLineBreak) || side.starts_with(kObject);
+    };
+    const auto unwritable = [&](const Span& span) {
+      if (span.style != Style::Math && span.style != Style::DisplayMath) {
+        return false;
+      }
+      const auto inner = std::string_view(text).substr(span.begin, span.end - span.begin);
+      const auto backslashes = inner.size() - std::min(inner.size(), inner.find_last_not_of('\\') + 1);
+      const bool linked = std::ranges::any_of(spans, [&](const Span& link) {
+        return link.style == Style::Link && link.begin < span.end && span.begin < link.end;
+      });
+      return inner.find_first_of("$`") != std::string_view::npos
+          || backslashes % 2 == 1
+          || (linked && inner.find_first_of("[]") != std::string_view::npos)
+          || !apart(span.begin, true)
+          || !apart(span.end, false);
+    };
+    std::vector<Span> kept;
+    for (const auto& span : spans) {
+      if (!unwritable(span)) {
+        kept.push_back(span);
+      }
+    }
+    spans = std::move(kept);
     // Markdown reads a line break inside code or math as a space.
     for (const auto& span : spans) {
       if (span.style == Style::Code || span.style == Style::Math || span.style == Style::DisplayMath) {
@@ -475,7 +522,7 @@ namespace luciole::markdown {
 
   std::string writeInline(
       std::string_view text, const std::vector<Span>& spans, std::string_view continuation,
-      std::span<const Delimiters> delimiters
+      std::span<const Delimiters> delimiters, bool cell
   ) {
     const auto marks = [&](const Span* span) {
       const auto index = static_cast<std::size_t>(span - spans.data());
@@ -484,7 +531,7 @@ namespace luciole::markdown {
     std::vector<const Span*> leaves;
     std::vector<const Span*> wraps;
     for (const auto& span : spans) {
-      (atomic(span.style) || autolink(text, span, spans) ? leaves : wraps).push_back(&span);
+      (atomic(span.style) || autolink(text, span, spans, cell) ? leaves : wraps).push_back(&span);
     }
     std::vector<std::size_t> cuts{0, text.size()};
     for (const auto& span : spans) {
@@ -508,7 +555,7 @@ namespace luciole::markdown {
         ++keep;
       }
       while (open.size() > keep) {
-        out += closer(*open.back(), marks(open.back()));
+        out += closer(*open.back(), marks(open.back()), cell);
         open.pop_back();
       }
       std::vector<const Span*> starting;
@@ -532,13 +579,13 @@ namespace luciole::markdown {
       }
       const auto leaf = std::ranges::find_if(leaves, [&](const Span* span) { return span->begin == from; });
       if (leaf != leaves.end() && (*leaf)->end == to) {
-        writeAtomic(out, text, **leaf, continuation);
+        writeAtomic(out, text, **leaf, continuation, cell);
       } else {
-        writeText(out, text, from, to, continuation, true);
+        writeText(out, text, from, to, continuation, true, cell);
       }
     }
     while (!open.empty()) {
-      out += closer(*open.back(), marks(open.back()));
+      out += closer(*open.back(), marks(open.back()), cell);
       open.pop_back();
     }
     return out;

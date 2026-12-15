@@ -459,6 +459,8 @@ namespace luciole::markdown {
       std::vector<Open> m_open;
       int m_image = 0;
       std::string m_alt;
+      int m_row = 0;
+      int m_column = 0;
 
       void enter(MD_BLOCKTYPE type, void* detail) {
         switch (type) {
@@ -516,8 +518,33 @@ namespace luciole::markdown {
           finishLeaf();
           startLeaf(BlockKind::Paragraph);
           return;
+        case MD_BLOCK_TABLE:
+          finishLeaf();
+          startTaskBox();
+          m_row = -1;
+          return;
+        case MD_BLOCK_THEAD:
+        case MD_BLOCK_TBODY:
+          return;
+        case MD_BLOCK_TR:
+          ++m_row;
+          m_column = -1;
+          return;
+        case MD_BLOCK_TH:
+        case MD_BLOCK_TD: {
+          finishLeaf();
+          startLeaf(BlockKind::Cell);
+          m_leaf->row = m_row;
+          m_leaf->column = ++m_column;
+          const auto align = static_cast<MD_BLOCK_TD_DETAIL*>(detail)->align;
+          m_leaf->align = align == MD_ALIGN_LEFT ? 'l'
+              : align == MD_ALIGN_CENTER         ? 'c'
+              : align == MD_ALIGN_RIGHT          ? 'r'
+                                                 : '\0';
+          return;
+        }
         default:
-          // Tables and HTML blocks stay as their source.
+          // HTML blocks stay as their source.
           unsupported = true;
           return;
         }
@@ -528,6 +555,9 @@ namespace luciole::markdown {
         case MD_BLOCK_P:
         case MD_BLOCK_H:
         case MD_BLOCK_CODE:
+        case MD_BLOCK_TH:
+        case MD_BLOCK_TD:
+        case MD_BLOCK_TABLE:
           finishLeaf();
           return;
         case MD_BLOCK_LI:
@@ -673,6 +703,20 @@ namespace luciole::markdown {
           // The description goes in `title`; a title attribute after the source is not kept apart from it.
           block.spans.push_back({open.begin, block.text.size(), Style::Image, std::move(open.target), m_alt});
           return;
+        }
+        // A table cell's `\|` is its pipe, inside code and math too, where Markdown keeps the backslash.
+        if (block.kind == BlockKind::Cell
+            && (open.style == Style::Code || open.style == Style::Math || open.style == Style::DisplayMath)) {
+          std::string inner;
+          const std::string_view literal = std::string_view(block.text).substr(open.begin);
+          for (std::size_t i = 0; i < literal.size(); ++i) {
+            if (literal[i] == '\\' && i + 1 < literal.size() && literal[i + 1] == '|') {
+              continue;
+            }
+            inner += literal[i];
+          }
+          block.text.resize(open.begin);
+          block.text += inner;
         }
         // A link with no text has nothing to click in the editor: the chunk stays as source.
         unsupported = unsupported || (open.style == Style::Link && block.text.size() == open.begin);
@@ -854,13 +898,30 @@ namespace luciole::markdown {
       return std::move(builder.blocks);
     }
 
+    // Whether a line starts a reference link's definition, `[label]: target`: its label ends at the first `]` no
+    // backslash escapes, holds no other bracket and is followed by the colon. `[a \]: b](u)` is a link instead.
+    bool definitionLine(std::string_view rest) {
+      if (!rest.starts_with('[') || rest.starts_with("[^")) {
+        return false;
+      }
+      for (std::size_t i = 1; i < rest.size(); ++i) {
+        if (rest[i] == '\\') {
+          ++i;
+        } else if (rest[i] == '[') {
+          return false;
+        } else if (rest[i] == ']') {
+          return i > 1 && i + 1 < rest.size() && rest[i + 1] == ':';
+        }
+      }
+      return false;
+    }
+
     // Lines that define reference links, for the chunks whose links use them.
     std::string linkDefinitions(const std::vector<Line>& lines) {
       std::string definitions;
       for (const auto& line : lines) {
         const auto rest = afterIndent(line.text);
-        const auto close = rest.find("]:");
-        if (rest.starts_with('[') && close != std::string_view::npos && close > 1 && !rest.starts_with("[^")) {
+        if (definitionLine(rest)) {
           definitions += rest;
           definitions += '\n';
         }
@@ -946,6 +1007,25 @@ namespace luciole::markdown {
 
   std::vector<Block> parseBlocks(std::string_view markdown) {
     return parseFragment(markdown).value_or(std::vector<Block>{});
+  }
+
+  bool tableStart(const Block& block) { return block.kind == BlockKind::Cell && block.row == 0 && block.column == 0; }
+
+  TableSpan tableAt(std::span<const Block> blocks, std::size_t index) {
+    auto begin = index;
+    while (begin > 0 && !tableStart(blocks[begin]) && blocks[begin - 1].kind == BlockKind::Cell) {
+      --begin;
+    }
+    auto end = index + 1;
+    while (end < blocks.size() && blocks[end].kind == BlockKind::Cell && !tableStart(blocks[end])) {
+      ++end;
+    }
+    TableSpan table{.begin = begin, .end = end};
+    for (auto i = begin; i < end; ++i) {
+      table.rows = std::max(table.rows, blocks[i].row + 1);
+      table.columns = std::max(table.columns, blocks[i].column + 1);
+    }
+    return table;
   }
 
   Document parse(std::string_view markdown) {

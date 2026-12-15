@@ -285,6 +285,135 @@ namespace {
     EXPECT(editor, "new\n");
   }
 
+  // Insert a table, fill it with Tab, align a column, add and remove rows and columns, leave it with Enter.
+  // The image button puts a picture at the caret and edits the one beside it: its file and its description.
+  void images() {
+    auto editor = open("See here.\n");
+    editor.select(Position{0, 4});
+    TEST_CHECK(!editor.image().has_value());
+    editor.setImage({.target = "pics/cat.png", .description = "A cat"});
+    EXPECT(editor, "See ![A cat](pics/cat.png)here.\n");
+    // The caret stands after the image: the button finds it there.
+    TEST_CHECK(editor.image() == (md::Editor::Picture{.target = "pics/cat.png", .description = "A cat"}));
+    editor.type(" ");
+    editor.select(Position{0, 4});
+    editor.setImage({.target = "pics/dog.png", .description = "A dog"});
+    EXPECT(editor, "See ![A dog](pics/dog.png) here.\n");
+    editor.undo();
+    EXPECT(editor, "See ![A cat](pics/cat.png) here.\n");
+    // A selection becomes the image; a description with brackets is written so it reads back.
+    editor.select({{0, 8}, {0, 12}});
+    editor.setImage({.target = "a b.png", .description = "x [1]"});
+    EXPECT(editor, "See ![A cat](pics/cat.png) ![x \\[1\\]](<a b.png>).\n");
+    // An empty address removes the image beside the caret.
+    editor.select(Position{0, 4});
+    editor.setImage({});
+    EXPECT(editor, "See  ![x \\[1\\]](<a b.png>).\n");
+    // An image never goes into code: the code stops on either side of it.
+    auto code = open("Run `make all` now.\n");
+    code.select(Position{0, 8});
+    code.setImage({.target = "x.png", .description = ""});
+    EXPECT(code, "Run `make`![](x.png)` all` now.\n");
+    // Nothing goes into a code block.
+    auto block = open("```\ncode\n```\n");
+    block.select(Position{0, 2});
+    block.setImage({.target = "x.png", .description = ""});
+    EXPECT(block, "```\ncode\n```\n");
+  }
+
+  void tables() {
+    auto editor = open("Intro\n");
+    editor.select(Position{0, 5});
+    editor.insertTable(2, 2);
+    TEST_CHECK(editor.inTable() && editor.selection().caret == (Position{1, 0}));
+    for (const auto* text : {"Name", "Size", "a", "1"}) {
+      editor.type(text);
+      TEST_CHECK(editor.nextCell(false));
+    }
+    // Tab in the last cell made a row.
+    editor.type("b");
+    EXPECT(editor, "Intro\n\n| Name | Size |\n| ---- | ---- |\n| a    | 1    |\n| b    |      |\n");
+    editor.select(Position{4, 1});
+    editor.setAlignment('r');
+    TEST_CHECK(editor.alignment() == 'r');
+    EXPECT(editor, "Intro\n\n| Name | Size |\n| ---- | ---: |\n| a    |    1 |\n| b    |      |\n");
+    editor.insertColumn(true);
+    editor.type("x");
+    EXPECT(
+        editor, "Intro\n\n| Name | Size |     |\n| ---- | ---: | --- |\n| a    |    1 | x   |\n| b    |      |     |\n"
+    );
+    editor.removeColumn();
+    editor.select(Position{5, 0});
+    editor.removeRow();
+    EXPECT(editor, "Intro\n\n| Name | Size |\n| ---- | ---: |\n| a    |    1 |\n");
+    // A row above the header becomes the header.
+    editor.select(Position{1, 0});
+    editor.insertRow(false);
+    editor.type("Top");
+    EXPECT(editor, "Intro\n\n| Top  |      |\n| ---- | ---: |\n| Name | Size |\n| a    |    1 |\n");
+    TEST_CHECK(editor.undo() && editor.undo());
+    // Backspace at a cell's start and Delete at its end change nothing.
+    const auto revision = editor.revision();
+    editor.select(Position{3, 0});
+    editor.backspace(0);
+    editor.select(Position{3, 1});
+    editor.deleteForward(1);
+    TEST_CHECK(editor.revision() == revision);
+    // Enter moves down, then out of the table onto the line after it.
+    editor.select(Position{1, 4});
+    editor.enter();
+    TEST_CHECK(editor.selection().caret == (Position{3, 1}));
+    editor.enter();
+    TEST_CHECK(!editor.inTable());
+    editor.type("after");
+    EXPECT(editor, "Intro\n\n| Name | Size |\n| ---- | ---: |\n| a    |    1 |\n\nafter\n");
+    // Pipes in cells are escaped, in code too; a new line typed in a cell is a space.
+    editor.select(Position{4, 1});
+    editor.type("|2");
+    editor.select({{1, 0}, {1, 4}});
+    editor.toggle(Style::Code);
+    editor.select(Position{1, 4});
+    editor.type("\nx|y");
+    editor.select({{1, 5}, {1, 8}});
+    editor.toggle(Style::Code);
+    EXPECT(
+        editor, "Intro\n\n| `Name` `x\\|y` | Size |\n| ------------- | ---: |\n| a             | 1\\|2 |\n\nafter\n"
+    );
+    // A selection from the line before into the table empties the cells it covers and joins nothing.
+    editor.select({{0, 2}, {2, 2}});
+    editor.eraseSelection();
+    EXPECT(editor, "In\n\n|     |   ze |\n| --- | ---: |\n| a   | 1\\|2 |\n\nafter\n");
+    // Backspace at the start of the line after a table leaves its text there; on an empty line it takes the line
+    // away, into the last cell.
+    editor.select(Position{5, 0});
+    const auto unchanged = editor.revision();
+    editor.backspace(0);
+    TEST_CHECK(editor.revision() == unchanged);
+    editor.enter();
+    editor.select(Position{5, 0});
+    editor.backspace(0);
+    TEST_CHECK(editor.blocks().size() == 6 && editor.selection().caret == (Position{4, 3}));
+    // Copying the whole table and pasting it after the intro makes a second table.
+    editor.select({{1, 0}, {4, 3}});
+    const auto copied = editor.copy();
+    TEST_CHECK(copied == "|     |   ze |\n| --- | ---: |\n| a   | 1\\|2 |");
+    editor.select(Position{0, 2});
+    editor.paste(copied);
+    TEST_CHECK(
+        editor.blocks().size() == 11 && md::tableStart(editor.blocks()[1]) && md::tableStart(editor.blocks()[6])
+    );
+    EXPECT(
+        editor,
+        "In\n\n|     |   ze |\n| --- | ---: |\n| a   | 1\\|2 |\n\n|     |   ze |\n| --- | ---: |\n"
+        "| a   | 1\\|2 |\n\nafter\n"
+    );
+    // Removing a table leaves an empty line in its place.
+    editor.select(Position{1, 0});
+    editor.removeTable();
+    TEST_CHECK(!editor.inTable() && editor.blocks()[1].kind == md::BlockKind::Paragraph);
+    TEST_CHECK(editor.undo() && editor.inTable());
+  }
+
   // ── Random edits ──────────────────────────────────────────────────────────────────────────────────────────────
 
   // What the file says once read back, against what the editor shows: the same blocks, once tidied the way
@@ -317,9 +446,15 @@ namespace {
             container.tight ? "t" : "l"
         );
       }
+      if (block.kind == md::BlockKind::Cell) {
+        out += std::format(" r{}c{}{}", block.row, block.column, block.align == '\0' ? '.' : block.align);
+      }
       out += std::format("] {:?}", block.text);
       for (const auto& span : block.spans) {
         out += std::format(" {}-{}:{}", span.begin, span.end, static_cast<int>(span.style));
+        if (!span.target.empty() || !span.title.empty()) {
+          out += std::format("({:?} {:?})", span.target, span.title);
+        }
       }
       out += '\n';
     }
@@ -329,9 +464,15 @@ namespace {
   void randomEdits() {
     const std::string start = "# Notes\n\nSome **bold** and *it* text with `code` and [a link](https://x.org).\n\n"
                               "- one\n- two\n  - nested\n- [ ] task\n\n1. first\n2. second\n\n> quoted\n> more\n\n"
-                              "```sh\nls -l\n```\n\n---\n\nLast line.\n";
-    const std::vector<std::string> pieces{"a", "word", " ", "\n", "*", "_", "#", "1.", "-", "`", "[x]", "!", "é", "$"};
-    std::mt19937 random(1215);
+                              "```sh\nls -l\n```\n\n---\n\n| a | b |\n|---|:-:|\n| 1 | `c` |\n\n- | x |\n  |---|\n\n"
+                              "Last line.\n";
+    const std::vector<std::string> pieces{"a", "word", " ",   "\n", "*", "_", "#", "1.",
+                                          "-", "`",    "[x]", "!",  "é", "$", "|"};
+    // MARKDOWN_EDITOR_SEED starts another series of edits, for long checks run side by side.
+    const auto seed = std::getenv("MARKDOWN_EDITOR_SEED") != nullptr
+        ? static_cast<std::uint32_t>(std::strtoul(std::getenv("MARKDOWN_EDITOR_SEED"), nullptr, 10))
+        : 1215U;
+    std::mt19937 random(seed);
     const auto pick = [&](std::size_t count) {
       return std::uniform_int_distribution<std::size_t>(0, count - 1)(random);
     };
@@ -355,7 +496,7 @@ namespace {
         const auto anchor = place();
         const auto caret = pick(3) == 0 ? place() : anchor;
         editor.select({anchor, caret});
-        const auto op = pick(19);
+        const auto op = pick(28);
         steps.push_back(
             std::format("select {}:{}-{}:{} op {}", anchor.block, anchor.offset, caret.block, caret.offset, op)
         );
@@ -398,7 +539,7 @@ namespace {
           editor.deleteForward(next());
           break;
         case 5:
-          editor.toggle(std::array{Style::Bold, Style::Italic, Style::Strike, Style::Code}[pick(4)]);
+          editor.toggle(std::array{Style::Bold, Style::Italic, Style::Strike, Style::Code, Style::Math}[pick(5)]);
           editor.type("z");
           break;
         case 6:
@@ -440,8 +581,42 @@ namespace {
           editor.paste(copied);
           break;
         }
+        case 19:
+          editor.insertTable(static_cast<int>(pick(3)) + 1, static_cast<int>(pick(3)) + 1);
+          break;
+        case 20:
+          editor.insertRow(pick(2) == 0);
+          break;
+        case 21:
+          editor.insertColumn(pick(2) == 0);
+          break;
+        case 22:
+          editor.removeRow();
+          break;
+        case 23:
+          editor.removeColumn();
+          break;
+        case 24:
+          editor.removeTable();
+          break;
+        case 25:
+          editor.setAlignment(std::array{'\0', 'l', 'c', 'r'}[pick(4)]);
+          break;
+        case 26:
+          editor.nextCell(pick(2) == 0);
+          editor.type(pieces[pick(pieces.size())]);
+          break;
+        case 27:
+          editor.setImage(
+              pick(3) == 0 ? md::Editor::Picture{}
+                           : md::Editor::Picture{
+                                 .target = std::array{"a.png", "dir/b c.png", "x)y.png"}[pick(3)],
+                                 .description = pieces[pick(pieces.size())],
+                             }
+          );
+          break;
         default:
-          editor.toggle(std::array{Style::Bold, Style::Italic, Style::Strike, Style::Code}[pick(4)]);
+          editor.toggle(std::array{Style::Bold, Style::Italic, Style::Strike, Style::Code, Style::Math}[pick(5)]);
           break;
         }
         const auto written = editor.markdown();
@@ -477,6 +652,8 @@ int main() {
   rules();
   untouchedChunks();
   copyPaste();
+  images();
+  tables();
   typingUndoesTogether();
   emptyFile();
   randomEdits();
