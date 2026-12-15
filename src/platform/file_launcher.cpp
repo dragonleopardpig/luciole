@@ -292,6 +292,24 @@ void luciole::FileLauncher::setDefault(
   });
 }
 
+std::optional<luciole::ApplicationChoice> luciole::installedApplication(std::string_view desktopId) {
+  std::string id(desktopId);
+  if (id.empty() || id.contains('/')) {
+    return std::nullopt;
+  }
+  if (!id.ends_with(".desktop")) {
+    id += ".desktop";
+  }
+  const GioPtr<GDesktopAppInfo> info(g_desktop_app_info_new(id.c_str()));
+  if (!info) {
+    return std::nullopt;
+  }
+  auto choice = applicationChoice(G_APP_INFO(info.get()));
+  const char* name = g_app_info_get_name(G_APP_INFO(info.get()));
+  choice.name = name ? name : id;
+  return choice;
+}
+
 void luciole::FileLauncher::openWith(const Location& location, const ApplicationChoice& application) {
   openWith(std::vector{location}, application);
 }

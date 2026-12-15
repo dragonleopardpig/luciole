@@ -5,6 +5,8 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string_view>
 #include <vector>
 
 using GAppInfo = struct _GAppInfo;
@@ -20,6 +22,9 @@ namespace luciole {
     std::vector<ApplicationChoice> choices;
     bool truncated = false;
   };
+  // The installed application with this desktop file id ("marktext.desktop"; the suffix may be left out), named as
+  // its menu entry names it; nullopt when no such desktop file is installed.
+  std::optional<ApplicationChoice> installedApplication(std::string_view desktopId);
   class FileLauncher {
   public:
     FileLauncher();

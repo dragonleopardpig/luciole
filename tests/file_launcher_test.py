@@ -204,7 +204,7 @@ def run_case(binary, mode, names):
         )
         if result.returncode != 0:
             raise AssertionError((result.returncode, result.stdout.decode(errors="replace"), result.stderr.decode(errors="replace")))
-        if mode in ("open", "native-files", "remote", "symlink", "sequential", "with", "other", "default", "batch", "batch-single", "grouped-open", "tokens", "nodisplay", "terminal-setting", "terminal-env", "terminal-with", "terminal-auto"):
+        if mode in ("open", "native-files", "remote", "symlink", "sequential", "with", "installed", "other", "default", "batch", "batch-single", "grouped-open", "tokens", "nodisplay", "terminal-setting", "terminal-env", "terminal-with", "terminal-auto"):
             deadline = time.monotonic() + 5
             expected = [b"sftp://fixture.invalid/private.txt".hex()] if mode == "remote" else sorted(path.hex() for path in paths)
             while True:
@@ -282,6 +282,7 @@ def main():
     run_case(binary, "symlink", [b"linked-document"])
     run_case(binary, "sequential", [b"first.txt", b"second.txt", b"third.txt"])
     run_case(binary, "with", [b"explicit.txt", "space ' $() café\n.txt".encode(), b"raw-\xff.txt"])
+    run_case(binary, "installed", [b"notes.md", "space ' $() café.md".encode()])
     run_case(binary, "other", ["other space café.txt".encode(), b"other-raw-\xff.txt"])
     run_case(binary, "default", [b"new-default.txt"])
     run_case(binary, "default-error", [b"never-launched.txt"])

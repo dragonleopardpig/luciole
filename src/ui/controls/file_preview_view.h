@@ -15,7 +15,7 @@ class StructuredPreviewView;
 class FilePreviewView final : public Flex {
 public:
   struct Actions {
-    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, imageZoomChanged,
+    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, editVisually, imageZoomChanged,
         presentationChanged;
     std::function<void(int)> showDocumentPage;
     std::function<void(std::uint64_t)> showTextPage;
@@ -25,6 +25,8 @@ public:
   FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, int& imageZoom, Actions actions);
   // The docked pane's close button; Column view's preview column has none, as in HyprFM.
   void setClosable(bool closable);
+  // The visual Markdown editor's name for the Edit in… button beside Edit Source; empty hides the button.
+  void setVisualEditor(const std::string& name);
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false
@@ -64,6 +66,8 @@ private:
   Button *m_firstPage, *m_previousPage, *m_nextPage, *m_lastPage, *m_zoomOut, *m_zoomReset, *m_zoomIn;
   Button* m_expandPreview = nullptr;
   Button* m_edit = nullptr;
+  Button* m_editVisually = nullptr;
+  std::string m_visualEditor;
   Button* m_close = nullptr;
   Button* m_sourceToggle = nullptr;
   Button* m_fullText = nullptr;

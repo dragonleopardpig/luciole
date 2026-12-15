@@ -240,6 +240,26 @@ int main(int argc, char** argv) {
       TEST_CHECK(callbacks == 1 && errors == 0);
       return 0;
     }
+    // The preview's Edit in… button: the markdown_editor setting names a desktop file, found without its suffix and
+    // even when hidden from menus, which then opens each Markdown file it is given.
+    if (mode == "installed") {
+      TEST_CHECK(!luciole::installedApplication(""));
+      TEST_CHECK(!luciole::installedApplication("missing-luciole-editor.desktop"));
+      TEST_CHECK(!luciole::installedApplication("../applications/fixture.desktop"));
+      const auto app = luciole::installedApplication("fixture");
+      TEST_CHECK(app && app->id == "fixture.desktop" && app->name == "Private launch fixture");
+      TEST_CHECK(luciole::installedApplication("fixture.desktop").has_value());
+      for (int i = 2; i < argc; ++i) {
+        launcher->openWith(luciole::Location::fromPath(argv[i]), *app);
+      }
+      while (launcher->busy()) {
+        (void)g_main_context_iteration(nullptr, false);
+        TEST_CHECK(g_get_monotonic_time() < deadline);
+        g_usleep(1000);
+      }
+      TEST_CHECK(callbacks == argc - 2 && errors == 0);
+      return 0;
+    }
     if (mode.starts_with("terminal-")) {
       launcher->setTerminalCommand(
           mode == "terminal-setting"       ? "foot"

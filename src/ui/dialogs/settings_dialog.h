@@ -43,6 +43,11 @@ private:
   );
   void addToolbar();
   void addTerminal();
+  // A free text setting, committed on Enter or when the field loses focus.
+  void addText(
+      luciole::PreferenceKey<std::string> key, std::string luciole::BrowserSettings::* field, const std::string& title,
+      const std::string& placeholder, const std::string& subtitle
+  );
   void addGeneralPage();
   void addAppearancePage(bool compositorSupportsSSD);
   void addViewsPage();

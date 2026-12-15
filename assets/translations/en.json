@@ -1543,7 +1543,8 @@
       "title": "Edit source",
       "too-large": "The edited file exceeds 1 MiB.",
       "unsaved": "This file has unsaved changes.",
-      "unsupported": "Select a local text file under 1 MiB with a single filename."
+      "unsupported": "Select a local text file under 1 MiB with a single filename.",
+      "visual": "Edit in {app}"
     },
     "error": {
       "source-changed": "The previewed item changed. Select it again.",
@@ -2173,6 +2174,10 @@
     },
     "long-filenames": {
       "end": "Shorten at the End",
+    "markdown-editor": {
+      "hint": "Desktop file of the app that the preview's Edit in… button opens for Markdown files, such as marktext.desktop. Leave empty to hide the button.",
+      "label": "Markdown Editor"
+    },
       "hint": "Grid view wraps names over two lines first",
       "label": "Long Filenames",
       "middle": "Shorten in the Middle"
@@ -2207,7 +2212,8 @@
     "option": {
       "always": "Always",
       "automatic": "Automatic",
-      "never": "Never"
+      "never": "Never",
+      "none": "None"
     },
     "order": {
       "custom": "Custom",

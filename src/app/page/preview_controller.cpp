@@ -14,6 +14,7 @@
 #include "fs/file_metadata.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
+#include "platform/file_launcher.h"
 #include "render/render_context.h"
 #include "thumbnails/document_provider.h"
 #include "thumbnails/preview_service.h"
@@ -34,10 +35,32 @@ using Action = luciole::BrowserAction;
 PreviewController::PreviewController(
     PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
     luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
-    ScratchpadController& scratchpad
+    ScratchpadController& scratchpad, luciole::FileLauncher& launcher
 )
     : m_page(page), m_preview(preview), m_thumbnails(thumbnails), m_icons(icons), m_renderer(renderer),
-      m_applications(applications), m_scratchpad(scratchpad), m_sourceEditor(page) {}
+      m_applications(applications), m_scratchpad(scratchpad), m_launcher(launcher), m_sourceEditor(page) {}
+
+PreviewController::~PreviewController() = default;
+
+void PreviewController::setMarkdownEditor(const std::string& desktopId) {
+  if (desktopId == m_markdownEditorId && (m_markdownEditor || desktopId.empty())) {
+    return;
+  }
+  m_markdownEditorId = desktopId;
+  auto installed = luciole::installedApplication(desktopId);
+  m_markdownEditor = installed ? std::make_unique<luciole::ApplicationChoice>(std::move(*installed)) : nullptr;
+  const std::string name = m_markdownEditor ? m_markdownEditor->name : std::string();
+  bool shown = false;
+  for (auto* view : {m_view, m_quickPreview}) {
+    if (view) {
+      view->setVisualEditor(name);
+      shown = true;
+    }
+  }
+  if (shown) {
+    m_page.requestSync();
+  }
+}
 
 void PreviewController::sync() {
   auto* surface = m_page.popupSurface();
@@ -154,6 +177,31 @@ void PreviewController::editPreviewed(bool quick) {
   });
 }
 
+void PreviewController::editVisually(bool quick) {
+  const auto entry = m_preview.snapshot().entry;
+  if (!entry || m_page.choosing() || !m_markdownEditor) {
+    return;
+  }
+  if (m_column && !quick) {
+    m_page.focusCurrentColumn();
+  }
+  const auto request = m_page.requestFor({*entry});
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  DeferredCall::callLater([this, lifetime, request, entry, quick] {
+    if (lifetime.expired() || !m_page.active() || !m_markdownEditor || (quick && !m_quickPreview)) {
+      return;
+    }
+    if (!m_page.actionState(Action::OpenWith, request).enabled) {
+      m_page.actionError(i18n::tr("preview.error.source-changed"));
+      return;
+    }
+    if (quick) {
+      m_page.dismissPopup();
+    }
+    m_launcher.openWith(entry->location(), *m_markdownEditor);
+  });
+}
+
 std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
   std::function<void()> scratchpad;
   if (quick && m_scratchpad.available()) {
@@ -166,11 +214,12 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
       });
     };
   }
-  std::function<void()> edit;
+  std::function<void()> edit, visualEdit;
   if (!m_page.choosing()) {
     edit = [this, quick] { editPreviewed(quick); };
+    visualEdit = [this, quick] { editVisually(quick); };
   }
-  return std::make_unique<FilePreviewView>(
+  auto view = std::make_unique<FilePreviewView>(
       m_icons, quick, quick ? m_quickTextZoom : m_sideTextZoom, quick ? m_quickImageZoom : m_sideImageZoom,
       FilePreviewView::Actions{
           .close =
@@ -186,6 +235,7 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           .toggleExpanded = [this] { toggleQuickPreviewExpanded(); },
           .scratchpad = std::move(scratchpad),
           .edit = std::move(edit),
+          .editVisually = std::move(visualEdit),
           .imageZoomChanged = [this] { sync(); },
           .presentationChanged =
               [this, quick] {
@@ -199,6 +249,8 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           .showTextPage = [this](std::uint64_t page) { m_preview.showTextPage(page); }
       }
   );
+  view->setVisualEditor(m_markdownEditor ? m_markdownEditor->name : std::string());
+  return view;
 }
 
 bool PreviewController::quickPreviewExpanded() const {

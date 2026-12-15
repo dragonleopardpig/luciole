@@ -56,7 +56,11 @@ Drag over text to select it in either preview. Press `Ctrl+A` with the text focu
 
 ## Edit a text file or write a note
 
-The pencil in the preview header opens a local text file for editing. Save with `Ctrl+S` or **Save**. If the file changed on disk after you opened it, the editor reports the conflict and keeps your draft. The editor supports regular files up to 1 MiB on disk and preserves the original encoding and line-ending style for supported text files; a file that mixes line endings keeps each line's own. While a save runs, the editor takes no typing, so nothing typed then is lost.
+The pencil with angle brackets (**Edit source**) in the preview header opens a local text file for editing. Save with `Ctrl+S` or **Save**. If the file changed on disk after you opened it, the editor reports the conflict and keeps your draft. The editor supports regular files up to 1 MiB on disk and preserves the original encoding and line-ending style for supported text files; a file that mixes line endings keeps each line's own. While a save runs, the editor takes no typing, so nothing typed then is lost.
+
+A Markdown file also has **Edit in MarkText**, the writing pen beside **Edit source**. It opens the file in MarkText, which edits the rendered document directly: headings, lists, tables and formulas as they will look, with no Markdown syntax to type. MarkText opens in its own window. Each time you save there, the preview updates to the saved file. To try it, select a `.md` file with the preview shown, click the writing pen, change a heading in MarkText and press `Ctrl+S`. The preview shows the new heading.
+
+The `markdown_editor` setting, under **Settings → Appearance → Preview → Markdown Editor**, chooses the editor. Its value is the editor's desktop file, `marktext.desktop` by default; another visual editor such as `typora.desktop` works too, and the button takes that editor's name. If the setting is empty, or the editor is not installed, Markdown files show only **Edit source**. The file picker offers neither editor.
 
 The **Scratchpad** button in the toolbar or Quick Preview opens a note for the active pane. Edit the suggested filename and save with `Ctrl+S`. Luciole creates a new file in the folder where the note started. Hide the scratchpad and open it again to continue the draft. Luciole asks before closing a pane, tab or window that contains unsaved edits.
 

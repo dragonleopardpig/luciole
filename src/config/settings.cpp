@@ -606,6 +606,7 @@ namespace {
       ),
       describe(P::EmbeddedTerminal, "embedded_terminal", [](S& s) -> auto& { return s.embeddedTerminal; }),
       describe(P::TerminalCommand, "terminal_command", [](S& s) -> auto& { return s.terminalCommand; }),
+      describe(P::MarkdownEditor, "markdown_editor", [](S& s) -> auto& { return s.markdownEditor; }),
       describe(P::Keybinds, "keybinds", [](S& s) -> auto& { return s.keybinds; }),
   };
   constexpr std::size_t kPreferenceCount = std::tuple_size_v<decltype(kPreferences)>;

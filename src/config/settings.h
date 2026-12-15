@@ -100,6 +100,8 @@ namespace luciole {
     ThumbnailOptions thumbnails;
     bool embeddedTerminal = true;
     std::string terminalCommand;
+    // Desktop file of the visual Markdown editor the preview's Edit Visually button opens; empty hides the button.
+    std::string markdownEditor = "marktext.desktop";
     KeybindConfig keybinds;
     bool operator==(const BrowserSettings&) const = default;
   };
@@ -232,6 +234,7 @@ namespace luciole {
     ThumbnailCacheMib,
     EmbeddedTerminal,
     TerminalCommand,
+    MarkdownEditor,
     Keybinds,
     Count
   };
@@ -256,6 +259,7 @@ namespace luciole {
     using Id = BrowserPreferenceId;
     static constexpr PreferenceKey<bool> EmbeddedTerminal{Id::EmbeddedTerminal};
     static constexpr PreferenceKey<std::string> TerminalCommand{Id::TerminalCommand};
+    static constexpr PreferenceKey<std::string> MarkdownEditor{Id::MarkdownEditor};
     static constexpr PreferenceKey<luciole::ActivationMode> ActivationMode{Id::ActivationMode};
     static constexpr PreferenceKey<luciole::TypingMode> TypingMode{Id::TypingMode};
     static constexpr PreferenceKey<bool> SearchContents{Id::SearchContents};

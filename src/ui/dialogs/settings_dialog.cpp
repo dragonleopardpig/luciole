@@ -357,6 +357,10 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
       P::PreviewWidth, i18n::tr("settings.preview-width.label"),
       {luciole::kMinPreviewWidth, std::numeric_limits<int>::max()}, "px", i18n::tr("settings.preview-width.hint")
   );
+  addText(
+      P::MarkdownEditor, &luciole::BrowserSettings::markdownEditor, i18n::tr("settings.markdown-editor.label"),
+      i18n::tr("settings.option.none"), i18n::tr("settings.markdown-editor.hint")
+  );
 }
 
 void SettingsDialog::addViewsPage() {
@@ -753,27 +757,37 @@ void SettingsDialog::addTerminal() {
       P::EmbeddedTerminal, i18n::tr("settings.embedded-terminal.label"), i18n::tr("settings.embedded-terminal.hint")
   );
 #endif
+  addText(
+      P::TerminalCommand, &luciole::BrowserSettings::terminalCommand, i18n::tr("settings.terminal-command.label"),
+      i18n::tr("settings.option.automatic"), i18n::tr("settings.terminal-command.hint")
+  );
+}
+
+void SettingsDialog::addText(
+    luciole::PreferenceKey<std::string> key, std::string luciole::BrowserSettings::* field, const std::string& title,
+    const std::string& placeholder, const std::string& subtitle
+) {
   auto control = std::make_unique<Input>();
   auto* input = control.get();
   input->setMinLayoutWidth(180.0F);
   input->setSize(180.0F, Style::controlHeight);
-  input->setPlaceholder(i18n::tr("settings.option.automatic"));
-  const auto commit = [this, input] {
+  input->setPlaceholder(placeholder);
+  const auto commit = [this, input, key, field] {
     const auto value = input->value();
-    if (value != m_current.terminalCommand) {
-      send(P::TerminalCommand, std::optional(value));
+    if (value != m_current.*field) {
+      send(key, std::optional(value));
     }
   };
   input->setOnSubmit([commit](const std::string&) { commit(); });
   input->setOnFocusLoss(commit);
   addRow<std::string>(
-      P::TerminalCommand, i18n::tr("settings.terminal-command.label"),
+      key, title,
       [input](const std::string& value) {
         if (!input->inputArea()->focused()) {
           input->setValue(value);
         }
       },
-      std::move(control), i18n::tr("settings.terminal-command.hint")
+      std::move(control), subtitle
   );
 }
 

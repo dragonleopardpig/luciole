@@ -8,7 +8,9 @@
 #include <utility>
 
 namespace luciole {
+  struct ApplicationChoice;
   class FileIconCache;
+  class FileLauncher;
   class PreviewService;
   class ThumbnailService;
 } // namespace luciole
@@ -28,8 +30,13 @@ public:
   PreviewController(
       PageContext& page, luciole::PreviewService& preview, luciole::ThumbnailService& thumbnails,
       luciole::FileIconCache& icons, RenderContext& renderer, ApplicationChooserController& applications,
-      ScratchpadController& scratchpad
+      ScratchpadController& scratchpad, luciole::FileLauncher& launcher
   );
+  ~PreviewController();
+
+  // The markdown_editor setting: the desktop file id of the visual Markdown editor; empty or not installed hides
+  // the Edit in… button.
+  void setMarkdownEditor(const std::string& desktopId);
 
   // Asks the preview service for the selected item at the size the pane or popup shows it.
   void sync();
@@ -66,6 +73,8 @@ public:
 private:
   void openPreviewed(bool with);
   void editPreviewed(bool quick);
+  // Opens the previewed Markdown file in the visual editor's own window; the preview follows its saves.
+  void editVisually(bool quick);
   void toggleQuickPreviewExpanded();
   void showDocumentPage(bool quick, int page);
   std::unique_ptr<FilePreviewView> makeView(bool quick);
@@ -79,7 +88,10 @@ private:
   RenderContext& m_renderer;
   ApplicationChooserController& m_applications;
   ScratchpadController& m_scratchpad;
+  luciole::FileLauncher& m_launcher;
   SourceEditorController m_sourceEditor;
+  std::string m_markdownEditorId;
+  std::unique_ptr<luciole::ApplicationChoice> m_markdownEditor;
   FilePreviewView* m_view = nullptr;
   FilePreviewView* m_quickPreview = nullptr;
   std::shared_ptr<VideoPreview> m_video;

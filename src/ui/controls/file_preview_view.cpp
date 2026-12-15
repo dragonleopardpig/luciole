@@ -281,8 +281,15 @@ void FilePreviewView::buildHeader(Actions& actions) {
   if (m_quick && actions.scratchpad) {
     controls->addChild(tool(nullptr, "notes", i18n::tr("scratchpad.editor.title"), std::move(actions.scratchpad)));
   }
+  // Markdown has two editors: the visual one (MarkText by default) edits the rendered document in its own window,
+  // which the preview follows as it saves; Edit Source edits the text here.
+  if (actions.editVisually) {
+    controls->addChild(tool(&m_editVisually, "writing", {}, std::move(actions.editVisually)));
+    m_editVisually->setVisible(false);
+    m_editVisually->setParticipatesInLayout(false);
+  }
   if (actions.edit) {
-    controls->addChild(tool(&m_edit, "pencil", i18n::tr("preview.edit.title"), std::move(actions.edit)));
+    controls->addChild(tool(&m_edit, "pencil-code", i18n::tr("preview.edit.title"), std::move(actions.edit)));
   }
   if (m_quick) {
     luciole::applyDialogStyle(*this);
@@ -326,6 +333,7 @@ void FilePreviewView::fitDockHeader(float width) {
       m_fullText,
       m_open,
       m_openWith,
+      m_editVisually,
       m_edit,
       m_close
   };
@@ -433,6 +441,13 @@ void FilePreviewView::setClosable(bool closable) {
   }
 }
 
+void FilePreviewView::setVisualEditor(const std::string& name) {
+  m_visualEditor = name;
+  if (m_editVisually && !name.empty()) {
+    m_editVisually->setTooltip(i18n::tr("preview.edit.visual", "app", name));
+  }
+}
+
 void FilePreviewView::sync(
     const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel,
     luciole::TimeFormat timeFormat, bool expanded
@@ -508,14 +523,19 @@ void FilePreviewView::sync(
   m_rendered->setParticipatesInLayout(showRendered);
   m_rendered->setDocument(snapshot.rendered, full);
   m_rendered->setPresentation(textWidth, m_textZoom);
+  const bool editable = entry
+      && entry->type == luciole::FileType::Regular
+      && !entry->symlink
+      && entry->location().isNative()
+      && (!snapshot.text.empty() || (entry->contentType && luciole::contentTypeIsText(*entry->contentType)));
   if (m_edit) {
-    const bool editable = entry
-        && entry->type == luciole::FileType::Regular
-        && !entry->symlink
-        && entry->location().isNative()
-        && (!snapshot.text.empty() || (entry->contentType && luciole::contentTypeIsText(*entry->contentType)));
     m_edit->setVisible(editable);
     m_edit->setParticipatesInLayout(editable);
+  }
+  if (m_editVisually) {
+    const bool visual = editable && !m_visualEditor.empty() && snapshot.source == luciole::PreviewSource::Markdown;
+    m_editVisually->setVisible(visual);
+    m_editVisually->setParticipatesInLayout(visual);
   }
   // The quick preview titles itself with the file name; the docked pane names it in the body. The empty-state hint
   // reads as plain secondary text.

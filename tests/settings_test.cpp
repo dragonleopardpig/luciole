@@ -108,6 +108,22 @@ namespace {
     fixture.write("config.toml", "[browser]\nterminal_command = \"foot\\nkitty\"\n");
     TEST_CHECK(!service.reload());
   }
+  // The preview's Edit in… button opens the markdown_editor desktop file: MarkText unless set; empty hides it.
+  void testMarkdownEditor() {
+    Fixture fixture;
+    luciole::ConfigService service(fixture.paths());
+    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "marktext.desktop");
+    fixture.write("config.toml", "[browser]\nmarkdown_editor = 'typora.desktop'\n");
+    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "typora.desktop");
+    const std::array none{luciole::OverrideEdit{luciole::BrowserPreference::MarkdownEditor, std::string()}};
+    TEST_CHECK(service.saveOverrides(none) == luciole::AtomicWriteState::Durable);
+    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor.empty());
+    const std::array reset{luciole::OverrideEdit{luciole::BrowserPreference::MarkdownEditor, std::nullopt}};
+    TEST_CHECK(service.saveOverrides(reset) == luciole::AtomicWriteState::Durable);
+    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "typora.desktop");
+    fixture.write("config.toml", "[browser]\nmarkdown_editor = true\n");
+    TEST_CHECK(!service.reload() && service.settings().browser.markdownEditor == "typora.desktop");
+  }
   void testNewTabPreference() {
     Fixture fixture;
     luciole::ConfigService service(fixture.paths());
@@ -2094,6 +2110,7 @@ int main() {
     testBackgroundOpacity();
     testCornerRadiusScale();
     testTerminalCommand();
+    testMarkdownEditor();
     testSchemaAndDiagnostics();
     testPresentationSettings();
     testFilenameTruncation();
