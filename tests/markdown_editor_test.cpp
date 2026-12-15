@@ -1,9 +1,13 @@
 #include "markdown/editor.h"
 #include "markdown/inline_text.h"
+#include "markdown/picture_files.h"
 #include "test_check.h"
 
 #include <array>
 #include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
 #include <functional>
 #include <print>
 #include <random>
@@ -287,6 +291,45 @@ namespace {
 
   // Insert a table, fill it with Tab, align a column, add and remove rows and columns, leave it with Enter.
   // The image button puts a picture at the caret and edits the one beside it: its file and its description.
+  // Dropped pictures go in where they land, side by side, as one undo step; beside an image they never change it.
+  void droppedPictures() {
+    auto editor = open("See ![A cat](pics/cat.png) here.\n");
+    editor.select(Position{0, 7});
+    const std::array<md::Editor::Picture, 2> dropped{{
+        {.target = "a.png", .description = "a"},
+        {.target = "images/b c.png", .description = "b c"},
+    }};
+    editor.insertImages(dropped);
+    EXPECT(editor, "See ![A cat](pics/cat.png)![a](a.png)![b c](<images/b c.png>) here.\n");
+    TEST_CHECK(editor.selection().caret == (Position{0, 13}));
+    TEST_CHECK(editor.undo());
+    EXPECT(editor, "See ![A cat](pics/cat.png) here.\n");
+    // Not into code: no image there.
+    auto code = open("```\nx\n```\n");
+    code.select(Position{0, 1});
+    code.insertImages(dropped);
+    EXPECT(code, "```\nx\n```\n");
+  }
+
+  // Pictures under the note's folder keep their place; others are copied into its images folder, apart by name.
+  void pictureFiles() {
+    namespace fs = std::filesystem;
+    TEST_CHECK(md::pictureFile("a/b.PNG") && md::pictureFile("x.svg") && !md::pictureFile("notes.md"));
+    const auto root = fs::temp_directory_path() / std::format("luciole-pictures-{}", std::random_device{}());
+    const auto note = root / "notes";
+    fs::create_directories(note / "pics");
+    fs::create_directories(note / "images");
+    const auto write = [](const fs::path& path) { std::ofstream(path) << "picture"; };
+    write(note / "pics" / "cat.png");
+    write(root / "dog.png");
+    write(note / "images" / "dog.png");
+    const auto targets = md::pictureTargets(note, {note / "pics" / "cat.png", root / "dog.png", root / "none.png"});
+    TEST_CHECK((targets == std::vector<std::string>{"pics/cat.png", "images/dog (2).png"}));
+    TEST_CHECK(fs::exists(note / "images" / "dog (2).png") && fs::exists(root / "dog.png"));
+    std::error_code error;
+    fs::remove_all(root, error);
+  }
+
   void images() {
     auto editor = open("See here.\n");
     editor.select(Position{0, 4});
@@ -319,6 +362,40 @@ namespace {
     block.select(Position{0, 2});
     block.setImage({.target = "x.png", .description = ""});
     EXPECT(block, "```\ncode\n```\n");
+  }
+
+  // Cells copied from a spreadsheet arrive as tab-separated rows: they make a table, or fill one from the caret.
+  void spreadsheetPaste() {
+    auto editor = open("Intro\n");
+    editor.select(Position{0, 5});
+    editor.enter();
+    editor.paste("Name\tQty\r\nPears\t12\r\n");
+    EXPECT(editor, "Intro\n\n| Name  | Qty |\n| ----- | --- |\n| Pears | 12  |\n");
+    // The caret goes on after the table, on a line of its own.
+    TEST_CHECK(!editor.inTable() && editor.selection().caret == (Position{5, 0}));
+    editor.type("End.");
+    EXPECT(editor, "Intro\n\n| Name  | Qty |\n| ----- | --- |\n| Pears | 12  |\n\nEnd.\n");
+    // In a table they fill cells right and down from the caret's, the table growing to hold them.
+    editor.select(Position{4, 0});
+    editor.paste("7\t\"a\tb\"\n8\t\"two\nlines, \"\"quoted\"\"\"\n");
+    EXPECT(
+        editor,
+        "Intro\n\n| Name  | Qty |                        |\n| ----- | --- | ---------------------- |\n"
+        "| Pears | 7   | a b                    |\n|       | 8   | two<br>lines, \"quoted\" |\n\nEnd.\n"
+    );
+    TEST_CHECK(editor.inTable());
+    // One paste is one undo step.
+    TEST_CHECK(editor.undo());
+    EXPECT(editor, "Intro\n\n| Name  | Qty |\n| ----- | --- |\n| Pears | 12  |\n\nEnd.\n");
+    // Text with tabs that is no grid, such as indented code, goes in as typed; so does a grid in a code block.
+    auto code = open("x\n");
+    code.select(Position{0, 1});
+    code.paste("\tif a\n\t\tb\n");
+    TEST_CHECK(!code.markdown().contains('|') && code.markdown().contains("if a"));
+    auto fenced = open("```\nx\n```\n");
+    fenced.select(Position{0, 1});
+    fenced.paste("a\tb\n");
+    EXPECT(fenced, "```\nxa\tb\n\n```\n");
   }
 
   void tables() {
@@ -496,7 +573,7 @@ namespace {
         const auto anchor = place();
         const auto caret = pick(3) == 0 ? place() : anchor;
         editor.select({anchor, caret});
-        const auto op = pick(28);
+        const auto op = pick(29);
         steps.push_back(
             std::format("select {}:{}-{}:{} op {}", anchor.block, anchor.offset, caret.block, caret.offset, op)
         );
@@ -615,6 +692,27 @@ namespace {
                              }
           );
           break;
+        case 28: {
+          // A spreadsheet's cells: rows of tab-separated pieces, some quoted with a tab or a line inside.
+          const auto rows = 1 + pick(3);
+          const auto columns = 2 + pick(2);
+          std::string grid;
+          for (std::size_t r = 0; r < rows; ++r) {
+            for (std::size_t c = 0; c < columns; ++c) {
+              grid += c > 0 ? "\t" : "";
+              const auto& piece = pieces[pick(pieces.size())];
+              if (pick(4) == 0) {
+                // A quoted cell with a tab or a line break inside.
+                grid.append("\"").append(piece).append(pick(2) == 0 ? "\t" : "\n").append(piece).append("\"");
+              } else {
+                grid += piece;
+              }
+            }
+            grid += '\n';
+          }
+          editor.paste(grid);
+          break;
+        }
         default:
           editor.toggle(std::array{Style::Bold, Style::Italic, Style::Strike, Style::Code, Style::Math}[pick(5)]);
           break;
@@ -653,7 +751,10 @@ int main() {
   untouchedChunks();
   copyPaste();
   images();
+  droppedPictures();
+  pictureFiles();
   tables();
+  spreadsheetPaste();
   typingUndoesTogether();
   emptyFile();
   randomEdits();

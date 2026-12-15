@@ -7,6 +7,7 @@
 #include "core/input/key_symbols.h"
 #include "fs/background_job.h"
 #include "i18n/i18n.h"
+#include "markdown/picture_files.h"
 #include "platform/desktop_integration.h"
 #include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
@@ -20,6 +21,7 @@
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <utility>
 
 namespace {
@@ -298,6 +300,58 @@ void SourceEditorController::requestClose() {
     return;
   }
   close();
+}
+
+std::optional<luciole::FileDropTarget> SourceEditorController::pictureDrop(float x, float y) {
+#ifdef LUCIOLE_VISUAL_MARKDOWN
+  if (!m_formatted || m_popupMode || !m_location || m_dock == nullptr || m_saving) {
+    return std::nullopt;
+  }
+  auto* view = formattedView(true, *m_dock);
+  const auto note = m_location->nativePath();
+  if (!view->overText(x, y) || !note) {
+    return std::nullopt;
+  }
+  return luciole::FileDropTarget{
+      .receive =
+          [this, ticket = std::weak_ptr(m_request), x, y, folder = std::filesystem::path(*note).parent_path()](
+              const luciole::FilePayload& payload, const luciole::DropOptions&, const luciole::DropCompletion& finish
+          ) {
+            std::vector<std::filesystem::path> files;
+            for (const auto& location : payload.locations) {
+              if (const auto path = location.nativePath(); path && luciole::markdown::pictureFile(*path)) {
+                files.emplace_back(*path);
+              }
+            }
+            if (files.empty() || ticket.expired()) {
+              finish(false);
+              return;
+            }
+            luciole::runJob<std::vector<std::string>>(
+                [folder, files = std::move(files)] { return luciole::markdown::pictureTargets(folder, files); },
+                [this, ticket, x, y, finish](luciole::JobResult<std::vector<std::string>> targets) {
+                  const bool placed = targets
+                      && !targets->empty()
+                      && !ticket.expired()
+                      && m_dock != nullptr
+                      && m_formatted
+                      && !m_popupMode;
+                  if (placed) {
+                    formattedView(true, *m_dock)->dropPictures(x, y, *targets);
+                    sync();
+                  }
+                  finish(placed);
+                }
+            );
+          },
+      .preferred = luciole::DragAction::Copy,
+      .copyOnly = true,
+  };
+#else
+  (void)x;
+  (void)y;
+  return std::nullopt;
+#endif
 }
 
 void SourceEditorController::close() {

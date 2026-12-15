@@ -44,6 +44,8 @@ public:
   bool selectionKey(const KeyboardEvent& event);
   bool adjustmentWheel(const PointerEvent& event, bool quick, std::uint32_t modifiers);
   bool editorKey(const KeyboardEvent& event) { return m_sourceEditor.keyboard(event); }
+  // Pictures dropped on the pane's formatted Markdown editor: images in the note.
+  std::optional<luciole::FileDropTarget> pictureDrop(float x, float y) { return m_sourceEditor.pictureDrop(x, y); }
   bool editorDocked() const { return m_sourceEditor.docked(); }
   bool pendingEdits() const { return m_sourceEditor.pendingChanges(); }
   bool savingEdits() const { return m_sourceEditor.saving(); }

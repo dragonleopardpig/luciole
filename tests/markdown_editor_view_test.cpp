@@ -597,6 +597,15 @@ namespace {
     TEST_CHECK(same(h.markdown(), "Intro\n\n![A cat](pics/cat.png2)\n"));
     h.press("Undo (Ctrl+Z)");
     TEST_CHECK(same(h.markdown(), "Intro![A dog](dog.png)\n\n![A cat](pics/cat.png2)\n"));
+    // Pictures dropped on the text go in where they land, named by their files; a point off the text takes none.
+    const auto [dropX, dropY] = h.point(0, 2);
+    TEST_CHECK(h.view->overText(dropX, dropY) && !h.view->overText(-5.0F, dropY));
+    h.view->dropPictures(dropX, dropY, {"images/bird.png", "fish.jpg"});
+    TEST_CHECK(same(
+        h.markdown(), "In![bird](images/bird.png)![fish](fish.jpg)tro![A dog](dog.png)\n\n![A cat](pics/cat.png2)\n"
+    ));
+    h.press("Undo (Ctrl+Z)");
+    TEST_CHECK(same(h.markdown(), "Intro![A dog](dog.png)\n\n![A cat](pics/cat.png2)\n"));
   }
 } // namespace
 

@@ -57,6 +57,11 @@ public:
   void sync(bool busy, const std::string& message, bool confirmDiscard);
   // A save is running: edits wait until it ends.
   [[nodiscard]] bool busy() const noexcept { return m_busy; }
+  // Whether a point of the window is over the text, where dropped pictures go.
+  [[nodiscard]] bool overText(float x, float y) const;
+  // Pictures dropped at a point of the window: images there, each described by its file's name. `targets` are
+  // addresses from the note's folder.
+  void dropPictures(float x, float y, const std::vector<std::string>& targets);
 
 private:
   struct Tool {

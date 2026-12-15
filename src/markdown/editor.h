@@ -5,6 +5,7 @@
 #include <compare>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -87,6 +88,9 @@ namespace luciole::markdown {
     [[nodiscard]] std::optional<Picture> image() const;
     // Changes that image, or with none puts a new one in place of the selection; an empty target removes it.
     void setImage(const Picture& asked);
+    // New images at the caret, in place of the selection, as one undo step: dropped pictures. Even beside an image,
+    // these never change it.
+    void insertImages(std::span<const Picture> asked);
 
     // Level 1-6 turns the selected blocks into headings, 0 into paragraphs; choosing the level they all have
     // already turns them back into paragraphs.
@@ -127,6 +131,8 @@ namespace luciole::markdown {
     // The selection as Markdown (plain text inside code). Pasting that same text back keeps its styles and blocks;
     // other pasted text goes in as typed.
     std::string copy();
+    // Cells copied from a spreadsheet, rows of tab-separated text, fill the table's cells from the caret's, adding
+    // rows and columns as they need, or outside a table make a new one.
     void paste(std::string_view text);
 
   private:
@@ -178,6 +184,11 @@ namespace luciole::markdown {
     [[nodiscard]] std::vector<std::vector<Block>> grid(const TableSpan& table) const;
     // Puts `rows` in place of `table`, numbered and shaped as one table, the caret in cell (row, column).
     void replaceTable(const TableSpan& table, std::vector<std::vector<Block>> rows, int row, int column);
+    // Puts a table of `rows` at the caret as insertTable does, as one undo step; returns its first cell's index.
+    std::optional<std::size_t> placeTable(std::vector<std::vector<Block>> rows);
+    bool pasteCells(const std::vector<std::vector<std::string>>& cells);
+    // Pastes what copy() last gave, with its styles and blocks.
+    void pasteClip();
 
     Document m_document;
     Selection m_selection;

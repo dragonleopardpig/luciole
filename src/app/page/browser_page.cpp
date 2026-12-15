@@ -579,6 +579,9 @@ luciole::FileDropTarget BrowserPage::externalDrop(float x, float y, const std::v
   }
   m_pointerX = x;
   m_pointerY = y;
+  if (auto pictures = m_previewController.pictureDrop(x, y)) {
+    return std::move(*pictures);
+  }
   return m_dragDrop.externalDrop(x, y, pins);
 }
 

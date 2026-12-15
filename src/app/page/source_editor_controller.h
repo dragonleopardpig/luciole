@@ -1,5 +1,6 @@
 #pragma once
 
+#include "clipboard/text_clipboard.h"
 #include "fs/editable_text.h"
 #include "render/scene/node.h"
 
@@ -26,6 +27,9 @@ public:
   bool saving() const { return m_saving; }
   // The open editor is the formatted Markdown one.
   bool formatted() const { return m_location.has_value() && m_formatted; }
+  // Picture files dropped on the formatted editor in the pane go in as images where they drop: those under the
+  // note's folder as they are, others copied to an images folder beside the note. Nothing elsewhere.
+  std::optional<luciole::FileDropTarget> pictureDrop(float x, float y);
   void close();
 
 private:

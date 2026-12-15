@@ -461,6 +461,32 @@ void MarkdownEditorView::load(std::string_view markdown) {
   refreshTools();
 }
 
+bool MarkdownEditorView::overText(float x, float y) const {
+  if (!m_loaded || m_busy || m_scroll == nullptr || !visible()) {
+    return false;
+  }
+  float left = 0;
+  float top = 0;
+  Node::absolutePosition(m_scroll, left, top);
+  return x >= left && y >= top && x < left + m_scroll->width() && y < top + m_scroll->height();
+}
+
+void MarkdownEditorView::dropPictures(float x, float y, const std::vector<std::string>& targets) {
+  float left = 0;
+  float top = 0;
+  Node::absolutePosition(m_surface, left, top);
+  const auto at = m_surface->positionAt(x - left, y - top);
+  std::vector<md::Editor::Picture> pictures;
+  for (const auto& target : targets) {
+    const auto name = target.substr(target.find_last_of('/') + 1);
+    pictures.push_back({.target = target, .description = name.substr(0, name.find_last_of('.'))});
+  }
+  apply([&] {
+    m_editor->select(at);
+    m_editor->insertImages(pictures);
+  });
+}
+
 std::string MarkdownEditorView::markdown() const { return m_editor->markdown(); }
 
 bool MarkdownEditorView::modified() const { return m_editor->modified(); }
