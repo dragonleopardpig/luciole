@@ -254,6 +254,23 @@ browser_dep = declare_dependency(link_with: browser_lib, include_directories: sr
   dependencies: [model_dep, fs_dep, config_dep, noctalia_ui_dep],
 )
 
+# The preview's visual Markdown editor reads files with md4c; without it, Markdown files offer only Edit source.
+md4c = dependency('md4c', required: get_option('visual_markdown'))
+markdown_args = md4c.found() ? ['-DLUCIOLE_VISUAL_MARKDOWN'] : []
+markdown_deps = []
+if md4c.found()
+  markdown_lib = static_library('luciole-markdown',
+    files(
+      'src/markdown/document.cpp',
+      'src/markdown/inline_text.cpp',
+      'src/markdown/writer.cpp',
+    ),
+    include_directories: src_inc,
+    dependencies: [md4c, gio],
+  )
+  markdown_deps = [declare_dependency(link_with: markdown_lib, include_directories: src_inc, dependencies: [md4c, gio])]
+endif
+
 libacl = dependency('libacl')
 operations_lib = static_library('luciole-operations',
   files(

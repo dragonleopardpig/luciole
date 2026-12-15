@@ -1,0 +1,327 @@
+#include "markdown/document.h"
+#include "markdown/inline_text.h"
+#include "test_check.h"
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <print>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+namespace md = luciole::markdown;
+
+namespace {
+  using Kind = md::Container::Kind;
+
+  std::vector<std::string> chunkTexts(std::string_view text) {
+    std::vector<std::string> chunks;
+    for (const auto& range : md::chunkRanges(text)) {
+      chunks.emplace_back(text.substr(range.begin, range.end - range.begin));
+    }
+    return chunks;
+  }
+
+  // The Markdown the editor writes for a fragment once every block of it counts as changed.
+  std::string rewritten(std::string_view text) {
+    auto document = md::parse(text);
+    for (auto& chunk : document.chunks) {
+      chunk.dirty = true;
+    }
+    return md::serialize(document);
+  }
+
+  std::vector<md::Block> withoutChunks(std::vector<md::Block> blocks) {
+    for (auto& block : blocks) {
+      block.chunk = 0;
+    }
+    return blocks;
+  }
+
+  void chunks() {
+    const std::string text =
+        "---\ntitle: x\n---\n# Title\nFirst line\nlazy line\n\n- one\n\n  more of one\n- two\n"
+        "```\ncode\n\nstill code\n```\n> quote\nlazy\n\n<div>\nraw\n</div>\n\n| a | b |\n|---|---|\n"
+        "| 1 | 2 |\n\nSetext\n===\nafter\n***\n";
+    TEST_CHECK(
+        chunkTexts(text)
+        == (std::vector<std::string>{
+            "---\ntitle: x\n---\n",
+            "# Title\n",
+            "First line\nlazy line\n",
+            "- one\n\n  more of one\n- two\n",
+            "```\ncode\n\nstill code\n```\n",
+            "> quote\nlazy\n",
+            "<div>\nraw\n</div>\n",
+            "| a | b |\n|---|---|\n| 1 | 2 |\n",
+            "Setext\n===\n",
+            "after\n",
+            "***\n",
+        })
+    );
+    // An unclosed fence runs to the end; nothing after it is a chunk of its own.
+    TEST_CHECK((chunkTexts("```\na\n\n# not a heading\n") == std::vector<std::string>{"```\na\n\n# not a heading\n"}));
+    TEST_CHECK(chunkTexts("").empty() && chunkTexts("\n\n").empty());
+  }
+
+  void blocks() {
+    const auto document = md::parse(
+        "# Plan **now**\n\nSome *soft*\nbreak and `code` with [a link](https://x.org \"T\") and $x_1$.\n\n"
+        "1. first\n2. [ ] task\n   - nested\n\n> quoted\n\n```cpp\nint x;\n```\n\n---\n\n![alt text](img.png)\n"
+    );
+    const auto& blocks = document.blocks;
+    TEST_CHECK(blocks.size() == 9);
+    TEST_CHECK(blocks[0].kind == md::BlockKind::Heading && blocks[0].level == 1 && blocks[0].text == "Plan now");
+    TEST_CHECK((blocks[0].spans == std::vector<md::Span>{{5, 8, md::Style::Bold, {}, {}}}));
+    const auto& paragraph = blocks[1];
+    TEST_CHECK(paragraph.text == "Some soft\nbreak and code with a link and x_1.");
+    TEST_CHECK(
+        (paragraph.spans
+         == std::vector<md::Span>{
+             {5, 9, md::Style::Italic, {}, {}},
+             {20, 24, md::Style::Code, {}, {}},
+             {30, 36, md::Style::Link, "https://x.org", "T"},
+             {41, 44, md::Style::Math, {}, {}},
+         })
+    );
+    const md::Container ordered{.kind = Kind::Ordered, .marker = '.', .start = 1, .tight = true};
+    TEST_CHECK(blocks[2].text == "first" && (blocks[2].path == std::vector{ordered}) && !blocks[2].continues);
+    TEST_CHECK(blocks[3].text == "task" && blocks[3].task && !blocks[3].checked);
+    TEST_CHECK(blocks[4].text == "nested" && blocks[4].path.size() == 2 && blocks[4].path[1].kind == Kind::Bullet);
+    TEST_CHECK(blocks[5].text == "quoted" && blocks[5].path.size() == 1 && blocks[5].path[0].kind == Kind::Quote);
+    TEST_CHECK(blocks[6].kind == md::BlockKind::CodeBlock && blocks[6].info == "cpp" && blocks[6].text == "int x;");
+    TEST_CHECK(blocks[7].kind == md::BlockKind::Rule);
+    TEST_CHECK(blocks[8].kind == md::BlockKind::Paragraph && blocks[8].text == md::kObject);
+    const auto image = md::parseBlocks("![alt text](img.png)");
+    TEST_CHECK(image.size() == 1 && image[0].text == md::kObject);
+    TEST_CHECK((image[0].spans == std::vector<md::Span>{{0, 3, md::Style::Image, "img.png", "alt text"}}));
+    // Simple HTML styles read as styles; others keep the chunk as source.
+    const auto html = md::parseBlocks("a <b>bold</b> b<br>c");
+    TEST_CHECK(
+        html.size() == 1
+        && html[0].text
+            == "a bold b\xE2\x80\xA8"
+               "c"
+    );
+    TEST_CHECK((html[0].spans == std::vector<md::Span>{{2, 6, md::Style::Bold, {}, {}}}));
+    const auto raw = md::parse("a <span>x</span>\n\n| a |\n|---|\n");
+    TEST_CHECK(
+        raw.blocks.size() == 2 && raw.blocks[0].kind == md::BlockKind::Raw && raw.blocks[0].text == "a <span>x</span>"
+    );
+    TEST_CHECK(raw.blocks[1].kind == md::BlockKind::Raw && raw.blocks[1].chunk == 1);
+  }
+
+  // What the editor writes for blocks it changed reads back as the same blocks.
+  void writing() {
+    const auto check = [](std::string_view markdown, std::string_view expected) {
+      const auto written = rewritten(markdown);
+      if (written != expected) {
+        std::println(stderr, "rewrote {:?}\n     as {:?}\n   want {:?}", markdown, written, expected);
+      }
+      TEST_CHECK(written == expected);
+      TEST_CHECK(withoutChunks(md::parse(written).blocks) == withoutChunks(md::parse(markdown).blocks));
+    };
+    check("Setext\n======\n", "# Setext\n");
+    check("_one_ __two__ ~three~\n", "*one* **two** ~~three~~\n");
+    check("* a\n* b\n\n\n1) x\n7) y\n", "* a\n* b\n\n1) x\n2) y\n");
+    check("- a\n\n- b\n", "- a\n\n- b\n");
+    check("- [x] done\n- [ ] open\n", "- [x] done\n- [ ] open\n");
+    check("> - a\n>   - b\n>\n> c\n", "> - a\n>   - b\n>\n> c\n");
+    check("- a\n\n  second\n", "- a\n\n  second\n");
+    check("-\n- b\n", "-\n- b\n");
+    check("    indented\n", "```\nindented\n```\n");
+    check("a  \nb\\\nc\n", "a\\\nb\\\nc\n");
+    check("`` a`b ``\n", "``a`b``\n");
+    check("`` `x` ``\n", "`` `x` ``\n");
+    check("[x](<a b> \"t \\\"q\\\"\")\n", "[x](<a b> \"t \\\"q\\\"\")\n");
+    check("<https://x.org/a_b>\n", "<https://x.org/a_b>\n");
+    check("1\\. not a list\n\n\\# not a heading\n", "1\\. not a list\n\n\\# not a heading\n");
+    check("snake_case and \\_x\\_ and 2\\*3\n", "snake_case and \\_x\\_ and 2\\*3\n");
+    check("$$\nE = mc^2\n$$\n", "$$\nE = mc^2\n$$\n");
+  }
+
+  // Styles the editor sets on any range are written so they read back.
+  void styledRanges() {
+    const auto written = [](std::string text, std::vector<md::Span> spans) {
+      md::Block block{.text = std::move(text), .spans = std::move(spans)};
+      const auto markdown = md::serializeBlocks(std::span(&block, 1));
+      auto expected = block;
+      md::canonicalizeInline(expected.text, expected.spans);
+      const auto back = md::parseBlocks(markdown);
+      TEST_CHECK(back.size() == 1 && back[0].text == expected.text && back[0].spans == expected.spans);
+      return markdown;
+    };
+    using S = md::Style;
+    // Bold over part of an italic run.
+    TEST_CHECK(!written("aaaaa bbbbb ccccc", {{0, 11, S::Bold, {}, {}}, {6, 17, S::Italic, {}, {}}}).empty());
+    // Within a word, around punctuation and over trailing spaces.
+    written("abcdef", {{2, 4, S::Bold, {}, {}}});
+    written("say \"hi\" now", {{4, 8, S::Bold, {}, {}}});
+    TEST_CHECK(written("bold  rest", {{0, 6, S::Bold, {}, {}}}) == "**bold**  rest");
+    written("x bold y", {{2, 6, S::Bold, {}, {}}, {2, 6, S::Italic, {}, {}}, {2, 6, S::Strike, {}, {}}});
+    // A range Markdown marks cannot close takes an HTML tag; the other ranges keep their marks.
+    TEST_CHECK(
+        written("word.x and more", {{0, 5, S::Bold, {}, {}}, {11, 15, S::Italic, {}, {}}}) == "<b>word.</b>x and *more*"
+    );
+    TEST_CHECK(written("snake_case", {{0, 5, S::Italic, {}, {}}}) == "*snake*_case");
+    // A link with styles inside, and code inside bold.
+    written("see the docs now", {{4, 12, S::Link, "https://d.org/a b", {}}, {8, 12, S::Bold, {}, {}}});
+    written("run ls -l here", {{0, 14, S::Bold, {}, {}}, {4, 9, S::Code, {}, {}}});
+    // Characters that would be Markdown are escaped.
+    TEST_CHECK(written("# 1. *a* [b] <c> $d$ ~e~ `f`", {}) == "\\# 1. \\*a\\* \\[b\\] \\<c> \\$d\\$ \\~e\\~ \\`f\\`");
+    TEST_CHECK(written("-1\n2. two\n= x", {}) == "\\-1\n2\\. two\n\\= x");
+  }
+
+  // Random text full of Markdown's own characters, with random styles over it: whatever the editor holds is written
+  // so it reads back as the same text and styles, once tidied the way Markdown tidies it.
+  void randomStyles() {
+    const std::vector<std::string> pieces{
+        "a",
+        "b",
+        "word",
+        "1",
+        "2.",
+        " ",
+        " ",
+        "  ",
+        "\t",
+        "\n",
+        std::string(md::kLineBreak),
+        "*",
+        "_",
+        "`",
+        "[",
+        "]",
+        "(",
+        ")",
+        "<",
+        ">",
+        "#",
+        "-",
+        "+",
+        "=",
+        "!",
+        "$",
+        "~",
+        "\\",
+        "&",
+        "&amp;",
+        ";",
+        "|",
+        ":",
+        "\"",
+        "'",
+        ".",
+        "\u00e9",
+        "\u4e2d",
+        "x_y",
+        "http://e.org",
+    };
+    constexpr std::array kStyles{
+        md::Style::Bold, md::Style::Italic, md::Style::Strike, md::Style::Code, md::Style::Link
+    };
+    std::mt19937 random(20261215);
+    int failures = 0;
+    for (int round = 0; round < 4000; ++round) {
+      std::string text;
+      std::vector<std::size_t> bounds{0};
+      const auto length = std::uniform_int_distribution(0, 14)(random);
+      for (int i = 0; i < length; ++i) {
+        text += pieces[std::uniform_int_distribution<std::size_t>(0, pieces.size() - 1)(random)];
+        bounds.push_back(text.size());
+      }
+      std::vector<md::Span> spans;
+      const auto count = std::uniform_int_distribution(0, 4)(random);
+      for (int i = 0; i < count; ++i) {
+        auto a = bounds[std::uniform_int_distribution<std::size_t>(0, bounds.size() - 1)(random)];
+        auto b = bounds[std::uniform_int_distribution<std::size_t>(0, bounds.size() - 1)(random)];
+        const auto style = kStyles[std::uniform_int_distribution<std::size_t>(0, kStyles.size() - 1)(random)];
+        spans.push_back(
+            {std::min(a, b), std::max(a, b), style, style == md::Style::Link ? (i % 2 == 0 ? "x" : "y z") : ""}
+        );
+      }
+      md::canonicalizeInline(text, spans);
+      auto again = text;
+      auto againSpans = spans;
+      md::canonicalizeInline(again, againSpans);
+      TEST_CHECK(again == text && againSpans == spans);
+      md::Block block{.text = text, .spans = spans};
+      const auto markdown = md::serializeBlocks(std::span(&block, 1));
+      const auto back = md::parseBlocks(markdown);
+      const bool same =
+          text.empty() ? back.empty() : back.size() == 1 && back[0].text == text && back[0].spans == spans;
+      if (!same && ++failures <= 6) {
+        std::println(stderr, "text {:?} wrote {:?}", text, markdown);
+        for (const auto& span : spans) {
+          std::println(stderr, "  want {}-{} style {}", span.begin, span.end, static_cast<int>(span.style));
+        }
+        for (const auto& got : back) {
+          std::println(stderr, "  got text {:?}", got.text);
+          for (const auto& span : got.spans) {
+            std::println(stderr, "    {}-{} style {}", span.begin, span.end, static_cast<int>(span.style));
+          }
+        }
+      }
+    }
+    if (failures > 0) {
+      std::println(stderr, "{} of 4000 random styled texts did not read back", failures);
+    }
+    TEST_CHECK(failures == 0);
+  }
+
+  // The project's own Markdown: untouched it is written back byte for byte, and rewritten it reads back the same.
+  void corpus() {
+    const fs::path root = LUCIOLE_SOURCE_ROOT;
+    std::vector<fs::path> files{root / "README.md", root / "CONTRIBUTING.md", root / "PACKAGING.md"};
+    for (const auto& entry : fs::directory_iterator(root / "docs" / "user")) {
+      if (entry.path().extension() == ".md") {
+        files.push_back(entry.path());
+      }
+    }
+    std::size_t raw = 0;
+    std::size_t total = 0;
+    for (const auto& file : files) {
+      std::ifstream input(file);
+      std::stringstream buffer;
+      buffer << input.rdbuf();
+      const auto text = buffer.str();
+      const auto document = md::parse(text);
+      TEST_CHECK(md::serialize(document) == text);
+      const auto again = rewritten(text);
+      const auto reread = md::parse(again);
+      if (withoutChunks(reread.blocks) != withoutChunks(document.blocks)) {
+        for (std::size_t i = 0; i < std::min(reread.blocks.size(), document.blocks.size()); ++i) {
+          if (reread.blocks[i].text != document.blocks[i].text) {
+            std::println(
+                stderr, "{}: block {} {:?}\n  became {:?}", file.string(), i, document.blocks[i].text,
+                reread.blocks[i].text
+            );
+            break;
+          }
+        }
+      }
+      TEST_CHECK(withoutChunks(reread.blocks) == withoutChunks(document.blocks));
+      TEST_CHECK(rewritten(again) == again);
+      for (const auto& block : document.blocks) {
+        raw += block.kind == md::BlockKind::Raw ? 1 : 0;
+        ++total;
+      }
+    }
+    std::println("{} blocks in {} files, {} kept as source", total, files.size(), raw);
+    TEST_CHECK(total > 200 && raw * 10 < total);
+  }
+} // namespace
+
+int main() {
+  chunks();
+  blocks();
+  writing();
+  styledRanges();
+  randomStyles();
+  corpus();
+  std::println("Markdown document checks passed");
+  return 0;
+}

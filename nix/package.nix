@@ -39,6 +39,7 @@
   ffmpegthumbnailer,
   mpv-unwrapped,
   mpvScripts,
+  md4c,
   makeFontsConf,
   bat,
   pandoc,
@@ -175,6 +176,7 @@ stdenv.mkDerivation (finalAttrs: {
     acl
     libwebp
     mpv-unwrapped
+    md4c
     pixbufWithGlycin
     svgWithGlycin
     glycin-loaders
@@ -228,6 +230,7 @@ stdenv.mkDerivation (finalAttrs: {
   mesonFlags = [
     "-Dtests=disabled"
     "-Dembedded_video=enabled"
+    "-Dvisual_markdown=enabled"
     (lib.mesonOption "build_revision" buildRevision)
   ] ++ lib.optional (libghostty-vt != null) "-Dembedded_terminal=enabled";
   passthru.glycinLoaders = glycin-loaders;

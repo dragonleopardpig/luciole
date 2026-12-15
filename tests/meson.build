@@ -112,6 +112,13 @@ if terminal_sources.length() > 0
   ]
 endif
 
+# The visual Markdown editor exists only with md4c.
+if md4c.found()
+  test_table += [
+    {'name': 'markdown-document', 'deps': markdown_deps + [model_dep], 'setup': false},
+  ]
+endif
+
 # The preview pane's player exists only with libmpv: the user's mpv.conf must not take it out of the pane.
 if mpv.found()
   test_table += [

@@ -1,0 +1,94 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// A Markdown file as the visual editor shows it: blocks of plain text with styled ranges, inside quotes and lists.
+// The file is cut into chunks (a top-level block with the lines it spans); a chunk nobody edits is written back
+// byte for byte, so only what the user changed takes the editor's Markdown style.
+namespace luciole::markdown {
+  // U+FFFC stands in a block's text for an image; U+2028 is a hard line break, '\n' a soft one.
+  inline constexpr std::string_view kObject = "\xEF\xBF\xBC";
+  inline constexpr std::string_view kLineBreak = "\xE2\x80\xA8";
+
+  enum class Style : std::uint8_t { Bold, Italic, Strike, Code, Link, Math, DisplayMath, Image };
+
+  // Bytes [begin, end) of a block's text. Spans of one style never overlap or touch; a Link or Image span carries
+  // its target, and an Image span covers one kObject with its description in `title`.
+  struct Span {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    Style style = Style::Bold;
+    // Empty initialisers let designated initializers leave these out.
+    std::string target = {}; // NOLINT(readability-redundant-member-init)
+    std::string title = {};  // NOLINT(readability-redundant-member-init)
+    bool operator==(const Span&) const = default;
+  };
+
+  struct Container {
+    enum class Kind : std::uint8_t { Quote, Bullet, Ordered };
+    Kind kind = Kind::Quote;
+    // Bullet: '-', '*' or '+'. Ordered: '.' or ')'.
+    char marker = '-';
+    int start = 1;
+    // A list without blank lines between its items.
+    bool tight = true;
+    bool operator==(const Container&) const = default;
+  };
+
+  // Raw holds source the editor does not shape (tables, HTML, front matter, link definitions): its text is the
+  // chunk's Markdown, edited as plain text.
+  enum class BlockKind : std::uint8_t { Paragraph, Heading, CodeBlock, Rule, Raw };
+
+  struct Block {
+    BlockKind kind = BlockKind::Paragraph;
+    int level = 0;
+    std::vector<Container> path = {}; // NOLINT(readability-redundant-member-init)
+    // A later block of the innermost list's item: it has no marker of its own.
+    bool continues = false;
+    bool task = false;
+    bool checked = false;
+    std::string text = {};        // NOLINT(readability-redundant-member-init)
+    std::vector<Span> spans = {}; // NOLINT(readability-redundant-member-init)
+    // A code block's language.
+    std::string info = {}; // NOLINT(readability-redundant-member-init)
+    std::size_t chunk = 0;
+    bool operator==(const Block&) const = default;
+  };
+
+  struct Chunk {
+    // The blank lines between the previous chunk and this one.
+    std::string before;
+    // The chunk's text through its last line break.
+    std::string source;
+    bool dirty = false;
+  };
+
+  struct Document {
+    std::vector<Chunk> chunks;
+    // In file order; each names its chunk, and a chunk's blocks are consecutive.
+    std::vector<Block> blocks;
+    // Blank lines after the last chunk.
+    std::string after;
+  };
+
+  // Byte ranges of the top-level blocks of `markdown`, each through its last line break.
+  struct ChunkRange {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    bool operator==(const ChunkRange&) const = default;
+  };
+  std::vector<ChunkRange> chunkRanges(std::string_view markdown);
+
+  Document parse(std::string_view markdown);
+  // Untouched chunks as read; changed ones written from their blocks.
+  std::string serialize(const Document& document);
+  // The Markdown of blocks written together, as the editor writes a changed chunk. No final line break.
+  std::string serializeBlocks(std::span<const Block> blocks);
+  // Blocks of a Markdown fragment parsed on its own: what serializeBlocks must give back.
+  std::vector<Block> parseBlocks(std::string_view markdown);
+} // namespace luciole::markdown
