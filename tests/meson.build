@@ -112,6 +112,14 @@ if terminal_sources.length() > 0
   ]
 endif
 
+# The preview pane's player exists only with libmpv: the user's mpv.conf must not take it out of the pane.
+if mpv.found()
+  test_table += [
+    {'name': 'video-player-options', 'deps': [mpv, model_dep], 'setup': false,
+      'sources': files('../src/app/page/video_player_options.cpp')},
+  ]
+endif
+
 # Suites that publish through renameat2 flags run again as if on NFS or a FUSE filesystem that rejects them.
 rename_flags_unsupported = shared_module('rename-flags-unsupported',
   'rename_flags_unsupported.c',

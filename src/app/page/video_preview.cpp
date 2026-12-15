@@ -1,6 +1,7 @@
 #include "app/page/video_preview.h"
 
 #include "app/page/page_context.h"
+#include "app/page/video_player_options.h"
 #include "core/deferred_call.h"
 #include "core/input/key_symbols.h"
 #include "i18n/i18n.h"
@@ -159,26 +160,9 @@ void VideoPreview::start() {
   }
   m_player = mpv_create();
   if (m_player) {
-    // libmpv normally ignores the desktop player's config and keyboard bindings.
-    mpv_set_option_string(m_player, "config", "yes");
-    mpv_set_option_string(m_player, "input-default-bindings", "yes");
-    mpv_set_option_string(m_player, "input-cursor", "yes");
-    mpv_set_option_string(m_player, "vo", "libmpv");
-    mpv_set_option_string(m_player, "idle", "yes");
-    mpv_set_option_string(m_player, "keep-open", "yes");
-    mpv_set_option_string(m_player, "loop-file", "inf");
-    mpv_set_option_string(m_player, "screenshot-dir", "~~desktop/");
-    // Avoid multi-pass scaling artifacts on GLES when switching preview sizes.
-    mpv_set_option_string(m_player, "scale", "bicubic_fast");
-    mpv_set_option_string(m_player, "dscale", "bilinear");
-    mpv_set_option_string(m_player, "cscale", "bilinear");
-    if (const auto* scripts = std::getenv("LUCIOLE_MPV_SCRIPTS")) {
-      mpv_set_option_string(m_player, "scripts", scripts);
-      mpv_set_option_string(m_player, "osc", "no");
-    } else {
-      mpv_set_option_string(m_player, "osc", "yes");
-    }
+    luciole::setPlayerOptions(m_player, std::getenv("LUCIOLE_MPV_SCRIPTS"));
     if (mpv_initialize(m_player) >= 0) {
+      luciole::keepPlayerEmbedded(m_player);
       mpv_opengl_init_params gl{
           .get_proc_address = [](void*, const char* name) { return reinterpret_cast<void*>(eglGetProcAddress(name)); },
           .get_proc_address_ctx = nullptr
@@ -217,6 +201,10 @@ void VideoPreview::stop() {
   if (m_render) {
     mpv_render_context_set_update_callback(m_render, nullptr, nullptr);
     const bool current = m_renderer.makeCurrent(m_page.surface().renderTarget());
+    // mpv frees its GL objects in the current context: without the window's surface, at least the same context.
+    if (!current) {
+      (void)m_renderer.backend().makeCurrentNoSurface();
+    }
     mpv_render_context_free(m_render);
     m_render = nullptr;
     if (current) {
@@ -227,8 +215,13 @@ void VideoPreview::stop() {
   }
   mpv_terminate_destroy(m_player);
   m_player = nullptr;
+  const bool focused = m_area->focused();
   m_area->setVisible(false);
   m_play->setVisible(true);
+  if (focused) {
+    // The hidden player would keep the keyboard: after mpv's q or a failed file, keys go to the file list again.
+    m_page.focusFileList();
+  }
   m_page.surface().requestRedraw();
 }
 
@@ -292,6 +285,10 @@ bool VideoPreview::keyboard(const KeyboardEvent& event) {
       || (!m_fullscreen && !m_area->focused())
       || event.preedit
       || (event.modifiers & (KeyMod::Alt | KeyMod::Super))) {
+    return false;
+  }
+  // In the pane, Ctrl shortcuts stay Luciole's (new tab, close pane, location); full screen gives mpv every key.
+  if (!m_fullscreen && (event.modifiers & KeyMod::Ctrl)) {
     return false;
   }
   if (event.sym == XKB_KEY_F11) {
