@@ -77,6 +77,15 @@ namespace {
   constexpr float kTabEdgeStep = 14.0F;
   // The pointer rests this long near an end before the bar scrolls, so clicking an outer tab does not move it away.
   constexpr std::chrono::milliseconds kTabHoverDwellDelay{300};
+
+  // A divider's 1px line: Primary while held or focused, brighter under the pointer.
+  ColorSpec lineRole(bool strong, bool hovered) {
+    return colorSpecFromRole(
+        strong        ? ColorRole::Primary
+            : hovered ? ColorRole::OnSurfaceVariant
+                      : ColorRole::OutlineVariant
+    );
+  }
 } // namespace
 
 WorkspaceApplication::WorkspaceApplication(
@@ -2303,6 +2312,33 @@ void WorkspaceApplication::focusChanged(Host& host, InputArea* focused) {
   }
 }
 
+float WorkspaceApplication::arrangePreview(
+    Host& host, Renderer& renderer, const std::vector<luciole::TabId>& visible, const LayoutRect& body
+) {
+  const auto& window = m_model.windows().at(host.id);
+  auto& active = *m_pages.at(window.active);
+  const float right = body.x + body.width;
+  const float previewBudget = body.width - kMinimumPaneWidth * (visible.size() == 2 ? 2.0F : 1.0F);
+  host.previewWidthLimit =
+      active.previewVisible() && previewBudget >= luciole::kMinPreviewWidth ? static_cast<int>(previewBudget) : 0;
+  const float previewWidth =
+      static_cast<float>(std::min(host.previewDragWidth.value_or(active.previewWidth()), host.previewWidthLimit));
+  host.previewDivider->setVisible(previewWidth > 0);
+  host.previewResizeLine->setFill(
+      lineRole(host.previewDragWidth || host.previewDivider->focused(), host.previewDivider->hovered())
+  );
+  host.previewDivider->arrange(renderer, {right - previewWidth - 3, body.y, 6, body.height});
+  host.previewDivider->children().front()->arrange(renderer, {2.5F, 0, 1, body.height});
+  for (auto tab : visible) {
+    m_pages.at(tab)->setPreviewBounds(
+        tab == window.active && previewWidth > 0
+            ? std::optional(LayoutRect{right - previewWidth, body.y, previewWidth, body.height})
+            : std::nullopt
+    );
+  }
+  return previewWidth;
+}
+
 void WorkspaceApplication::prepare(Host& host) {
   if (host.closed
       || !host.surface.isRunning()
@@ -2502,31 +2538,7 @@ void WorkspaceApplication::prepare(Host& host) {
   const float left = sidebar;
   const float right = width;
   const bool split = visible.size() == 2;
-  const float previewBudget = right - left - kMinimumPaneWidth * (split ? 2.0F : 1.0F);
-  host.previewWidthLimit =
-      active.previewVisible() && previewBudget >= luciole::kMinPreviewWidth ? static_cast<int>(previewBudget) : 0;
-  const float previewWidth =
-      static_cast<float>(std::min(host.previewDragWidth.value_or(active.previewWidth()), host.previewWidthLimit));
-  host.previewDivider->setVisible(previewWidth > 0);
-  const auto lineRole = [](bool strong, bool hovered) {
-    return colorSpecFromRole(
-        strong        ? ColorRole::Primary
-            : hovered ? ColorRole::OnSurfaceVariant
-                      : ColorRole::OutlineVariant
-    );
-  };
-  host.previewResizeLine->setFill(
-      lineRole(host.previewDragWidth || host.previewDivider->focused(), host.previewDivider->hovered())
-  );
-  host.previewDivider->arrange(renderer, {right - previewWidth - 3, top, 6, bodyHeight});
-  host.previewDivider->children().front()->arrange(renderer, {2.5F, 0, 1, bodyHeight});
-  for (auto tab : visible) {
-    m_pages.at(tab)->setPreviewBounds(
-        tab == window.active && previewWidth > 0
-            ? std::optional(LayoutRect{right - previewWidth, top, previewWidth, bodyHeight})
-            : std::nullopt
-    );
-  }
+  const float previewWidth = arrangePreview(host, renderer, visible, {left, top, right - left, bodyHeight});
   const float content = std::max(1.0F, right - left - previewWidth);
   host.browsingBounds = {left, top, content, bodyHeight};
   const float minimumPane = std::min(kMinimumPaneWidth, content * 0.5F);

@@ -184,6 +184,9 @@ private:
   void syncTooltip(Host& host);
   // The window dispatcher's focus moved: the pages hear it and the pane that holds it becomes the active one.
   void focusChanged(Host& host, InputArea* focused);
+  // Sizes the docked preview and its divider within the body's width; returns the preview's width.
+  float
+  arrangePreview(Host& host, Renderer& renderer, const std::vector<luciole::TabId>& visible, const LayoutRect& body);
   void prepare(Host& host);
   // Points SVG icons of a theme that follows the color scheme at the current palette; true when that changed
   // what they draw.
