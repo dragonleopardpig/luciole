@@ -9,6 +9,7 @@
 #include <glib.h>
 #include <md4c.h>
 #include <optional>
+#include <ranges>
 #include <utility>
 
 namespace luciole::markdown {
@@ -419,6 +420,8 @@ namespace luciole::markdown {
       std::vector<Block> blocks;
       bool unsupported = false;
 
+      explicit Builder(std::string_view source) : m_source(source) {}
+
       static int enterBlock(MD_BLOCKTYPE type, void* detail, void* self) {
         static_cast<Builder*>(self)->enter(type, detail);
         return 0;
@@ -456,6 +459,21 @@ namespace luciole::markdown {
       std::vector<Container> m_path;
       std::vector<Item> m_items;
       std::optional<Block> m_leaf;
+      // The text md4c reads, and in a code block the indentation it gave as spaces and where its last line ended.
+      std::string_view m_source;
+      std::size_t m_indent = 0;
+      const char* m_codeEnd = nullptr;
+      // Lines of the code block so far; the line m_codeEnd is on, the fence 0 and the block's lines from 1; blank
+      // lines read before any other line is placed; and where the last text read from the source ended.
+      std::size_t m_lines = 0;
+      std::size_t m_codeLine = 0;
+      const char* m_lastSource = nullptr;
+      struct Blank {
+        std::size_t at;
+        std::size_t width;
+        std::size_t line;
+      };
+      std::vector<Blank> m_blanks;
       std::vector<Open> m_open;
       int m_image = 0;
       std::string m_alt;
@@ -511,6 +529,10 @@ namespace luciole::markdown {
         case MD_BLOCK_CODE:
           finishLeaf();
           startTaskBox();
+          m_indent = 0;
+          m_codeEnd = fenceLine(*static_cast<MD_BLOCK_CODE_DETAIL*>(detail));
+          m_lines = m_codeLine = 0;
+          m_blanks.clear();
           startLeaf(BlockKind::CodeBlock);
           m_leaf->info = attribute(static_cast<MD_BLOCK_CODE_DETAIL*>(detail)->info);
           return;
@@ -552,9 +574,14 @@ namespace luciole::markdown {
 
       void leave(MD_BLOCKTYPE type) {
         switch (type) {
+        case MD_BLOCK_CODE:
+          if (m_leaf) {
+            finishCode();
+          }
+          finishLeaf();
+          return;
         case MD_BLOCK_P:
         case MD_BLOCK_H:
-        case MD_BLOCK_CODE:
         case MD_BLOCK_TH:
         case MD_BLOCK_TD:
         case MD_BLOCK_TABLE:
@@ -727,7 +754,142 @@ namespace luciole::markdown {
         }
       }
 
+      // md4c 0.5.3 gives a code line's indentation as spaces of its own, a tab too; CommonMark keeps the tab. The
+      // spaces come from outside the source: the line's own whitespace, read in the source, takes their place.
+      bool codeIndent(MD_TEXTTYPE type, std::string_view text) {
+        if (type != MD_TEXT_CODE || !m_leaf || m_leaf->kind != BlockKind::CodeBlock) {
+          return false;
+        }
+        const auto* const begin = m_source.data();
+        const bool inSource = text.data() >= begin && text.data() + text.size() <= begin + m_source.size();
+        if (!inSource && !text.empty() && text.find_first_not_of(' ') == std::string_view::npos) {
+          m_indent += text.size();
+          return true;
+        }
+        if (m_indent > 0) {
+          const auto width = std::exchange(m_indent, 0);
+          if (inSource) {
+            m_leaf->text += sourceIndent(text.data(), width);
+          } else if (m_codeEnd != nullptr) {
+            // A blank line: it ends that many lines after the last line read.
+            m_leaf->text += sourceIndent(newline(m_codeEnd, m_lines + 2 - m_codeLine, true), width);
+          } else {
+            // A blank line before any line read: its whitespace is found once one is.
+            m_blanks.push_back({m_leaf->text.size(), width, m_lines});
+          }
+        }
+        if (inSource) {
+          for (const auto& blank : std::views::reverse(m_blanks)) {
+            const auto* end = newline(text.data(), m_lines - blank.line, false);
+            m_leaf->text.insert(blank.at, sourceIndent(end, blank.width));
+          }
+          m_blanks.clear();
+          m_codeEnd = text.data() + text.size();
+          m_codeLine = m_lines + 1;
+        } else if (text == "\n") {
+          ++m_lines;
+        }
+        return false;
+      }
+
+      // A fenced block's opening fence, in its info string or else the first fence after the text read last: a line
+      // of three fence characters after only indentation and the markers of quotes and list items.
+      [[nodiscard]] const char* fenceLine(const MD_BLOCK_CODE_DETAIL& detail) const {
+        const auto* const begin = m_source.data();
+        if (detail.fence_char == 0) {
+          return nullptr;
+        }
+        if (detail.info.text != nullptr && detail.info.text >= begin && detail.info.text < begin + m_source.size()) {
+          return detail.info.text;
+        }
+        auto line = std::size_t{0};
+        if (m_lastSource != nullptr) {
+          const auto next = m_source.find('\n', static_cast<std::size_t>(m_lastSource - begin));
+          if (next == std::string_view::npos) {
+            return nullptr;
+          }
+          line = next + 1;
+        }
+        const std::string fence(3, detail.fence_char);
+        while (line < m_source.size()) {
+          const auto end = std::min(m_source.find('\n', line), m_source.size());
+          const auto text = m_source.substr(line, end - line);
+          const auto lead = text.find_first_not_of(" \t>-*+.)0123456789");
+          if (lead != std::string_view::npos && text.substr(lead).starts_with(fence)) {
+            return begin + line;
+          }
+          line = end + 1;
+        }
+        return nullptr;
+      }
+
+      // The `count`th line end after `from`, or before it; null past the source.
+      [[nodiscard]] const char* newline(const char* from, std::size_t count, bool forward) const {
+        auto at = static_cast<std::size_t>(from - m_source.data());
+        for (std::size_t i = 0; i < count; ++i) {
+          if (forward) {
+            at = m_source.find('\n', i == 0 ? at : at + 1);
+          } else {
+            at = at == 0 ? std::string_view::npos : m_source.rfind('\n', at - 1);
+          }
+          if (at == std::string_view::npos) {
+            return nullptr;
+          }
+        }
+        return m_source.data() + at;
+      }
+
+      // Blank lines no line placed keep md4c's spaces.
+      void finishCode() {
+        for (const auto& blank : std::views::reverse(m_blanks)) {
+          m_leaf->text.insert(blank.at, std::string(blank.width, ' '));
+        }
+        m_blanks.clear();
+        // The next fence is looked for after this block's closing one.
+        if (m_codeEnd != nullptr) {
+          if (const auto* closing = newline(m_codeEnd, m_lines + 2 - m_codeLine, true)) {
+            m_lastSource = m_lastSource == nullptr ? closing : std::max(m_lastSource, closing);
+          }
+        }
+      }
+
+      // The whitespace ending at `end` that spans `width` columns, tabs stopping every 4 as md4c counts them; spaces
+      // when a tab straddles the start.
+      std::string sourceIndent(const char* end, std::size_t width) const {
+        if (end == nullptr) {
+          return std::string(width, ' ');
+        }
+        const auto stop = static_cast<std::size_t>(end - m_source.data());
+        const auto newline = m_source.rfind('\n', stop == 0 ? 0 : stop - 1);
+        const auto start = newline == std::string_view::npos || newline >= stop ? 0 : newline + 1;
+        std::vector<std::size_t> column(stop - start + 1, 0);
+        for (auto i = start; i < stop; ++i) {
+          const auto at = column[i - start];
+          column[i - start + 1] = m_source[i] == '\t' ? (at / 4 + 1) * 4 : at + 1;
+        }
+        if (column.back() < width) {
+          return std::string(width, ' ');
+        }
+        const auto want = column.back() - width;
+        auto from = stop;
+        while (from > start
+               && (m_source[from - 1] == ' ' || m_source[from - 1] == '\t')
+               && column[from - 1 - start] >= want) {
+          --from;
+        }
+        if (column[from - start] != want) {
+          return std::string(width, ' ');
+        }
+        return std::string(m_source.substr(from, stop - from));
+      }
+
       void append(MD_TEXTTYPE type, std::string_view text) {
+        if (text.data() >= m_source.data() && text.data() + text.size() <= m_source.data() + m_source.size()) {
+          m_lastSource = text.data() + text.size();
+        }
+        if (codeIndent(type, text)) {
+          return;
+        }
         if (m_image > 0) {
           if (type == MD_TEXT_NORMAL || type == MD_TEXT_CODE || type == MD_TEXT_LATEXMATH) {
             m_alt += text;
@@ -874,7 +1036,7 @@ namespace luciole::markdown {
     std::optional<std::vector<Block>> parseFragment(std::string_view markdown) {
       std::string text(steadyReading(markdown).first, '\n');
       text += markdown;
-      Builder builder;
+      Builder builder(text);
       const MD_PARSER parser{
           .abi_version = 0,
           .flags = kFlags,

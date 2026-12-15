@@ -131,6 +131,15 @@ namespace {
     TEST_CHECK(
         bracket.size() == 1 && bracket[0].kind == md::BlockKind::Paragraph && bracket[0].text == "a [x]://e.org b"
     );
+    // A code line's tabs stay tabs, where md4c 0.5.3 gives the indentation as spaces: at the top, in a list item and
+    // in a quote, on blank lines first, between and last.
+    const auto tabs =
+        md::parse("```\n\t\n\tif x\n\n  \ty\n\t\n```\n\n- ```\n  \tw\n  ```\n\n> ```\n> \tq\n> ```\n").blocks;
+    TEST_CHECK(tabs.size() == 3 && tabs[0].text == "\t\n\tif x\n\n  \ty\n\t");
+    TEST_CHECK(tabs.size() == 3 && tabs[1].text == "\tw" && tabs[2].text == "\tq");
+    // Blocks of blank lines only find their lines from their fences, one after another and in a quote.
+    const auto blank = md::parse("Text `a`\n\n```\n\t\n```\n\n```\n \t\n\n```\n\n> ```\n>\n> \t\n>\n> ```\n").blocks;
+    TEST_CHECK(blank.size() == 4 && blank[1].text == "\t" && blank[2].text == " \t\n" && blank[3].text == "\n\t\n");
     // A real definition still serves the links that use it.
     const auto defined = md::parse("[see][x]\n\n[x]: https://x.org\n").blocks;
     TEST_CHECK(!defined.empty() && defined[0].kind == md::BlockKind::Paragraph);
