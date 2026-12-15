@@ -8,25 +8,46 @@
 #include "fs/background_job.h"
 #include "i18n/i18n.h"
 #include "platform/desktop_integration.h"
+#include "render/scene/input_area.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/input.h"
 #include "ui/controls/text_editor_view.h"
+#ifdef LUCIOLE_VISUAL_MARKDOWN
+#include "ui/controls/markdown_editor_view.h"
+#endif
 #include "wayland/popup_surface.h"
 #include "wayland/wayland_seat.h"
 
 #include <algorithm>
 #include <utility>
 
-void SourceEditorController::open(luciole::Location location, bool popup) {
+namespace {
+#ifdef LUCIOLE_VISUAL_MARKDOWN
+  MarkdownEditorView* formattedView(bool formatted, Flex& view) {
+    return formatted ? static_cast<MarkdownEditorView*>(&view) : nullptr;
+  }
+#else
+  constexpr std::nullptr_t formattedView(bool, Flex&) { return nullptr; }
+#endif
+  TextEditorView* sourceView(bool formatted, Flex& view) {
+    return formatted ? nullptr : static_cast<TextEditorView*>(&view);
+  }
+} // namespace
+
+void SourceEditorController::open(luciole::Location location, bool popup, bool formatted) {
   if (m_location) {
     return;
   }
+#ifndef LUCIOLE_VISUAL_MARKDOWN
+  formatted = false;
+#endif
   if (m_dock) {
     (void)m_page.sceneRoot().removeChild(m_dock);
     m_dock = nullptr;
   }
   m_location = location;
   m_popupMode = popup;
+  m_formatted = formatted;
   m_text.clear();
   m_message = i18n::tr("preview.edit.loading");
   if (popup) {
@@ -63,7 +84,7 @@ void SourceEditorController::open(luciole::Location location, bool popup) {
           m_text = m_document->text;
           m_message.clear();
           if (auto* view = m_popup ? m_popup : m_dock) {
-            view->editor().setValue(m_text);
+            load(*view);
           }
           m_focus = true;
         } else {
@@ -75,25 +96,97 @@ void SourceEditorController::open(luciole::Location location, bool popup) {
   sync();
 }
 
-std::unique_ptr<TextEditorView> SourceEditorController::makeView() {
-  auto view = std::make_unique<TextEditorView>(
-      m_popupMode, i18n::tr("preview.edit.title"), luciole::locationEditText(*m_location), std::nullopt, m_text,
-      TextEditorView::Actions{
-          .nameChanged = {},
-          .textChanged =
-              [this](std::string text) {
-                m_text = std::move(text);
-                m_confirmDiscard = false;
-                m_message.clear();
-                sync();
-              },
-          .save = [this] { save(); },
-          .close = [this] { requestClose(); },
-          .discard = [this] { close(); },
-      }
-  );
-  view->sync(m_saving, pendingChanges(), m_message, m_document.has_value(), m_confirmDiscard);
+std::unique_ptr<Flex> SourceEditorController::makeView() {
+  const auto edited = [this](std::string text) {
+    m_text = std::move(text);
+    m_confirmDiscard = false;
+    m_message.clear();
+    sync();
+  };
+  std::unique_ptr<Flex> view;
+#ifdef LUCIOLE_VISUAL_MARKDOWN
+  if (m_formatted) {
+    view = std::make_unique<MarkdownEditorView>(
+        m_popupMode, i18n::tr("preview.format.title"), luciole::locationEditText(*m_location),
+        MarkdownEditorView::Actions{
+            // The editor writes the whole file only after an edit, never for a caret move.
+            .changed =
+                [this, edited] {
+                  if (auto* shown = m_popup ? m_popup : m_dock) {
+                    edited(formattedView(true, *shown)->markdown());
+                  }
+                },
+            .save = [this] { save(); },
+            .close = [this] { requestClose(); },
+            .discard = [this] { close(); },
+            .focus = [this](InputArea* area) { focus(area); },
+        }
+    );
+  }
+#endif
+  if (!view) {
+    view = std::make_unique<TextEditorView>(
+        m_popupMode, i18n::tr("preview.edit.title"), luciole::locationEditText(*m_location), std::nullopt, m_text,
+        TextEditorView::Actions{
+            .nameChanged = {},
+            .textChanged = edited,
+            .save = [this] { save(); },
+            .close = [this] { requestClose(); },
+            .discard = [this] { close(); },
+        }
+    );
+  }
+  if (m_document && m_formatted) {
+    load(*view);
+  }
+  syncView(*view);
   return view;
+}
+
+void SourceEditorController::load(Flex& view) const {
+  if (auto* formatted = formattedView(m_formatted, view)) {
+    formatted->load(m_text);
+  } else {
+    sourceView(m_formatted, view)->editor().setValue(m_text);
+  }
+}
+
+InputArea* SourceEditorController::focusTarget(Flex& view) const {
+  if (auto* formatted = formattedView(m_formatted, view)) {
+    return formatted->editorInput();
+  }
+  return sourceView(m_formatted, view)->editor().inputArea();
+}
+
+bool SourceEditorController::ownsInput(Flex& view, const InputArea* focus) const {
+  if (auto* formatted = formattedView(m_formatted, view)) {
+    return formatted->ownsInput(focus);
+  }
+  return sourceView(m_formatted, view)->ownsInput(focus);
+}
+
+bool SourceEditorController::busy(Flex& view) const {
+  if (auto* formatted = formattedView(m_formatted, view)) {
+    return formatted->busy();
+  }
+  return sourceView(m_formatted, view)->busy();
+}
+
+void SourceEditorController::syncView(Flex& view) const {
+  if (auto* formatted = formattedView(m_formatted, view)) {
+    formatted->sync(m_saving, m_message, m_confirmDiscard);
+  } else {
+    sourceView(m_formatted, view)
+        ->sync(m_saving, pendingChanges(), m_message, m_document.has_value(), m_confirmDiscard);
+  }
+}
+
+void SourceEditorController::focus(InputArea* area) {
+  if (m_popup && m_page.popupSurface()) {
+    m_page.popupDispatcher().setFocus(area);
+  } else if (m_dock) {
+    m_page.dispatcher().setFocus(area);
+  }
 }
 
 bool SourceEditorController::layout(const std::optional<LayoutRect>& bounds) {
@@ -113,7 +206,7 @@ bool SourceEditorController::layout(const std::optional<LayoutRect>& bounds) {
   m_dock->setVisible(true);
   m_dock->arrange(m_page.surface().renderTarget().renderer(), *bounds);
   if (std::exchange(m_focus, false)) {
-    m_page.dispatcher().setFocus(m_dock->editor().inputArea());
+    m_page.dispatcher().setFocus(focusTarget(*m_dock));
   }
   return true;
 }
@@ -125,14 +218,23 @@ bool SourceEditorController::keyboard(const KeyboardEvent& event) {
   }
   auto* view = m_page.popupSurface() ? m_popup : m_dock;
   auto& input = m_page.popupSurface() ? m_page.popupDispatcher() : m_page.dispatcher();
-  if (view && view->visible() && view->ownsInput(input.focusedArea()) && !KeySymbol::isTab(event.sym)) {
-    // While a save runs, keys go nowhere: not into text the save would drop, nor to the file list behind.
-    if (!view->busy()) {
-      input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
-    }
+  auto* focused = input.focusedArea();
+  if (!view || !view->visible() || !ownsInput(*view, focused)) {
+    return false;
+  }
+  // The formatted text takes Tab and Shift+Tab to indent list items; elsewhere they move the focus.
+  if (m_formatted && focused == focusTarget(*view)) {
+    focused->dispatchKey(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
     return true;
   }
-  return false;
+  if (KeySymbol::isTab(event.sym)) {
+    return false;
+  }
+  // While a save runs, keys go nowhere: not into text the save would drop, nor to the file list behind.
+  if (!busy(*view)) {
+    input.keyEvent(event.sym, event.utf32, event.modifiers, event.pressed, event.preedit);
+  }
+  return true;
 }
 
 void SourceEditorController::save() {
@@ -163,7 +265,7 @@ void SourceEditorController::save() {
         const bool reveal =
             selected.empty() || (selected.size() == 1 && model.location(selected.front()) == m_location);
         m_page.refreshAfterRename(*m_location, reveal ? m_location : std::nullopt);
-        m_page.actionError(i18n::tr("preview.edit.saved"));
+        m_page.actionError(i18n::tr(m_formatted ? "preview.format.saved" : "preview.edit.saved"));
         close();
       }
   );
@@ -200,13 +302,12 @@ void SourceEditorController::close() {
 }
 
 void SourceEditorController::sync() {
-  auto* editor = m_popup ? m_popup : m_dock;
-  if (editor) {
-    editor->sync(m_saving, pendingChanges(), m_message, m_document.has_value(), m_confirmDiscard);
+  if (auto* view = m_popup ? m_popup : m_dock) {
+    syncView(*view);
   }
   if (m_popup && m_page.popupSurface()) {
     if (std::exchange(m_focus, false)) {
-      m_page.popupDispatcher().setFocus(m_popup->editor().inputArea());
+      m_page.popupDispatcher().setFocus(focusTarget(*m_popup));
     }
     m_page.popupSurface()->requestLayout();
   }

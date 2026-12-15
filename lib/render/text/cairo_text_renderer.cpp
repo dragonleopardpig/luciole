@@ -248,6 +248,51 @@ namespace {
       return result;
     }
 
+    TextCaret caret(std::size_t index) const override {
+      const auto at = static_cast<int>(std::min(index, text().size()));
+      PangoRectangle strong{};
+      pango_layout_get_cursor_pos(m_layout, at, &strong, nullptr);
+      int line = 0;
+      int x = 0;
+      pango_layout_index_to_line_x(m_layout, at, 0, &line, &x);
+      return {
+          .x = static_cast<float>(strong.x - m_left) / m_unit,
+          .y = static_cast<float>(strong.y - m_baseline) / m_unit,
+          .height = static_cast<float>(strong.height) / m_unit,
+          .line = line,
+      };
+    }
+
+    int lineCount() const override { return pango_layout_get_line_count(m_layout); }
+
+    std::size_t step(std::size_t index, bool forward, bool word) const override {
+      const char* start = pango_layout_get_text(m_layout);
+      const auto length = text().size();
+      index = std::min(index, length);
+      int count = 0;
+      const PangoLogAttr* attrs = pango_layout_get_log_attrs_readonly(m_layout, &count);
+      auto offset = static_cast<int>(g_utf8_pointer_to_offset(start, start + index));
+      // One attribute per character and one past the end.
+      const auto stops = [&](int at) {
+        if (!word) {
+          return attrs[at].is_cursor_position != 0;
+        }
+        return forward ? attrs[at].is_word_end != 0 : attrs[at].is_word_start != 0;
+      };
+      if (forward) {
+        do {
+          ++offset;
+        } while (offset < count - 1 && !stops(offset));
+        offset = std::min(offset, count - 1);
+      } else {
+        do {
+          --offset;
+        } while (offset > 0 && !stops(offset));
+        offset = std::max(offset, 0);
+      }
+      return static_cast<std::size_t>(g_utf8_offset_to_pointer(start, offset) - start);
+    }
+
   private:
     PangoLayout* m_layout;
     float m_unit;

@@ -117,6 +117,7 @@ if md4c.found()
   test_table += [
     {'name': 'markdown-document', 'deps': markdown_deps + [model_dep], 'setup': false},
     {'name': 'markdown-editor', 'deps': markdown_deps + [model_dep], 'setup': false},
+    {'name': 'markdown-editor-view', 'deps': [ui_dep, config_dep], 'env': gio_env},
   ]
 endif
 

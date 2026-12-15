@@ -60,6 +60,7 @@ public:
   void setControlHeight(float height);
   void setEnabled(bool enabled);
   void setSelected(bool selected);
+  [[nodiscard]] bool selected() const noexcept { return m_selected; }
   void setContentAlign(ButtonContentAlign align);
   void setVariant(ButtonVariant variant);
   void setCustomPalette(ButtonPalette customPalette);

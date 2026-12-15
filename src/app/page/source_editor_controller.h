@@ -7,24 +7,36 @@
 #include <optional>
 #include <string>
 
+class Flex;
+class InputArea;
 class PageContext;
-class TextEditorView;
 struct KeyboardEvent;
 
+// Edits a previewed text file in the preview pane, or in the quick preview's dialog: its source as text, or a
+// Markdown file formatted, with a toolbar, where the editor writes the Markdown.
 class SourceEditorController {
 public:
   explicit SourceEditorController(PageContext& page) : m_page(page) {}
 
-  void open(luciole::Location location, bool popup);
+  void open(luciole::Location location, bool popup, bool formatted = false);
   bool layout(const std::optional<LayoutRect>& bounds);
   bool keyboard(const KeyboardEvent& event);
   bool docked() const { return m_location.has_value() && !m_popupMode; }
   bool pendingChanges() const { return m_saving || (m_document && m_document->text != m_text); }
   bool saving() const { return m_saving; }
+  // The open editor is the formatted Markdown one.
+  bool formatted() const { return m_location.has_value() && m_formatted; }
   void close();
 
 private:
-  std::unique_ptr<TextEditorView> makeView();
+  std::unique_ptr<Flex> makeView();
+  // Puts the file's text in a view once it is read.
+  void load(Flex& view) const;
+  [[nodiscard]] InputArea* focusTarget(Flex& view) const;
+  [[nodiscard]] bool ownsInput(Flex& view, const InputArea* focus) const;
+  [[nodiscard]] bool busy(Flex& view) const;
+  void syncView(Flex& view) const;
+  void focus(InputArea* area);
   void save();
   void requestClose();
   void sync();
@@ -33,8 +45,10 @@ private:
   std::optional<luciole::Location> m_location;
   std::optional<luciole::EditableText> m_document;
   std::string m_text, m_message;
-  TextEditorView* m_dock = nullptr;
-  TextEditorView* m_popup = nullptr;
+  Flex* m_dock = nullptr;
+  Flex* m_popup = nullptr;
+  // The views are formatted Markdown editors; set when the editor opens, which drops the dock of the last one.
+  bool m_formatted = false;
   bool m_popupMode = false, m_focus = false, m_saving = false, m_confirmDiscard = false;
   std::shared_ptr<int> m_request;
 };

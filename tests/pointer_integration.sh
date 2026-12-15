@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Presses real pointer buttons on Luciole in a private headless sway, as a user does: the preview's Markdown editor
-# buttons and Column view's side-column clicks. Run through `just pointer-test`, which provides sway and the pointer.
+# buttons, the formatted editor's toolbar, and Column view's side-column clicks. Run through `just pointer-test`,
+# which provides sway and the pointer.
 # Each case gets its own sway, private XDG folders and fake desktop apps that log the files they are given.
 # The coordinates are for the 1600x1000 output below with the default layout.
 set -euo pipefail
@@ -120,6 +121,23 @@ click 1528 120
 sleep 1.5
 check "Edit in MarkText opens the selected file in MarkText" \
   '[[ $(cat "$case/marktext.log" 2>/dev/null) == "$case/docs/notes.md" && ! -e "$case/viewer.log" ]]'
+stop_case
+
+# Edit formatted edits the Markdown as it reads, in the pane: a double click picks a word, Bold makes it bold and
+# Save writes the Markdown. The pane's toolbar starts with Undo at x=1168; Bold is at x=1236 and Save at the foot.
+new_case formatted
+printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
+start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
+click 400 165
+sleep 1
+click 1504 120
+sleep 1.5
+double_click 1180 308
+click 1236 190
+click 1558 969
+sleep 1.5
+check "Edit formatted: a double-clicked word, Bold, then Save writes it bold" \
+  '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\n**First** paragraph.")" ]]'
 stop_case
 
 # Column view of docs/mid: the parent column lists mid, other.txt and top.txt, whose row is at y=184.

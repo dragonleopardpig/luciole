@@ -72,7 +72,8 @@ public:
 
 private:
   void openPreviewed(bool with);
-  void editPreviewed(bool quick);
+  // Opens the previewed file in the editor here: its source, or `formatted` Markdown with a toolbar.
+  void editPreviewed(bool quick, bool formatted = false);
   // Opens the previewed Markdown file in the visual editor's own window; the preview follows its saves.
   void editVisually(bool quick);
   void toggleQuickPreviewExpanded();

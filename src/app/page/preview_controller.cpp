@@ -160,18 +160,18 @@ void PreviewController::openPreviewed(bool with) {
   });
 }
 
-void PreviewController::editPreviewed(bool quick) {
+void PreviewController::editPreviewed(bool quick, bool formatted) {
   const auto entry = m_preview.snapshot().entry;
   if (!entry || m_page.choosing()) {
     return;
   }
   const auto location = entry->location();
   const std::weak_ptr<int> alive = m_lifetime;
-  DeferredCall::callLater([this, alive, location, quick] {
+  DeferredCall::callLater([this, alive, location, quick, formatted] {
     if (!alive.expired() && m_page.active() && (!quick || m_quickPreview)) {
       const auto& current = m_preview.snapshot().entry;
       if (current && current->location() == location) {
-        m_sourceEditor.open(location, quick);
+        m_sourceEditor.open(location, quick, formatted);
       }
     }
   });
@@ -214,10 +214,13 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
       });
     };
   }
-  std::function<void()> edit, visualEdit;
+  std::function<void()> edit, visualEdit, formattedEdit;
   if (!m_page.choosing()) {
     edit = [this, quick] { editPreviewed(quick); };
     visualEdit = [this, quick] { editVisually(quick); };
+#ifdef LUCIOLE_VISUAL_MARKDOWN
+    formattedEdit = [this, quick] { editPreviewed(quick, true); };
+#endif
   }
   auto view = std::make_unique<FilePreviewView>(
       m_icons, quick, quick ? m_quickTextZoom : m_sideTextZoom, quick ? m_quickImageZoom : m_sideImageZoom,
@@ -236,6 +239,7 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           .scratchpad = std::move(scratchpad),
           .edit = std::move(edit),
           .editVisually = std::move(visualEdit),
+          .editFormatted = std::move(formattedEdit),
           .imageZoomChanged = [this] { sync(); },
           .presentationChanged =
               [this, quick] {

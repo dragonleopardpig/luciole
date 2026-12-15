@@ -281,8 +281,16 @@ void FilePreviewView::buildHeader(Actions& actions) {
   if (m_quick && actions.scratchpad) {
     controls->addChild(tool(nullptr, "notes", i18n::tr("scratchpad.editor.title"), std::move(actions.scratchpad)));
   }
-  // Markdown has two editors: the visual one (MarkText by default) edits the rendered document in its own window,
-  // which the preview follows as it saves; Edit Source edits the text here.
+  // Markdown has three editors: Edit formatted edits the document as it reads here, with a toolbar for its styles;
+  // the visual one (MarkText by default) edits it in its own window, which the preview follows as it saves; Edit
+  // Source edits the text here.
+  if (actions.editFormatted) {
+    controls->addChild(
+        tool(&m_editFormatted, "typography", i18n::tr("preview.format.title"), std::move(actions.editFormatted))
+    );
+    m_editFormatted->setVisible(false);
+    m_editFormatted->setParticipatesInLayout(false);
+  }
   if (actions.editVisually) {
     controls->addChild(tool(&m_editVisually, "writing", {}, std::move(actions.editVisually)));
     m_editVisually->setVisible(false);
@@ -333,6 +341,7 @@ void FilePreviewView::fitDockHeader(float width) {
       m_fullText,
       m_open,
       m_openWith,
+      m_editFormatted,
       m_editVisually,
       m_edit,
       m_close
@@ -531,6 +540,11 @@ void FilePreviewView::sync(
   if (m_edit) {
     m_edit->setVisible(editable);
     m_edit->setParticipatesInLayout(editable);
+  }
+  if (m_editFormatted) {
+    const bool formatted = editable && snapshot.source == luciole::PreviewSource::Markdown;
+    m_editFormatted->setVisible(formatted);
+    m_editFormatted->setParticipatesInLayout(formatted);
   }
   if (m_editVisually) {
     const bool visual = editable && !m_visualEditor.empty() && snapshot.source == luciole::PreviewSource::Markdown;

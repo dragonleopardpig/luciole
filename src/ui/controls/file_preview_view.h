@@ -15,8 +15,8 @@ class StructuredPreviewView;
 class FilePreviewView final : public Flex {
 public:
   struct Actions {
-    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, editVisually, imageZoomChanged,
-        presentationChanged;
+    std::function<void()> close, open, openWith, toggleExpanded, scratchpad, edit, editVisually, editFormatted,
+        imageZoomChanged, presentationChanged;
     std::function<void(int)> showDocumentPage;
     std::function<void(std::uint64_t)> showTextPage;
   };
@@ -67,6 +67,7 @@ private:
   Button* m_expandPreview = nullptr;
   Button* m_edit = nullptr;
   Button* m_editVisually = nullptr;
+  Button* m_editFormatted = nullptr;
   std::string m_visualEditor;
   Button* m_close = nullptr;
   Button* m_sourceToggle = nullptr;

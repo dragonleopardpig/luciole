@@ -2,6 +2,8 @@
 
 #include "render/core/mat3.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -88,6 +90,15 @@ struct TextSelectionRect {
   bool operator==(const TextSelectionRect&) const = default;
 };
 
+// Where a caret stands: its x, and the top and height of its line, relative to the first baseline.
+struct TextCaret {
+  float x = 0.0F;
+  float y = 0.0F;
+  float height = 0.0F;
+  int line = 0;
+  bool operator==(const TextCaret&) const = default;
+};
+
 // A shaped layout with geometry relative to the drawn text's first baseline.
 class TextSelectionLayout {
 public:
@@ -95,6 +106,55 @@ public:
   virtual std::string_view text() const = 0;
   virtual std::size_t indexAt(Vec2 point) const = 0;
   virtual std::vector<TextSelectionRect> rects(std::size_t begin, std::size_t end) const = 0;
+  // The caret before byte `index`. A layout that does not shape text puts every caret at the start.
+  virtual TextCaret caret(std::size_t /*index*/) const { return {}; }
+  virtual int lineCount() const { return 1; }
+  // The next byte a caret can stop at from `index`, forward or back: past one character (a grapheme, when the
+  // layout knows them), or with `word` to the next word's end forward or its start back.
+  virtual std::size_t step(std::size_t index, bool forward, bool word) const {
+    const auto view = text();
+    const auto continuation = [&](std::size_t at) { return (static_cast<unsigned char>(view[at]) & 0xC0U) == 0x80U; };
+    const auto wordChar = [&](std::size_t at) {
+      const auto c = static_cast<unsigned char>(view[at]);
+      return c >= 0x80U || std::isalnum(c) != 0 || c == '_';
+    };
+    const auto next = [&](std::size_t at) {
+      do {
+        ++at;
+      } while (at < view.size() && continuation(at));
+      return at;
+    };
+    const auto previous = [&](std::size_t at) {
+      do {
+        --at;
+      } while (at > 0 && continuation(at));
+      return at;
+    };
+    index = std::min(index, view.size());
+    if (forward) {
+      if (index == view.size() || !word) {
+        return index == view.size() ? index : next(index);
+      }
+      while (index < view.size() && !wordChar(index)) {
+        index = next(index);
+      }
+      while (index < view.size() && wordChar(index)) {
+        index = next(index);
+      }
+      return index;
+    }
+    if (index == 0 || !word) {
+      return index == 0 ? 0 : previous(index);
+    }
+    index = previous(index);
+    while (index > 0 && !wordChar(index)) {
+      index = previous(index);
+    }
+    while (index > 0 && wordChar(previous(index))) {
+      index = previous(index);
+    }
+    return index;
+  }
 };
 
 class Renderer {

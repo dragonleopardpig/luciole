@@ -421,7 +421,13 @@ platform_dep = declare_dependency(link_with: platform_lib, include_directories: 
   sources: protocol_headers,
 )
 
+# The formatted Markdown editor in the preview pane, where md4c reads Markdown.
+markdown_ui_sources = md4c.found() ? files(
+  'src/ui/controls/markdown_editor_surface.cpp',
+  'src/ui/controls/markdown_editor_view.cpp',
+) : []
 ui_lib = static_library('luciole-ui',
+  markdown_ui_sources,
   files(
     'src/ui/browser/action_shortcuts.cpp',
     'src/ui/browser/drive_glyph.cpp',
@@ -465,11 +471,12 @@ ui_lib = static_library('luciole-ui',
     'src/ui/strata_palettes.cpp',
   ),
   include_directories: src_inc,
-  cpp_args: terminal_args,
-  dependencies: [model_dep, browser_dep, config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, tomlplusplus],
+  cpp_args: terminal_args + markdown_args,
+  dependencies: [model_dep, browser_dep, config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, tomlplusplus]
+    + markdown_deps,
 )
 ui_dep = declare_dependency(link_with: ui_lib, include_directories: src_inc,
-  dependencies: [model_dep, browser_dep, config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep],
+  dependencies: [model_dep, browser_dep, config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep] + markdown_deps,
 )
 
 app_jobs_lib = static_library('luciole-app-jobs',
@@ -539,7 +546,7 @@ app = executable('luciole',
   terminal_sources,
   video_sources,
   include_directories: include_directories('src', '.'),
-  cpp_args: terminal_args + video_args,
+  cpp_args: terminal_args + video_args + markdown_args,
   dependencies: [mpv, app_jobs_dep, ui_dep, clipboard_dep, platform_dep, imaging_dep, system_dep, event_loop_dep, browser_dep,
     config_dep, operations_dep, thumbnails_dep, noctalia_ui_dep, wayland_client, dependency('threads')] + terminal_deps,
   install: true,
