@@ -17,6 +17,9 @@
 #include <vector>
 
 namespace luciole {
+  // The markdown_editor value that hides the preview's Edit in… button.
+  inline constexpr std::string_view kNoMarkdownEditor = "none";
+
   struct BrowserSettings {
     SortOptions sort;
     ActivationMode activationMode = ActivationMode::DoubleClick;
@@ -100,8 +103,9 @@ namespace luciole {
     ThumbnailOptions thumbnails;
     bool embeddedTerminal = true;
     std::string terminalCommand;
-    // Desktop file of the visual Markdown editor the preview's Edit Visually button opens; empty hides the button.
-    std::string markdownEditor = "marktext.desktop";
+    // The app the preview's Edit in… button opens Markdown files with: empty for the system's default Markdown app, a
+    // desktop file such as marktext.desktop for that app, or kNoMarkdownEditor to hide the button.
+    std::string markdownEditor;
     KeybindConfig keybinds;
     bool operator==(const BrowserSettings&) const = default;
   };

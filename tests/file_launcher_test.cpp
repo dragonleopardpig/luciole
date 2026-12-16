@@ -249,6 +249,12 @@ int main(int argc, char** argv) {
       const auto app = luciole::installedApplication("fixture");
       TEST_CHECK(app && app->id == "fixture.desktop" && app->name == "Private launch fixture");
       TEST_CHECK(luciole::installedApplication("fixture.desktop").has_value());
+      // An empty markdown_editor takes the system's default app for the type, named as its menu entry names it.
+      const auto fallback = luciole::defaultApplication("text/plain");
+      TEST_CHECK(fallback && fallback->id == "fixture.desktop" && fallback->name == "Private launch fixture");
+      TEST_CHECK(fallback && fallback->isDefault);
+      TEST_CHECK(!luciole::defaultApplication(""));
+      TEST_CHECK(!luciole::defaultApplication("application/x-luciole-unclaimed"));
       for (int i = 2; i < argc; ++i) {
         launcher->openWith(luciole::Location::fromPath(argv[i]), *app);
       }

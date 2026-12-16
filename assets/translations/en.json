@@ -1544,7 +1544,8 @@
       "too-large": "The edited file exceeds 1 MiB.",
       "unsaved": "This file has unsaved changes.",
       "unsupported": "Select a local text file under 1 MiB with a single filename.",
-      "visual": "Edit in {app}"
+      "visual": "Edit in {app}",
+      "visual-default": "Edit in default Markdown editor ({app})"
     },
     "error": {
       "source-changed": "The previewed item changed. Select it again.",
@@ -2215,7 +2216,8 @@
       "middle": "Shorten in the Middle"
     },
     "markdown-editor": {
-      "hint": "Desktop file of the app that the preview's Edit in… button opens for Markdown files, such as marktext.desktop. Leave empty to hide the button.",
+      "default": "System default",
+      "hint": "App that the preview's Edit in… button opens Markdown files with. Leave empty for the system's default Markdown app, enter a desktop file such as marktext.desktop for another app, or none to hide the button.",
       "label": "Markdown Editor"
     },
     "menu-icons": {
@@ -2248,8 +2250,7 @@
     "option": {
       "always": "Always",
       "automatic": "Automatic",
-      "never": "Never",
-      "none": "None"
+      "never": "Never"
     },
     "order": {
       "custom": "Custom",

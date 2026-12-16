@@ -282,7 +282,8 @@ void FilePreviewView::buildHeader(Actions& actions) {
     controls->addChild(tool(nullptr, "notes", i18n::tr("scratchpad.editor.title"), std::move(actions.scratchpad)));
   }
   // Markdown has three editors: Edit formatted edits the document as it reads here, with a toolbar for its styles;
-  // the visual one (MarkText by default) edits it in its own window, which the preview follows as it saves; Edit
+  // the external one (the system's default Markdown app) edits it in its own window, which the preview follows as it
+  // saves; Edit
   // Source edits the text here.
   if (actions.editFormatted) {
     controls->addChild(
@@ -450,10 +451,10 @@ void FilePreviewView::setClosable(bool closable) {
   }
 }
 
-void FilePreviewView::setVisualEditor(const std::string& name) {
-  m_visualEditor = name;
-  if (m_editVisually && !name.empty()) {
-    m_editVisually->setTooltip(i18n::tr("preview.edit.visual", "app", name));
+void FilePreviewView::setVisualEditor(const std::string& tooltip) {
+  m_visualEditor = tooltip;
+  if (m_editVisually && !tooltip.empty()) {
+    m_editVisually->setTooltip(tooltip);
   }
 }
 

@@ -108,16 +108,19 @@ namespace {
     fixture.write("config.toml", "[browser]\nterminal_command = \"foot\\nkitty\"\n");
     TEST_CHECK(!service.reload());
   }
-  // The preview's Edit in… button opens the markdown_editor desktop file: MarkText unless set; empty hides it.
+  // The preview's Edit in… button opens the markdown_editor desktop file: the system's default Markdown app unless
+  // set, which is empty; none hides it.
   void testMarkdownEditor() {
     Fixture fixture;
     luciole::ConfigService service(fixture.paths());
-    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "marktext.desktop");
+    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor.empty());
     fixture.write("config.toml", "[browser]\nmarkdown_editor = 'typora.desktop'\n");
     TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "typora.desktop");
-    const std::array none{luciole::OverrideEdit{luciole::BrowserPreference::MarkdownEditor, std::string()}};
+    const std::array none{
+        luciole::OverrideEdit{luciole::BrowserPreference::MarkdownEditor, std::string(luciole::kNoMarkdownEditor)}
+    };
     TEST_CHECK(service.saveOverrides(none) == luciole::AtomicWriteState::Durable);
-    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor.empty());
+    TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "none");
     const std::array reset{luciole::OverrideEdit{luciole::BrowserPreference::MarkdownEditor, std::nullopt}};
     TEST_CHECK(service.saveOverrides(reset) == luciole::AtomicWriteState::Durable);
     TEST_CHECK(service.reload() && service.settings().browser.markdownEditor == "typora.desktop");

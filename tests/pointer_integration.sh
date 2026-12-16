@@ -127,7 +127,8 @@ check() {
   fi
 }
 
-# The preview of a Markdown file offers its visual editor: the click opens the file there, not in the default app.
+# The preview of a Markdown file offers the system's default Markdown editor, here the Viewer app that the case's
+# mimeapps.list sets for text/markdown: the writing pen at (1528, 120) opens the selected file there.
 new_case markdown
 printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
 start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\n'
@@ -135,7 +136,19 @@ click 400 165
 sleep 1
 click 1528 120
 sleep 1.5
-check "Edit in MarkText opens the selected file in MarkText" \
+check "Edit in default Markdown editor opens the selected file in the system's default Markdown app" \
+  '[[ $(cat "$case/viewer.log" 2>/dev/null) == "$case/docs/notes.md" && ! -e "$case/marktext.log" ]]'
+stop_case
+
+# markdown_editor picks another app for the same button: MarkText, not the default Viewer.
+new_case markdown-chosen
+printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
+start_case '[browser]\nshow_preview = true\npreview_width = 460\nview_mode = "list"\nmarkdown_editor = "marktext.desktop"\n'
+click 400 165
+sleep 1
+click 1528 120
+sleep 1.5
+check "Edit in MarkText, chosen in markdown_editor, opens the selected file in MarkText" \
   '[[ $(cat "$case/marktext.log" 2>/dev/null) == "$case/docs/notes.md" && ! -e "$case/viewer.log" ]]'
 stop_case
 

@@ -36,6 +36,8 @@ public:
 
   // The markdown_editor setting: the desktop file id of the visual Markdown editor; empty or not installed hides
   // the Edit in… button.
+  // The app the Edit in… button opens Markdown files with: a desktop file id, empty for the system's default
+  // Markdown app, or kNoMarkdownEditor for none.
   void setMarkdownEditor(const std::string& desktopId);
 
   // Asks the preview service for the selected item at the size the pane or popup shows it.
@@ -78,6 +80,8 @@ private:
   void editPreviewed(bool quick, bool formatted = false);
   // Opens the previewed Markdown file in the visual editor's own window; the preview follows its saves.
   void editVisually(bool quick);
+  // The Edit in… button's tooltip, or empty when no app edits Markdown.
+  [[nodiscard]] std::string visualEditorTooltip() const;
   void toggleQuickPreviewExpanded();
   void showDocumentPage(bool quick, int page);
   std::unique_ptr<FilePreviewView> makeView(bool quick);

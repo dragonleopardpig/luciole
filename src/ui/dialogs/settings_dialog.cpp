@@ -359,7 +359,7 @@ void SettingsDialog::addAppearancePage(bool compositorSupportsSSD) {
   );
   addText(
       P::MarkdownEditor, &luciole::BrowserSettings::markdownEditor, i18n::tr("settings.markdown-editor.label"),
-      i18n::tr("settings.option.none"), i18n::tr("settings.markdown-editor.hint")
+      i18n::tr("settings.markdown-editor.default"), i18n::tr("settings.markdown-editor.hint")
   );
 }
 

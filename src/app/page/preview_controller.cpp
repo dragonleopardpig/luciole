@@ -43,23 +43,38 @@ PreviewController::PreviewController(
 PreviewController::~PreviewController() = default;
 
 void PreviewController::setMarkdownEditor(const std::string& desktopId) {
-  if (desktopId == m_markdownEditorId && (m_markdownEditor || desktopId.empty())) {
+  const auto before = m_markdownEditor ? m_markdownEditor->id : std::string();
+  const bool same = desktopId == m_markdownEditorId;
+  m_markdownEditorId = desktopId;
+  auto found = desktopId.empty()                ? luciole::defaultApplication("text/markdown")
+      : desktopId == luciole::kNoMarkdownEditor ? std::nullopt
+                                                : luciole::installedApplication(desktopId);
+  // Luciole is no Markdown editor, even when it is made the default for Markdown files.
+  if (found && found->id.starts_with("dev.noctalia.luciole")) {
+    found.reset();
+  }
+  m_markdownEditor = found ? std::make_unique<luciole::ApplicationChoice>(std::move(*found)) : nullptr;
+  if (same && before == (m_markdownEditor ? m_markdownEditor->id : std::string())) {
     return;
   }
-  m_markdownEditorId = desktopId;
-  auto installed = luciole::installedApplication(desktopId);
-  m_markdownEditor = installed ? std::make_unique<luciole::ApplicationChoice>(std::move(*installed)) : nullptr;
-  const std::string name = m_markdownEditor ? m_markdownEditor->name : std::string();
   bool shown = false;
   for (auto* view : {m_view, m_quickPreview}) {
     if (view) {
-      view->setVisualEditor(name);
+      view->setVisualEditor(visualEditorTooltip());
       shown = true;
     }
   }
   if (shown) {
     m_page.requestSync();
   }
+}
+
+std::string PreviewController::visualEditorTooltip() const {
+  if (!m_markdownEditor) {
+    return {};
+  }
+  return m_markdownEditorId.empty() ? i18n::tr("preview.edit.visual-default", "app", m_markdownEditor->name)
+                                    : i18n::tr("preview.edit.visual", "app", m_markdownEditor->name);
 }
 
 void PreviewController::sync() {
@@ -178,6 +193,10 @@ void PreviewController::editPreviewed(bool quick, bool formatted) {
 }
 
 void PreviewController::editVisually(bool quick) {
+  // The system's default may have changed since the button was shown: open the one it has now.
+  if (m_markdownEditorId.empty()) {
+    setMarkdownEditor(m_markdownEditorId);
+  }
   const auto entry = m_preview.snapshot().entry;
   if (!entry || m_page.choosing() || !m_markdownEditor) {
     return;
@@ -253,7 +272,7 @@ std::unique_ptr<FilePreviewView> PreviewController::makeView(bool quick) {
           .showTextPage = [this](std::uint64_t page) { m_preview.showTextPage(page); }
       }
   );
-  view->setVisualEditor(m_markdownEditor ? m_markdownEditor->name : std::string());
+  view->setVisualEditor(visualEditorTooltip());
   return view;
 }
 

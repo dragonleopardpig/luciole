@@ -310,6 +310,19 @@ std::optional<luciole::ApplicationChoice> luciole::installedApplication(std::str
   return choice;
 }
 
+std::optional<luciole::ApplicationChoice> luciole::defaultApplication(std::string_view mime) {
+  const std::string type(mime);
+  const GioPtr<GAppInfo> info(type.empty() ? nullptr : g_app_info_get_default_for_type(type.c_str(), false));
+  if (!info) {
+    return std::nullopt;
+  }
+  auto choice = applicationChoice(info.get());
+  const char* name = g_app_info_get_name(info.get());
+  choice.name = name ? name : choice.id;
+  choice.isDefault = true;
+  return choice;
+}
+
 void luciole::FileLauncher::openWith(const Location& location, const ApplicationChoice& application) {
   openWith(std::vector{location}, application);
 }

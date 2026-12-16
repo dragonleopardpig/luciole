@@ -25,6 +25,9 @@ namespace luciole {
   // The installed application with this desktop file id ("marktext.desktop"; the suffix may be left out), named as
   // its menu entry names it; nullopt when no such desktop file is installed.
   std::optional<ApplicationChoice> installedApplication(std::string_view desktopId);
+  // The application the system opens files of this MIME type with, as GIO picks it from the desktop's default
+  // applications and the apps installed for the type; nullopt when there is none.
+  std::optional<ApplicationChoice> defaultApplication(std::string_view mime);
   class FileLauncher {
   public:
     FileLauncher();

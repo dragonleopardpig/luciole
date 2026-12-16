@@ -25,8 +25,8 @@ public:
   FilePreviewView(luciole::FileIconCache& icons, bool quick, int& textZoom, int& imageZoom, Actions actions);
   // The docked pane's close button; Column view's preview column has none, as in HyprFM.
   void setClosable(bool closable);
-  // The visual Markdown editor's name for the Edit in… button beside Edit Source; empty hides the button.
-  void setVisualEditor(const std::string& name);
+  // The Edit in… button's tooltip, naming the app that edits Markdown in its own window; empty hides the button.
+  void setVisualEditor(const std::string& tooltip);
   void sync(
       const luciole::PreviewSnapshot& snapshot, float width, float height, std::string_view typeLabel = {},
       luciole::TimeFormat timeFormat = luciole::TimeFormat::Hour24, bool expanded = false

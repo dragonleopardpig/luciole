@@ -15,8 +15,9 @@
 #include <string_view>
 #include <variant>
 
-// A Markdown file in the preview has two editors, each a button of its own: Edit in MarkText (the markdown_editor
-// setting's app, which edits the rendered document in its own window) and Edit Source (the text editor here). Both
+// A Markdown file in the preview has two editors, each a button of its own: Edit in default Markdown editor (the
+// system's default Markdown app, or the markdown_editor setting's, in its own window) and Edit Source (the text
+// editor here). Both
 // are pressed as the user presses them: a pointer press and release over the laid-out button.
 namespace {
   class MetricsRenderer final : public Renderer {
@@ -124,9 +125,9 @@ namespace {
     const auto markdown = snapshot("notes.md", "text/markdown", luciole::PreviewSource::Markdown);
     const auto plain = snapshot("notes.txt", "text/plain", luciole::PreviewSource::Plain);
 
-    view->setVisualEditor("MarkText");
+    view->setVisualEditor("Edit in default Markdown editor (MarkText)");
     show(markdown);
-    const auto* editVisually = tool(*view, "Edit in MarkText");
+    const auto* editVisually = tool(*view, "Edit in default Markdown editor (MarkText)");
     const auto* editSource = tool(*view, "Edit source");
     TEST_CHECK(editVisually != nullptr && editSource != nullptr && editVisually != editSource);
     if (editVisually && editSource) {
@@ -138,12 +139,12 @@ namespace {
 
     // Plain text has only its source to edit.
     show(plain);
-    TEST_CHECK(!tool(*view, "Edit in MarkText") && tool(*view, "Edit source"));
+    TEST_CHECK(!tool(*view, "Edit in default Markdown editor (MarkText)") && tool(*view, "Edit source"));
 
-    // Another app named in markdown_editor names the button; an empty or uninstalled one hides it.
-    view->setVisualEditor("Typora");
+    // Another app named in markdown_editor names the button; none, or no app found, hides it.
+    view->setVisualEditor("Edit in Typora");
     show(markdown);
-    TEST_CHECK(tool(*view, "Edit in Typora") && !tool(*view, "Edit in MarkText"));
+    TEST_CHECK(tool(*view, "Edit in Typora") && !tool(*view, "Edit in default Markdown editor (MarkText)"));
     view->setVisualEditor("");
     show(markdown);
     TEST_CHECK(!tool(*view, "Edit in Typora") && tool(*view, "Edit source"));
@@ -154,9 +155,9 @@ namespace {
     luciole::FileIconCache icons;
     int textZoom = 100, imageZoom = 100;
     FilePreviewView view(icons, false, textZoom, imageZoom, {});
-    view.setVisualEditor("MarkText");
+    view.setVisualEditor("Edit in default Markdown editor (MarkText)");
     view.sync(snapshot("notes.md", "text/markdown", luciole::PreviewSource::Markdown), kWidth, kHeight);
-    TEST_CHECK(!tool(view, "Edit in MarkText") && !tool(view, "Edit source"));
+    TEST_CHECK(!tool(view, "Edit in default Markdown editor (MarkText)") && !tool(view, "Edit source"));
   }
 } // namespace
 
