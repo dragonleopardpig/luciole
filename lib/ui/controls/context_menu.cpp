@@ -62,8 +62,14 @@ namespace {
     return entry.hasSubmenu ? (14.0F + (hasShortcut(entry) ? Style::spaceSm : 0.0F)) * scale : 0.0F;
   }
 
+  // Headings are bold, and so is the chosen one of a set of radio entries, the whole row, so it reads at a glance.
+  FontWeight rowWeight(const ContextMenuControlEntry& entry) {
+    return entry.header || (entry.radio && entry.toggleState == 1) ? FontWeight::Bold : FontWeight::Normal;
+  }
+
   float shortcutWidth(Renderer& renderer, const ContextMenuControlEntry& entry, float fontSize) {
-    return hasShortcut(entry) ? std::ceil(renderer.measureText(*entry.shortcut, fontSize).width) : 0.0F;
+    return hasShortcut(entry) ? std::ceil(renderer.measureText(*entry.shortcut, fontSize, {rowWeight(entry)}).width)
+                              : 0.0F;
   }
 
   bool isInteractive(const ContextMenuControlEntry& entry) {
@@ -318,7 +324,7 @@ float ContextMenuControl::preferredWidth(
     const float toggleSlot = (reserveToggleSpace || entry.hasToggle()) ? toggleSlotWidth(bodyText) * scale : 0.0F;
     const float glyphSlotWidth = glyphSlot(reserveGlyph, scale, bodyText);
     const float leadingVisualWidth = leadingVisualSlot(entry, scale, fontSize);
-    const FontWeight weight = entry.header ? FontWeight::Bold : FontWeight::Normal;
+    const FontWeight weight = rowWeight(entry);
     const float textWidth = std::ceil(renderer.measureText(entry.label, fontSize, {weight}).width);
     const float acceleratorWidth = shortcutWidth(renderer, entry, fontSize);
     const float acceleratorGap = acceleratorWidth > 0.0F ? Style::spaceMd * scale : 0.0F;
@@ -490,9 +496,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
       const float chevronSlot = submenuSlot(entry, scale);
       const float available =
           std::max(0.0F, rowWidth - 16.0F * scale - indent - toggleSlot - glyphSlotWidth - leadingSlot - chevronSlot);
-      const float naturalLabelWidth = std::ceil(
-          renderer.measureText(entry.label, fontSize, {entry.header ? FontWeight::Bold : FontWeight::Normal}).width
-      );
+      const float naturalLabelWidth = std::ceil(renderer.measureText(entry.label, fontSize, {rowWeight(entry)}).width);
       const float naturalGap = hasShortcut(entry) ? Style::spaceMd * scale : 0.0F;
       const float acceleratorBudget = available > naturalGap
           ? std::max((available - naturalGap) * 0.45F, available - naturalLabelWidth - naturalGap)
@@ -504,7 +508,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
           .out = &labelPtr,
           .text = entry.label,
           .fontSize = fontSize,
-          .fontWeight = entry.header ? FontWeight::Bold : FontWeight::Normal,
+          .fontWeight = rowWeight(entry),
           .color = entry.header ? colorSpecFromRole(ColorRole::OnSurfaceVariant)
               : entry.enabled   ? enabledItemColor(entry.destructive)
                                 : disabledItemColor(entry.destructive),
@@ -524,6 +528,7 @@ void ContextMenuControl::rebuildRows(Renderer& renderer) {
             .out = &shortcutPtr,
             .text = entry.shortcut,
             .fontSize = fontSize,
+            .fontWeight = rowWeight(entry),
             .color = shortcutColor(entry.enabled, false, entry.destructive),
             .maxWidth = acceleratorWidth,
             .maxLines = 1,
