@@ -287,6 +287,7 @@ private:
   void actionError(std::string message) override;
   void setActionMessage(std::string message) override;
   void revealOnReload(std::vector<luciole::Location> targets) override;
+  void revealRow(luciole::EntryId id) override;
   void restorePlaceFocus(luciole::Location location) override;
 
   bool targetsCurrent(const std::vector<luciole::DirectoryEntry>& targets) override;

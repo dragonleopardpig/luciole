@@ -3195,6 +3195,11 @@ void BrowserPage::syncBrowser() {
   revealPendingTargets();
 }
 
+void BrowserPage::revealRow(luciole::EntryId id) {
+  m_fileKeys.reveal(id);
+  requestSync();
+}
+
 void BrowserPage::revealPendingTargets() {
   const auto& model = browser().model();
   const auto& snapshot = model.snapshot();

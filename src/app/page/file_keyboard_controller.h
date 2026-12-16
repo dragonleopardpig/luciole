@@ -38,6 +38,8 @@ public:
   // The item a key moved to, which the next sync scrolls into view.
   std::optional<luciole::EntryId> takeReveal() { return std::exchange(m_keyboardReveal, std::nullopt); }
   void resetReveal() { m_keyboardReveal.reset(); }
+  // Scrolls the list to `id` at its next sync, once it is the focused row.
+  void reveal(luciole::EntryId id) { m_keyboardReveal = id; }
   // Keyboard entry into a folder: selects the first row of the next visit once it loaded.
   void selectFirstOnLoad();
   void cancelPendingCursor() { m_pendingCursor.reset(); }

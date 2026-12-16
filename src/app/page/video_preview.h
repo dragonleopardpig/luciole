@@ -4,8 +4,11 @@
 #include "render/scene/input_area.h"
 
 #include <atomic>
+#include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class Button;
 class ImageNode;
@@ -19,9 +22,18 @@ struct mpv_render_context;
 // moves the same video surface above the workspace, keeping the player alive.
 class VideoPreview final : public std::enable_shared_from_this<VideoPreview> {
 public:
-  VideoPreview(PageContext& page, RenderContext& renderer, Node& stage, std::string path);
+  // The player's Next and Previous step through the videos beside this one, in the view's order: `videos` lists them,
+  // this one among them, when Play starts the player, and `moved` hears which one the player went on to, so the view
+  // selects it.
+  struct Neighbours {
+    std::function<std::vector<std::string>()> videos;
+    std::function<void(const std::string&)> moved;
+  };
+
+  VideoPreview(PageContext& page, RenderContext& renderer, Node& stage, std::string path, Neighbours neighbours = {});
   ~VideoPreview();
 
+  // The video playing, or to play: the one the player went on to after Next or Previous.
   const std::string& path() const { return m_path; }
   bool fullscreen() const { return m_fullscreen; }
   void layout();
@@ -35,12 +47,17 @@ private:
   void pointer(const InputArea::PointerData& event);
   static void wake(void* data);
   void update();
+  // The player went to its playlist's item `position`.
+  void moved(std::int64_t position);
   void draw();
 
   PageContext& m_page;
   RenderContext& m_renderer;
   Node& m_stage;
   std::string m_path;
+  Neighbours m_neighbours;
+  // The player's playlist: the videos Next and Previous step through.
+  std::vector<std::string> m_playlist;
   Button* m_play;
   InputArea* m_area;
   ImageNode* m_frame;

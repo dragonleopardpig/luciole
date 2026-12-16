@@ -16,10 +16,14 @@
 #include <EGL/egl.h>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <linux/input-event-codes.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
+#include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 #include <xkbcommon/xkbcommon.h>
 
@@ -95,8 +99,10 @@ namespace {
   }
 } // namespace
 
-VideoPreview::VideoPreview(PageContext& page, RenderContext& renderer, Node& stage, std::string path)
-    : m_page(page), m_renderer(renderer), m_stage(stage), m_path(std::move(path)) {
+VideoPreview::VideoPreview(
+    PageContext& page, RenderContext& renderer, Node& stage, std::string path, Neighbours neighbours
+)
+    : m_page(page), m_renderer(renderer), m_stage(stage), m_path(std::move(path)), m_neighbours(std::move(neighbours)) {
   auto play = ui::button(
       {.out = &m_play,
        .glyph = "player-play-filled",
@@ -186,9 +192,21 @@ void VideoPreview::start() {
   m_page.dispatcher().setFocus(m_area);
   layout();
   mpv_observe_property(m_player, 0, "fullscreen", MPV_FORMAT_FLAG);
+  mpv_observe_property(m_player, 0, "playlist-pos", MPV_FORMAT_INT64);
   mpv_set_wakeup_callback(m_player, wake, this);
   mpv_render_context_set_update_callback(m_render, wake, this);
-  send({"loadfile", m_path.c_str(), "replace"});
+  // The playlist is the folder's videos, so the player's Next and Previous go to the next video in the view.
+  m_playlist = m_neighbours.videos ? m_neighbours.videos() : std::vector<std::string>{};
+  auto at = std::ranges::find(m_playlist, m_path);
+  if (at == m_playlist.end()) {
+    m_playlist = {m_path};
+    at = m_playlist.begin();
+  }
+  for (const auto& video : m_playlist) {
+    send({"loadfile", video.c_str(), "append"});
+  }
+  const auto index = std::to_string(at - m_playlist.begin());
+  send({"playlist-play-index", index.c_str()});
 }
 
 void VideoPreview::stop() {
@@ -347,12 +365,28 @@ void VideoPreview::update() {
       const auto* prop = static_cast<mpv_event_property*>(event->data);
       if (prop->format == MPV_FORMAT_FLAG) {
         setFullscreen(*static_cast<int*>(prop->data) != 0);
+      } else if (prop->format == MPV_FORMAT_INT64 && std::string_view(prop->name) == "playlist-pos") {
+        moved(*static_cast<std::int64_t*>(prop->data));
       }
     }
   }
   if (m_renderer.makeCurrent(m_page.surface().renderTarget())
       && ((mpv_render_context_update(m_render) & MPV_RENDER_UPDATE_FRAME) || m_resized)) {
     draw();
+  }
+}
+
+void VideoPreview::moved(std::int64_t position) {
+  if (position < 0 || std::cmp_greater_equal(position, m_playlist.size())) {
+    return;
+  }
+  auto& video = m_playlist[static_cast<std::size_t>(position)];
+  if (video == m_path) {
+    return;
+  }
+  m_path = video;
+  if (m_neighbours.moved) {
+    m_neighbours.moved(m_path);
   }
 }
 

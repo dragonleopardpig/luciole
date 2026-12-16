@@ -28,6 +28,8 @@ For text files, use **Expand text preview** in the header to give the text more 
 
 Images, video stills or embedded video covers, document pages and embedded audio artwork depend on available decoders and helpers. Video previews show a still image. See [optional features](installation.md#optional-features).
 
+With video playback built in, click Play on a local video's still to play it in the preview, or in Column view's right column. The player's **Next** and **Previous** buttons, and mpv's `>` and `<` keys, go to the next or previous video in the folder, in the order the view lists them, and pass over other files. The file list follows: the video playing is the highlighted one, and the player plays on. To try it, select the first of several videos in Column view, click Play, then click **Next**: the next video plays and its name is highlighted in the column. Selecting another file yourself stops playback.
+
 ## Turn document pages
 
 Multi-page PDFs, e-books, comics and scans show a page counter and arrows. Scroll over the page or use `Up`, `Down`, `Page Up` and `Page Down` to turn pages. `Home` and `End` jump to the first and last page. Click the page first to use these keys in the side preview. The side preview and Quick Preview keep their own page positions while you view the same file.

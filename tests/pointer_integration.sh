@@ -302,6 +302,43 @@ check "quick preview Edit formatted: Bold, typed and composed text, then Save" \
   '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\n**First** paragraph. again你")" ]]'
 stop_case
 
+# Column view's video player: Play the first of three videos, then the player's Next and Previous (mpv's > and <
+# keys, the same playlist step as uosc's buttons). The column's highlight follows each step, skipping the text file
+# between the videos, and the player plays on: a second Next would reach no player otherwise. Ctrl+C copies the
+# highlighted file, which tells the check which it is.
+if command -v ffmpeg > /dev/null; then
+  new_case columns-video
+  mkdir -p "$case/docs/clips"
+  for clip in a:red b:green c:blue; do
+    ffmpeg -loglevel error -f lavfi -i "color=c=${clip#*:}:s=320x240:d=6:r=10" -c:v mpeg4 -pix_fmt yuv420p \
+      "$case/docs/clips/${clip%%:*}.mp4"
+  done
+  printf 'between\n' > "$case/docs/clips/a2.txt"
+  highlighted() {
+    send "key ctrl+c"
+    sleep 0.6
+    timeout 3 wl-paste -t text/uri-list 2> /dev/null | tr -d '\r' | sed 's|.*/||'
+  }
+  open=$case/docs/clips start_case '[browser]\nview_mode = "miller"\n'
+  send "key Down"
+  sleep 1.5
+  # The Play button in the middle of the right column's preview.
+  click 1388 428
+  sleep 2.5
+  send "key greater"
+  sleep 2
+  check "Column view: the player's Next highlights the next video, past a text file" '[[ $(highlighted) == b.mp4 ]]'
+  send "key greater"
+  sleep 2
+  check "Column view: the player plays on, and Next again highlights the video after" '[[ $(highlighted) == c.mp4 ]]'
+  send "key less"
+  sleep 2
+  check "Column view: the player's Previous highlights the video before" '[[ $(highlighted) == b.mp4 ]]'
+  stop_case
+else
+  echo "skipped: Column view video steps need ffmpeg to make the clips"
+fi
+
 # Column view with typing set to filter: keys typed in a column filter it, Down moves into the results, and the
 # arrows still move between folders. Right opens the folder picked from the results, as Enter does; Left leaves the
 # filtered column for its parent, and the column left behind lists its whole folder again, so a new filter finds

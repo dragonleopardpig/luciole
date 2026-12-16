@@ -440,19 +440,19 @@ void PreviewController::layoutPane(bool show) {
     m_view->arrangeFilling(surface.renderTarget().renderer(), *m_bounds);
 #ifdef LUCIOLE_EMBEDDED_VIDEO
     const auto& entry = snapshot.entry;
-    const auto path = !m_quickPreview
-            && entry
-            && entry->type == luciole::FileType::Regular
-            && entry->contentType
-            && entry->contentType->starts_with("video/")
-        ? entry->location().nativePath()
-        : std::nullopt;
+    const auto path = !m_quickPreview && entry && video(*entry) ? entry->location().nativePath() : std::nullopt;
     if (!path) {
       stopVideo();
     } else {
+      // After the player's Next or Previous, the view selects the video it went on to, and the player plays on.
       if (!m_video || m_video->path() != *path) {
         stopVideo();
-        m_video = std::make_shared<VideoPreview>(m_page, m_renderer, m_view->stage(), *path);
+        m_video = std::make_shared<VideoPreview>(
+            m_page, m_renderer, m_view->stage(), *path,
+            VideoPreview::Neighbours{
+                .videos = [this] { return videos(); }, .moved = [this](const std::string& moved) { selectVideo(moved); }
+            }
+        );
       }
       m_video->layout();
     }
@@ -461,6 +461,40 @@ void PreviewController::layoutPane(bool show) {
     stopVideo();
     m_view->setVisible(false);
     m_view->clear(surface.renderTarget().renderer());
+  }
+}
+
+bool PreviewController::video(const luciole::DirectoryEntry& entry) {
+  return entry.type == luciole::FileType::Regular && entry.contentType && entry.contentType->starts_with("video/");
+}
+
+luciole::BrowserController& PreviewController::shownBrowser() {
+  return m_column ? m_page.locationBrowser() : m_page.browser();
+}
+
+std::vector<std::string> PreviewController::videos() {
+  const auto& model = shownBrowser().model();
+  std::vector<std::string> result;
+  for (const auto id : model.rows()) {
+    if (const auto* entry = model.entry(id); entry && video(*entry)) {
+      if (auto path = entry->location().nativePath()) {
+        result.push_back(std::move(*path));
+      }
+    }
+  }
+  return result;
+}
+
+void PreviewController::selectVideo(const std::string& path) {
+  auto& model = shownBrowser().model();
+  for (const auto id : model.rows()) {
+    const auto* entry = model.entry(id);
+    if (entry && entry->location().nativePath() == path) {
+      if (model.select(id)) {
+        m_page.revealRow(id);
+      }
+      return;
+    }
   }
 }
 

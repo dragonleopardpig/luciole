@@ -5,10 +5,14 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace luciole {
   struct ApplicationChoice;
+  class BrowserController;
+  struct DirectoryEntry;
   class FileIconCache;
   class FileLauncher;
   class PreviewService;
@@ -75,6 +79,13 @@ public:
   }
 
 private:
+  static bool video(const luciole::DirectoryEntry& entry);
+  // The browser whose selection the pane previews: Column view's current column, or the file list.
+  luciole::BrowserController& shownBrowser();
+  // The videos the shown browser lists, in its order, for the player's Next and Previous; and the one to select
+  // after either.
+  std::vector<std::string> videos();
+  void selectVideo(const std::string& path);
   void openPreviewed(bool with);
   // Opens the previewed file in the editor here: its source, or `formatted` Markdown with a toolbar.
   void editPreviewed(bool quick, bool formatted = false);
