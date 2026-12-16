@@ -14,11 +14,13 @@
 #include <libxml/tree.h>
 #include <linux/openat2.h>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <span>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <utility>
 
 namespace {
   using namespace luciole;
@@ -32,7 +34,10 @@ namespace {
   constexpr std::size_t kMaxCellBytes = 512;
   constexpr std::size_t kMaxAssetBytes = 2U * 1024U * 1024U;
   constexpr std::size_t kMaxAssets = 12;
-  constexpr std::size_t kMaxBlocks = 160;
+  // Every list item is a block of its own.
+  constexpr std::size_t kMaxBlocks = 1000;
+  // Between a heading and what follows it: an empty line half the height of a text line.
+  constexpr std::string_view kHalfLine = "<span size=\"50%\">\n</span>";
   // A text label shows at most 500 lines, wrapped lines included. Long code is laid out over several labels, each
   // ending after this many lines or bytes of markup; a longer line is split into pieces of at most kMaxPieceBytes.
   constexpr std::size_t kMaxLabelLines = 120;
@@ -458,10 +463,15 @@ namespace {
     if (tag == "sub" || tag == "sup" || tag == "small") {
       return tag;
     }
-    if (tag == "h1" || tag == "h2" || tag == "h3") {
-      return "big";
+    if (tag.size() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6') {
+      // Bold, at the sizes Edit formatted draws headings.
+      static constexpr std::array<std::string_view, 6> kHeadings{
+          R"(span weight="bold" size="175%")", R"(span weight="bold" size="150%")", R"(span weight="bold" size="130%")",
+          R"(span weight="bold" size="115%")", R"(span weight="bold" size="105%")", "b"
+      };
+      return kHeadings[static_cast<std::size_t>(tag[1] - '1')];
     }
-    if (tag == "h4" || tag == "h5" || tag == "h6" || tag == "th" || tag == "dt") {
+    if (tag == "th" || tag == "dt") {
       return "b";
     }
     return {};
@@ -496,15 +506,108 @@ namespace {
 
   private:
     void flush() {
+      if (m_markup.ends_with(kHalfLine)) {
+        m_markup.resize(m_markup.size() - kHalfLine.size());
+      }
       if (!trim(m_markup).empty()) {
         while (!m_markup.empty() && g_ascii_isspace(m_markup.back())) {
           m_markup.pop_back();
         }
         m_total += m_markup.size();
-        m_result.blocks.emplace_back(std::move(m_markup));
+        if (m_within.empty()) {
+          m_result.blocks.emplace_back(std::move(m_markup));
+        } else {
+          std::string within;
+          for (const auto& container : m_within) {
+            within += container.list ? 'l' : 'q';
+          }
+          m_result.blocks.emplace_back(
+              PreviewItem{
+                  .markup = std::move(m_markup),
+                  .marker = std::exchange(m_item.marker, {}),
+                  .within = std::move(within),
+                  .tight = std::exchange(m_item.tight, false)
+              }
+          );
+        }
         m_markup.clear();
       }
       m_lines = 0;
+    }
+
+    // A list's items, each a block that hangs its marker: a bullet by how many lists enclose it, as Edit formatted
+    // draws them, a number, or a task's box.
+    void list(xmlNode* node, bool ordered, unsigned depth) {
+      flush();
+      std::int64_t number = 1;
+      if (const auto start = attribute(node, "start"); ordered && !start.empty()) {
+        int value = 1;
+        std::from_chars(start.data(), start.data() + start.size(), value);
+        number = value;
+      }
+      // pandoc puts the items of a loose list, one with blank lines between its items, in paragraphs.
+      bool tight = true;
+      for (auto* item = xmlFirstElementChild(node); item; item = xmlNextElementSibling(item)) {
+        for (auto* child = xmlFirstElementChild(item); child && tight; child = xmlNextElementSibling(child)) {
+          tight = nodeName(child) != "p";
+        }
+      }
+      static constexpr std::array<std::string_view, 3> kBullets{"•", "◦", "▪"};
+      const auto lists = std::ranges::count_if(m_within, &Container::list);
+      const auto bullet = kBullets[static_cast<std::size_t>(lists) % kBullets.size()];
+      // A list's first item follows the paragraph it is in as closely as that paragraph's list holds its items.
+      bool close = !m_within.empty() && m_within.back().list && m_within.back().tight;
+      m_within.push_back({.list = true, .tight = tight});
+      for (auto* child = node->children; child; child = child->next) {
+        if (nodeName(child) != "li") {
+          walk(child, depth + 1);
+          continue;
+        }
+        flush();
+        const auto box = taskBox(child);
+        m_item = {
+            .marker = box ? std::string(*box ? "☑" : "☐")
+                : ordered ? std::to_string(number++) + "."
+                          : std::string(bullet),
+            .tight = close,
+        };
+        m_skipBox = box.has_value();
+        close = tight;
+        children(child, depth + 1);
+        flush();
+        if (!m_item.marker.empty()) {
+          // An empty item still shows its marker.
+          m_markup = " ";
+          flush();
+        }
+        m_skipBox = false;
+      }
+      m_within.pop_back();
+      m_item = {};
+    }
+
+    // A quote's blocks, each beside the quote's bar.
+    void quote(xmlNode* node, unsigned depth) {
+      flush();
+      m_within.push_back({.list = false, .tight = false});
+      children(node, depth);
+      flush();
+      m_within.pop_back();
+    }
+
+    // Whether the next text starts a line.
+    bool lineStart() const { return m_markup.empty() || m_markup.back() == '\n' || m_markup.ends_with(kHalfLine); }
+
+    // A task item's box: an input checkbox first in the item, alone or in the label or paragraph pandoc puts it in.
+    static std::optional<bool> taskBox(xmlNode* item) {
+      auto* first = xmlFirstElementChild(item);
+      if (first && (nodeName(first) == "label" || nodeName(first) == "p")) {
+        first = xmlFirstElementChild(first);
+      }
+      if (first == nullptr || nodeName(first) != "input" || attribute(first, "type") != "checkbox") {
+        return std::nullopt;
+      }
+      return xmlHasProp(first, BAD_CAST "checked") != nullptr;
     }
 
     void openTag(std::string_view tag) {
@@ -516,7 +619,7 @@ namespace {
 
     void closeTag() {
       m_markup += "</";
-      m_markup += m_open.back();
+      m_markup += m_open.back().substr(0, m_open.back().find(' '));
       m_markup += '>';
       m_open.pop_back();
     }
@@ -562,7 +665,7 @@ namespace {
       while (!m_markup.empty() && m_markup.back() == ' ') {
         m_markup.pop_back();
       }
-      if (!m_markup.empty() && m_markup.back() != '\n') {
+      if (!lineStart()) {
         m_markup += '\n';
       }
     }
@@ -574,7 +677,7 @@ namespace {
       }
       for (std::size_t i = 0; i < text.size();) {
         if (g_ascii_isspace(text[i])) {
-          if (!m_markup.empty() && m_markup.back() != ' ' && m_markup.back() != '\n') {
+          if (!lineStart() && m_markup.back() != ' ') {
             m_markup += ' ';
           }
           ++i;
@@ -764,7 +867,18 @@ namespace {
         }
         return;
       }
+      if ((tag == "ul" || tag == "ol") && m_styles == 0) {
+        list(node, tag == "ol", depth);
+        return;
+      }
+      if (tag == "blockquote" && m_styles == 0) {
+        quote(node, depth);
+        return;
+      }
       if (tag == "input") {
+        if (std::exchange(m_skipBox, false)) {
+          return;
+        }
         if (attribute(node, "type") == "checkbox") {
           m_markup += xmlHasProp(node, BAD_CAST "checked") ? "☑ " : "☐ ";
         }
@@ -794,10 +908,19 @@ namespace {
           || tag == "figcaption"
           || tag == "dd"
           || tag == "dt";
-      if (block) {
+      // In a list or quote every block is a block of the preview, so it can stand beside the item's marker or the
+      // quote's bar.
+      const bool apart = block && m_styles == 0 && !m_within.empty();
+      if (apart) {
+        flush();
+      } else if (block) {
         newline();
         if (m_styles == 0 && m_markup.size() >= 2800) {
           flush();
+        }
+        // A heading starting a block after a list or quote keeps the room above it that a paragraph's blank line gives.
+        if (heading && m_styles == 0 && m_markup.empty() && !m_result.blocks.empty()) {
+          m_markup += kHalfLine;
         }
       }
       if (tag == "li") {
@@ -816,9 +939,13 @@ namespace {
         closeTag();
         --m_styles;
       }
-      if (block) {
+      if (apart) {
+        flush();
+      } else if (block) {
         newline();
-        if (m_styles == 0 && (heading || tag == "pre" || tag == "blockquote" || tag == "p")) {
+        if (m_styles == 0 && heading) {
+          m_markup += kHalfLine;
+        } else if (m_styles == 0 && (tag == "pre" || tag == "blockquote" || tag == "p")) {
           m_markup += '\n';
         }
       }
@@ -836,6 +963,19 @@ namespace {
     std::size_t m_assets = 0;
     unsigned m_styles = 0;
     bool m_preformatted = false;
+    // The lists and quotes the walk is in, outermost first; a list is tight without blank lines between its items.
+    struct Container {
+      bool list = true;
+      bool tight = false;
+    };
+    std::vector<Container> m_within;
+    // What the next block of the current item hangs: its marker, until its first block takes it.
+    struct Item {
+      std::string marker;
+      bool tight = false;
+    } m_item;
+    // The current item is a task whose box is its marker, not an input in its text.
+    bool m_skipBox = false;
   };
 } // namespace
 

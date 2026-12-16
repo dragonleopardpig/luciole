@@ -45,6 +45,7 @@ test_table = [
   {'name': 'preview-service', 'deps': [thumbnails_dep, ui_dep], 'env': gio_env},
   {'name': 'preview-syntax', 'deps': [thumbnails_dep, ui_dep], 'env': gio_env},
   {'name': 'preview-edit-buttons', 'deps': [thumbnails_dep, ui_dep], 'env': gio_env},
+  {'name': 'structured-preview-view', 'deps': [thumbnails_dep, ui_dep], 'env': gio_env},
   {'name': 'context-menu', 'deps': [ui_dep]},
   {'name': 'preview-metadata', 'deps': [thumbnails_dep, imaging_dep, event_loop_dep], 'timeout': 60, 'env': gio_env},
   {'name': 'clipboard', 'deps': [clipboard_dep, dependency('wayland-server')], 'env': gio_env},

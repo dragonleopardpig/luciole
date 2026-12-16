@@ -25,6 +25,8 @@ void StructuredPreviewView::setDocument(
   }
   m_labels.clear();
   m_images.clear();
+  m_gutters.clear();
+  m_items = nullptr;
   while (!children().empty()) {
     removeChild(children().back().get());
   }
@@ -48,11 +50,59 @@ void StructuredPreviewView::setDocument(
       m_labels.push_back({label, "\n"});
     } else if (const auto* table = std::get_if<luciole::PreviewTable>(&block)) {
       addTable(*table);
+    } else if (const auto* item = std::get_if<luciole::PreviewItem>(&block)) {
+      addItem(*item);
+      continue;
     } else {
       addIllustration(std::get<std::shared_ptr<const LoadedImageFile>>(block));
     }
+    m_items = nullptr;
   }
   setPresentation(m_width, m_zoom);
+}
+
+void StructuredPreviewView::addItem(const luciole::PreviewItem& item) {
+  // Edit formatted's indents for lists and quotes, its quote bar, and its gap between the items of a tight list.
+  constexpr float kListIndent = 26.0F;
+  constexpr float kQuoteIndent = 18.0F;
+  constexpr float kQuoteBar = 3.0F;
+  constexpr float kTightGap = 3.0F;
+  if (!item.tight || m_items == nullptr) {
+    addChild(ui::column({.out = &m_items, .align = FlexAlign::Stretch, .gap = kTightGap}));
+  }
+  Flex* row = nullptr;
+  m_items->addChild(ui::row({.out = &row, .align = FlexAlign::Stretch}));
+  const auto markerAt = item.marker.empty() ? std::string::npos : item.within.rfind('l');
+  float indent = 0.0F;
+  std::string prefix;
+  for (std::size_t i = 0; i < item.within.size(); ++i) {
+    const bool quote = item.within[i] == 'q';
+    Flex* cell = nullptr;
+    Label* marker = nullptr;
+    row->addChild(ui::row({.out = &cell, .align = quote ? FlexAlign::Stretch : FlexAlign::Start}));
+    if (quote) {
+      cell->addChild(
+          ui::box(
+              {.fill = colorSpecFromRole(ColorRole::OutlineVariant), .radius = kQuoteBar / 2.0F, .width = kQuoteBar}
+          )
+      );
+      prefix += "> ";
+    } else if (i == markerAt) {
+      cell->addChild(ui::label({.out = &marker, .color = colorSpecFromRole(ColorRole::OnSurfaceVariant)}));
+      marker->setUseMarkup(false);
+      marker->setText(item.marker);
+      prefix += item.marker + " ";
+    } else {
+      prefix += "  ";
+    }
+    const float width = quote ? kQuoteIndent : kListIndent;
+    m_gutters.push_back({.cell = cell, .marker = marker, .width = width, .inset = quote ? 2.0F : 4.0F});
+    indent += width;
+  }
+  SelectableLabel* text = nullptr;
+  row->addChild(ui::selectableLabel({.out = &text, .label = {}}));
+  text->setText(item.markup, true);
+  m_labels.push_back({.label = text, .separator = "\n", .indent = indent, .prefix = std::move(prefix)});
 }
 
 void StructuredPreviewView::addFullText(std::string_view text) {
@@ -152,14 +202,22 @@ void StructuredPreviewView::setPresentation(float width, int zoom) {
   m_width = width;
   m_zoom = zoom;
   const auto scale = static_cast<float>(zoom) / 100.0F;
-  for (const auto& [label, separator, columnWidth] : m_labels) {
-    (void)separator;
-    auto& content = label->label();
+  for (const auto& text : m_labels) {
+    auto& content = text.label->label();
+    const auto columnWidth = text.columnWidth;
     content.setFontSize((m_fullText || m_document->monospace ? Style::fontSizeCaption : Style::fontSizeBody) * scale);
-    const float wrap = columnWidth > 0 ? columnWidth * scale : width;
+    const float wrap = columnWidth > 0 ? columnWidth * scale : std::max(1.0F, width - text.indent * scale);
     content.setMaxWidth(wrap);
     if (columnWidth > 0) {
       content.setMinWidth(wrap);
+    }
+  }
+  for (const auto& [cell, marker, gutter, inset] : m_gutters) {
+    cell->setMinWidth(gutter * scale);
+    cell->setMaxWidth(gutter * scale);
+    cell->setPadding(0.0F, 0.0F, 0.0F, inset * scale);
+    if (marker != nullptr) {
+      marker->setFontSize(Style::fontSizeBody * scale);
     }
   }
   for (const auto& [icon, image] : m_images) {
@@ -196,10 +254,10 @@ bool StructuredPreviewView::selectionKey(std::uint32_t sym, std::uint32_t modifi
         return true;
       }
       std::string copy;
-      for (const auto& [label, separator, width] : m_labels) {
-        (void)width;
-        copy += label->displayedText();
-        copy += separator;
+      for (const auto& text : m_labels) {
+        copy += text.prefix;
+        copy += text.label->displayedText();
+        copy += text.separator;
       }
       clipboard->setClipboardText(std::move(copy));
     }

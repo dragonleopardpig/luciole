@@ -50,7 +50,7 @@ Luciole also checks unfamiliar local formats for readable UTF-8 text when it can
 
 Markdown, HTML, SVG, CSV, TSV and JSON have rendered previews in the side pane and Quick Preview. Use the **Show Source** button beside the zoom controls to see the original text, then select **Show Rendered Preview** to return. CSV and TSV open as tables with horizontal scrolling, and JSON opens with indentation.
 
-Markdown supports GitHub-style tables, task lists, alerts, footnotes, front matter and mathematical notation. Luciole lays out HTML as an offline document with native typography. It displays permitted local illustrations and self-contained SVG diagrams. The rendered view uses Luciole's theme, with scripts, remote resources and page CSS omitted.
+Markdown supports GitHub-style tables, task lists, alerts, footnotes, front matter and mathematical notation. The preview sets a Markdown file out as **Edit formatted** does: headings bold and large, each bullet, number or task box beside the first line of its item's text, nested lists one step further in, and quotes beside a bar. To try it, select a `.md` file with a numbered list whose items hold bullets, such as `1. **Manual Design**:` followed by indented `- Craft masks` lines: the number stands on the line of **Manual Design**, and the bullets are indented below it. Luciole lays out HTML as an offline document with native typography. It displays permitted local illustrations and self-contained SVG diagrams. The rendered view uses Luciole's theme, with scripts, remote resources and page CSS omitted.
 
 Drag over text to select it in either preview. Press `Ctrl+A` with the text focused to select the whole excerpt or current text page and `Ctrl+C` to copy the selection.
 

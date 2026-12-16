@@ -16,7 +16,18 @@ namespace luciole {
     std::vector<std::vector<std::string>> rows;
   };
 
-  using PreviewBlock = std::variant<std::string, PreviewTable, std::shared_ptr<const LoadedImageFile>>;
+  // A paragraph inside lists or quotes. `within` names them, outermost first: 'l' for a list, 'q' for a quote. An
+  // item's first paragraph hangs its bullet, number or task box in `marker`, beside its innermost list; its later
+  // paragraphs have none. A tight one follows the block before it closely, as the items of a list written without
+  // blank lines between them do.
+  struct PreviewItem {
+    std::string markup;
+    std::string marker;
+    std::string within = "l";
+    bool tight = false;
+  };
+
+  using PreviewBlock = std::variant<std::string, PreviewTable, std::shared_ptr<const LoadedImageFile>, PreviewItem>;
   struct StructuredPreview {
     std::vector<PreviewBlock> blocks;
     bool monospace = false;

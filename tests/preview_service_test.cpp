@@ -250,6 +250,8 @@ namespace {
       for (const auto& block : document.blocks) {
         if (const auto* text = std::get_if<std::string>(&block)) {
           result += *text;
+        } else if (const auto* item = std::get_if<PreviewItem>(&block)) {
+          result += item->markup;
         }
       }
       return result;
@@ -274,12 +276,66 @@ namespace {
         PreviewSource::Html
     );
     const auto shown = markup(html);
-    TEST_CHECK(shown.contains("<big>Sample &amp; Heading</big>") && shown.contains("<i>Rendered</i>"));
+    TEST_CHECK(shown.contains(R"(<span weight="bold" size="175%">Sample &amp; Heading</span>)"));
+    TEST_CHECK(shown.contains("<i>Rendered</i>"));
     TEST_CHECK(shown.contains("Outside illustration") && shown.contains("Linked illustration"));
     TEST_CHECK(shown.contains("Remote illustration") && !shown.contains("Hidden") && !shown.contains("Blocked CSS"));
     TEST_CHECK(imageCount(html) == 2);
     TEST_CHECK(std::get<PreviewTable>(html.blocks.back()).rows[1][1] == "42");
     TEST_CHECK(preview.snapshot().text.contains("<script>Hidden code</script>"));
+
+    // Lists and quotes draw as Edit formatted draws them. Each paragraph in them is an item of its own, so its bullet
+    // or number hangs beside the paragraph's first line, never alone on a line above it as it once did; a nested list
+    // takes the next bullet, a task its box, and a tight list's items stand close together.
+    const auto items = [](const StructuredPreview& document) {
+      std::vector<PreviewItem> result;
+      for (const auto& block : document.blocks) {
+        if (const auto* item = std::get_if<PreviewItem>(&block)) {
+          GError* error = nullptr;
+          TEST_CHECK(pango_parse_markup(item->markup.c_str(), -1, 0, nullptr, nullptr, nullptr, &error));
+          g_clear_error(&error);
+          result.push_back(*item);
+        }
+      }
+      return result;
+    };
+    const auto is = [](const PreviewItem& item, std::string_view markup, std::string_view marker,
+                       std::string_view within, bool tight) {
+      return item.markup == markup && item.marker == marker && item.within == within && item.tight == tight;
+    };
+    const auto& lists = inspect(
+        "lists.html",
+        "<p>Two methods:</p><ol>"
+        "<li><p><strong>Manual Design</strong>:</p><ul><li>Craft masks</li><li>Suitable for phase</li></ul></li>"
+        "<li><p>Second <em>loose</em> item</p><p>Its second paragraph</p></li></ol>"
+        "<ol start=\"7\"><li>seventh</li><li>eighth</li></ol>"
+        "<ul class=\"task-list\"><li><label><input type=\"checkbox\" />open</label></li>"
+        "<li><label><input type=\"checkbox\" checked=\"\" />done</label></li></ul>"
+        "<blockquote><p>A <b>quoted</b> line</p></blockquote><h2>After</h2><p>Closing.</p>",
+        PreviewSource::Html
+    );
+    const auto listItems = items(lists);
+    TEST_CHECK(listItems.size() == 10);
+    if (listItems.size() == 10) {
+      TEST_CHECK(is(listItems[0], "<b>Manual Design</b>:", "1.", "l", false));
+      TEST_CHECK(is(listItems[1], "Craft masks", "◦", "ll", false));
+      TEST_CHECK(is(listItems[2], "Suitable for phase", "◦", "ll", true));
+      TEST_CHECK(is(listItems[3], "Second <i>loose</i> item", "2.", "l", false));
+      TEST_CHECK(is(listItems[4], "Its second paragraph", "", "l", false));
+      TEST_CHECK(is(listItems[5], "seventh", "7.", "l", false) && is(listItems[6], "eighth", "8.", "l", true));
+      TEST_CHECK(is(listItems[7], "open", "☐", "l", false) && is(listItems[8], "done", "☑", "l", true));
+      TEST_CHECK(is(listItems[9], "A <b>quoted</b> line", "", "q", false));
+    }
+    // A heading after a quote keeps room above it, and the text before and after the lists stays plain blocks.
+    TEST_CHECK(std::get<std::string>(lists.blocks.front()) == "Two methods:");
+    TEST_CHECK(markup(lists).contains("<span size=\"50%\">\n</span><span weight=\"bold\" size=\"150%\">After</span>"));
+    // Every item is a block, so a long list is shown whole.
+    std::string longList = "<ul>";
+    for (int i = 0; i < 400; ++i) {
+      longList += std::format("<li>entry {}</li>", i);
+    }
+    const auto& many = inspect("many.html", longList + "</ul>", PreviewSource::Html);
+    TEST_CHECK(!many.truncated && items(many).size() == 400 && items(many).back().markup == "entry 399");
 
     const auto& csv = inspect(
         "spreadsheet.csv", "Name;Notes\r\nalpha;\"one;two\"\r\nbeta;\"a \"\"quote\"\"\nand newline\"\r\n",
@@ -347,9 +403,31 @@ namespace {
       const auto& rendered = inspect("notes.MARKDOWN", markdown, PreviewSource::Markdown);
       TEST_CHECK(std::get<PreviewTable>(rendered.blocks.front()).rows.front()[1] == "Paper preview");
       const auto prose = markup(rendered);
-      TEST_CHECK(prose.contains("<big>A native heading</big>") && prose.contains("<b>Tip"));
+      TEST_CHECK(
+          prose.contains(R"(<span weight="bold" size="175%">A native heading</span>)") && prose.contains("<b>Tip")
+      );
+
       TEST_CHECK(prose.contains("<sup>2</sup>") && prose.contains("⁄") && prose.contains("A footnote."));
       TEST_CHECK(imageCount(rendered) == 2);
+
+      // The user's README: a loose numbered list whose items each hold a tight bulleted one. Each number stands on its
+      // item's line, beside the bold text after it.
+      const auto& readme = inspect(
+          "README.md",
+          "# Beamshapy\n\nTwo methods:\n\n1. **Manual Design**:\n   - Craft masks\n   - Suitable for phase\n\n"
+          "2. **Gerchberg and Saxton Algorithm**:\n   - Design masks\n\n## Examples\n\n- `one.py`: first\n",
+          PreviewSource::Markdown
+      );
+      const auto readmeItems = items(readme);
+      TEST_CHECK(readmeItems.size() == 6);
+      if (readmeItems.size() == 6) {
+        TEST_CHECK(is(readmeItems[0], "<b>Manual Design</b>:", "1.", "l", false));
+        TEST_CHECK(is(readmeItems[1], "Craft masks", "◦", "ll", false));
+        TEST_CHECK(is(readmeItems[2], "Suitable for phase", "◦", "ll", true));
+        TEST_CHECK(is(readmeItems[3], "<b>Gerchberg and Saxton Algorithm</b>:", "2.", "l", false));
+        TEST_CHECK(is(readmeItems[5], "<tt>one.py</tt>: first", "•", "l", false));
+      }
+      TEST_CHECK(markup(readme).contains(R"(<span weight="bold" size="150%">Examples</span>)"));
 
       // pandoc's MathML is several times the size of the Markdown: a math-heavy note still renders in full...
       std::string formulas;
