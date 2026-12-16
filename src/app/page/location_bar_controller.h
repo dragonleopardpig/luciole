@@ -59,6 +59,8 @@ public:
   // Opens `target` from a breadcrumb and focuses the file list.
   void openBreadcrumb(const luciole::Location& target) { breadcrumbClick(target); }
   void openFilter(bool selectAll = true, bool preserveTextInput = false);
+  // Empties and closes the search field, showing the focused view's whole folder, and focuses the file list.
+  void closeFilter();
   // Switches the search field between searching subfolders and filtering the current folder.
   // The search field's ticks; each keeps the choice (see PageContext::chooseSearchSubfolders).
   void toggleSearchScope();
@@ -124,7 +126,6 @@ private:
   void openBreadcrumbOverflow();
   void rebuildBreadcrumbs();
   void changeNameFilter(const std::string& text);
-  void closeFilter();
   void focusResults();
 
   PageContext& m_page;

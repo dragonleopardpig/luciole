@@ -1661,6 +1661,20 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
   const bool left = luciole::keybindMatches(luciole::KeybindCommand::MoveLeft, event.sym, event.modifiers);
   if (m_miller.enabled() && (left || right)) {
     const bool next = right != Style::rtl();
+    // A searched column shows no next column. Right opens the selected folder as Enter does, which ends the search;
+    // Left ends the search, so the column left behind shows its whole folder again, then goes to the parent.
+    if (!browser().searchQuery().empty()) {
+      if (next) {
+        const auto request = actionRequest(true);
+        const auto* target =
+            request.targets.size() == 1 ? browser().model().entry(request.targets.front().id) : nullptr;
+        if (!event.repeat && target && target->isFolderLink()) {
+          dispatchAction(Action::Open, request);
+        }
+        return true;
+      }
+      m_locationBar.closeFilter();
+    }
     if (next) {
       if (m_miller.windowed() && m_miller.focused() != m_miller.current()) {
         const auto request = actionRequest(true);
