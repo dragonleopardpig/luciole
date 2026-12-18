@@ -8,6 +8,7 @@
 #include "render/scene/node.h"
 #include "ui/controls/context_menu.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -248,12 +249,28 @@ inline LayoutRect sceneRect(const Node& node) {
   return {x, y, node.width(), node.height()};
 }
 
-// Clears leading glyphs when context-menu icons are disabled; call before setEntries().
-inline void applyContextMenuIconPreference(std::vector<ContextMenuControlEntry>& entries, bool iconsEnabled) {
-  if (iconsEnabled) {
+inline void applyContextMenuIconPreference(
+    ContextMenuControl& menu, std::vector<ContextMenuControlEntry>& entries, bool iconsEnabled
+) {
+  if (!iconsEnabled) {
+    for (auto& entry : entries) {
+      entry.glyph.clear();
+    }
+  }
+  const bool plainChecks =
+      std::ranges::any_of(entries, &ContextMenuControlEntry::checkmark)
+      && std::ranges::none_of(entries, [](const auto& entry) {
+           return entry.radio || (entry.checkmark && (!entry.glyph.empty() || entry.toggleState == 2));
+         });
+  const bool hasIcons = std::ranges::any_of(entries, [](const auto& entry) { return !entry.glyph.empty(); });
+  menu.setReserveToggleSpace(plainChecks && !hasIcons);
+  if (!plainChecks || !hasIcons) {
     return;
   }
   for (auto& entry : entries) {
-    entry.glyph.clear();
+    if (entry.checkmark) {
+      entry.checkmark = false;
+      entry.glyph = entry.toggleState == 1 ? "check" : "";
+    }
   }
 }

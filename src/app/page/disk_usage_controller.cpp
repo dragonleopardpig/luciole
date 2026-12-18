@@ -153,7 +153,6 @@ void DiskUsageController::showContextMenu(
     entries.push_back({.label = "", .separator = true});
     entries.push_back({.id = CopyPath, .label = i18n::tr("actions.clipboard.copy-path"), .glyph = "copy"});
   }
-  applyContextMenuIconPreference(entries, m_page.settings().contextMenuIcons);
   m_page.showContextMenu(
       std::move(entries),
       [this, lifetime = std::weak_ptr(m_lifetime), location](int id) {

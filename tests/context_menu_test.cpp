@@ -1,3 +1,4 @@
+#include "app/page/page_context.h"
 #include "render/core/renderer.h"
 #include "test_check.h"
 #include "ui/controls/context_menu.h"
@@ -54,9 +55,34 @@ namespace {
     return found ? found->font().weight : FontWeight::Normal;
   }
 
+  float videoMenuLabelPosition(bool iconsEnabled, bool looping) {
+    MetricsRenderer renderer;
+    std::vector<ContextMenuControlEntry> entries{
+        {.id = 1, .label = "Stop", .glyph = "player-stop-filled"},
+        {.id = 2, .label = "Mute", .checkmark = true, .toggleState = 0},
+        {.id = 3, .label = "Loop Video", .checkmark = true, .toggleState = looping},
+    };
+    ContextMenuControl menu;
+    applyContextMenuIconPreference(menu, entries, iconsEnabled);
+    menu.setEntries(entries);
+    menu.layout(renderer);
+    const auto* stop = label(menu, "Stop");
+    const auto* mute = label(menu, "Mute");
+    const auto* loop = label(menu, "Loop Video");
+    TEST_CHECK(stop && mute && loop);
+    TEST_CHECK(mute->x() == stop->x() && loop->x() == stop->x());
+    TEST_CHECK(entries[0].glyph.empty() == !iconsEnabled);
+    if (iconsEnabled) {
+      TEST_CHECK(entries[1].glyph.empty() && entries[2].glyph == (looping ? "check" : ""));
+    } else {
+      TEST_CHECK(entries[2].checkmark && entries[2].toggleState == looping);
+    }
+    return stop->x();
+  }
+
   void checkChosenRadioIsBold() {
     MetricsRenderer renderer;
-    const std::vector<ContextMenuControlEntry> entries{
+    std::vector<ContextMenuControlEntry> entries{
         {.id = 1, .label = "Name", .radio = true, .toggleState = 0, .shortcut = "Ctrl+1"},
         {.id = 2, .label = "Type", .radio = true, .toggleState = 1, .shortcut = "Ctrl+2"},
         {.label = "", .separator = true},
@@ -67,6 +93,7 @@ namespace {
         {.label = "Group By", .enabled = false, .header = true},
     };
     ContextMenuControl menu;
+    applyContextMenuIconPreference(menu, entries, true);
     menu.setEntries(entries);
     const float width = ContextMenuControl::preferredWidth(renderer, entries);
     menu.setMenuWidth(width);
@@ -92,5 +119,8 @@ namespace {
 
 int main() {
   setPalette(luciole::defaultPalette(luciole::ColorScheme::Dark));
+  for (bool iconsEnabled : {true, false}) {
+    TEST_CHECK(videoMenuLabelPosition(iconsEnabled, true) == videoMenuLabelPosition(iconsEnabled, false));
+  }
   checkChosenRadioIsBold();
 }
