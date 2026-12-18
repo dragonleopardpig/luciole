@@ -15,10 +15,7 @@
 #include <string_view>
 #include <variant>
 
-// A Markdown file in the preview has two editors, each a button of its own: Edit in default Markdown editor (the
-// system's default Markdown app, or the markdown_editor setting's, in its own window) and Edit Source (the text
-// editor here). Both
-// are pressed as the user presses them: a pointer press and release over the laid-out button.
+// Exercise the preview's edit buttons and image drags through the pointer dispatcher after layout.
 namespace {
   class MetricsRenderer final : public Renderer {
   public:
@@ -150,6 +147,60 @@ namespace {
     TEST_CHECK(!tool(*view, "Edit in Typora") && tool(*view, "Edit source"));
   }
 
+  // Column view and the side pane both grow the stage after measuring Details. At 125% a square
+  // overflows sideways only in that final layout, and a tall picture can travel farther vertically.
+  void checkImageDrag(bool portrait) {
+    constexpr float height = 960.0F;
+    MetricsRenderer renderer;
+    luciole::FileIconCache icons;
+    int textZoom = 100, imageZoom = 125;
+    FilePreviewView view(icons, false, textZoom, imageZoom, {});
+    auto picture = snapshot("picture.png", "image/png", luciole::PreviewSource::Plain);
+    picture.text.clear();
+    auto pixels = std::make_shared<LoadedImageFile>();
+    pixels->width = portrait ? 8 : 32;
+    pixels->height = 32;
+    pixels->rgba.resize(pixels->width * pixels->height * 4);
+    auto asset = std::make_shared<luciole::FileIconImage>();
+    asset->pixels = pixels;
+    picture.image = asset;
+    const auto layout = [&] {
+      view.sync(picture, kWidth, height);
+      view.arrangeFilling(renderer, {0, 0, kWidth, height});
+    };
+    layout();
+    InputDispatcher input;
+    input.setSceneRoot(&view);
+    float left = 0, top = 0, right = 0, bottom = 0;
+    Node::transformedBounds(&view.stage(), left, top, right, bottom);
+    const float x = (left + right) / 2, y = (top + bottom) / 2;
+    input.pointerEnter(x, y, 1);
+    const auto* area = input.hoveredArea();
+    TEST_CHECK(area && area->height() > area->width() * 1.25F && !area->children().empty());
+    const auto* image = dynamic_cast<const luciole::FileIcon*>(area->children().front().get());
+    TEST_CHECK(image);
+    const float startX = image->x(), startY = image->y();
+    input.pointerButton(x, y, BTN_LEFT, true, 2, 10, false);
+    input.pointerMotion(x + 20, y + 20, 3);
+    layout();
+    TEST_NEAR(image->x(), startX + (portrait ? 0 : 20), 0.01F);
+    TEST_NEAR(image->y(), startY + (portrait ? 20 : 0), 0.01F);
+    input.pointerMotion(x + 160, y + 160, 4);
+    layout();
+    input.pointerButton(x + 160, y + 160, BTN_LEFT, false, 5, 20, false);
+    layout();
+    TEST_NEAR(image->x(), portrait ? startX : 0.0F, 0.01F);
+    TEST_NEAR(image->y(), portrait ? 0.0F : startY, 0.01F);
+
+    // Resetting to fit clears the pan, even if the next zoom uses the same magnification.
+    imageZoom = 100;
+    layout();
+    imageZoom = 125;
+    layout();
+    TEST_NEAR(image->x(), startX, 0.01F);
+    TEST_NEAR(image->y(), startY, 0.01F);
+  }
+
   // The file picker passes no edit actions: neither editor is offered there.
   void checkPicker() {
     luciole::FileIconCache icons;
@@ -166,4 +217,6 @@ int main() {
   checkPane(false);
   checkPane(true);
   checkPicker();
+  checkImageDrag(false);
+  checkImageDrag(true);
 }

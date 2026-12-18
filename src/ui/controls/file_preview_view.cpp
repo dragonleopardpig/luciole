@@ -59,8 +59,8 @@ public:
       if (!pressed() || m_zoom <= 1.0F) {
         return;
       }
-      m_panX += event.localX - m_pointerX;
-      m_panY += event.localY - m_pointerY;
+      m_pan.x += event.localX - m_pointerX;
+      m_pan.y += event.localY - m_pointerY;
       m_pointerX = event.localX;
       m_pointerY = event.localY;
       markLayoutDirty();
@@ -79,8 +79,14 @@ public:
     }
   }
 
-  void resetPosition() {
-    m_panX = m_panY = 0.0F;
+  struct Pan {
+    float x = 0.0F, y = 0.0F;
+  };
+
+  Pan pan() const { return m_pan; }
+
+  void setPan(Pan pan) {
+    m_pan = pan;
     markLayoutDirty();
   }
 
@@ -99,19 +105,20 @@ private:
     const auto fit = std::min(rect.width / sourceWidth, rect.height / sourceHeight) * m_zoom;
     const auto overflowX = std::max(0.0F, sourceWidth * fit - rect.width) / 2.0F;
     const auto overflowY = std::max(0.0F, sourceHeight * fit - rect.height) / 2.0F;
-    m_panX = std::clamp(m_panX, -overflowX, overflowX);
-    m_panY = std::clamp(m_panY, -overflowY, overflowY);
+    m_pan.x = std::clamp(m_pan.x, -overflowX, overflowX);
+    m_pan.y = std::clamp(m_pan.y, -overflowY, overflowY);
     const auto zoomWidth = rect.width * m_zoom;
     const auto zoomHeight = rect.height * m_zoom;
     m_image->arrange(
         renderer,
-        {m_panX + (rect.width - zoomWidth) / 2.0F, m_panY + (rect.height - zoomHeight) / 2.0F, zoomWidth, zoomHeight}
+        {m_pan.x + (rect.width - zoomWidth) / 2.0F, m_pan.y + (rect.height - zoomHeight) / 2.0F, zoomWidth, zoomHeight}
     );
   }
 
   luciole::FileIcon* m_image;
   int m_sourceWidth = 0, m_sourceHeight = 0;
-  float m_panX = 0.0F, m_panY = 0.0F, m_pointerX = 0.0F, m_pointerY = 0.0F, m_zoom = 1.0F;
+  Pan m_pan;
+  float m_pointerX = 0.0F, m_pointerY = 0.0F, m_zoom = 1.0F;
 };
 
 FilePreviewView::FilePreviewView(
@@ -266,7 +273,7 @@ void FilePreviewView::buildHeader(Actions& actions) {
     m_showSource = !m_showSource;
     m_text->clearSelection();
     m_textScroll->requestScrollToOffset(0);
-    m_imageArea->resetPosition();
+    m_imageArea->setPan({});
     if (m_presentationChanged) {
       m_presentationChanged();
     }
@@ -429,6 +436,9 @@ void FilePreviewView::setStageHeight(float height) {
 }
 
 void FilePreviewView::arrangeFilling(Renderer& renderer, const LayoutRect& rect) {
+  // The first pass clamps the pan to the smaller stage. If the stage grows, clamp the original
+  // drag against the final bounds instead, including any axis that only overflows at the larger size.
+  const auto pan = m_imageArea->pan();
   arrange(renderer, rect);
   if (m_quick || !m_stage->visible()) {
     return;
@@ -440,6 +450,7 @@ void FilePreviewView::arrangeFilling(Renderer& renderer, const LayoutRect& rect)
   if (std::abs(target - m_stage->height()) < 0.5F) {
     return;
   }
+  m_imageArea->setPan(pan);
   setStageHeight(target);
   arrange(renderer, rect);
 }
@@ -479,7 +490,7 @@ void FilePreviewView::sync(
     m_zoomWheelSteps = m_pageWheelSteps = 0.0F;
     m_text->clearSelection();
     m_scroll->requestScrollToOffset(0);
-    m_imageArea->resetPosition();
+    m_imageArea->setPan({});
     m_textScroll->requestScrollToOffset(0);
   }
   const auto* image = snapshot.image && snapshot.image->pixels ? &*snapshot.image->pixels : nullptr;
@@ -603,7 +614,7 @@ void FilePreviewView::sync(
   }
   if (m_documentPage != snapshot.documentPage) {
     m_scroll->requestScrollToOffset(0);
-    m_imageArea->resetPosition();
+    m_imageArea->setPan({});
   }
   m_documentPage = snapshot.documentPage;
   m_documentPages = snapshot.documentPages;
