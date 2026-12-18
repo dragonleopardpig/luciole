@@ -302,10 +302,8 @@ check "quick preview Edit formatted: Bold, typed and composed text, then Save" \
   '[[ $(cat "$case/docs/notes.md") == "$(printf "# Before\n\n**First** paragraph. again你")" ]]'
 stop_case
 
-# Column view's video player: Play the first of three videos, then the player's Next and Previous (mpv's > and <
-# keys, the same playlist step as uosc's buttons). The column's highlight follows each step, skipping the text file
-# between the videos, and the player plays on: a second Next would reach no player otherwise. Ctrl+C copies the
-# highlighted file, which tells the check which it is.
+# Start on the middle video. Starting on the first would hide a jump back to the start of the playlist.
+# Ctrl+C copies the highlighted file. The player's < and > keys take the same steps as uosc's buttons.
 if command -v ffmpeg > /dev/null; then
   new_case columns-video
   mkdir -p "$case/docs/clips"
@@ -321,10 +319,16 @@ if command -v ffmpeg > /dev/null; then
   }
   open=$case/docs/clips start_case '[browser]\nview_mode = "miller"\n'
   send "key Down"
+  send "key Down"
+  send "key Down"
   sleep 1.5
   # The Play button in the middle of the right column's preview.
   click 1388 428
   sleep 2.5
+  check "Column view: Play stays on the selected middle video" '[[ $(highlighted) == b.mp4 ]]'
+  send "key less"
+  sleep 2
+  check "Column view: Previous reaches the video before the starting one" '[[ $(highlighted) == a.mp4 ]]'
   send "key greater"
   sleep 2
   check "Column view: the player's Next highlights the next video, past a text file" '[[ $(highlighted) == b.mp4 ]]'

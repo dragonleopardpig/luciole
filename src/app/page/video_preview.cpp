@@ -192,7 +192,7 @@ void VideoPreview::start() {
   m_page.dispatcher().setFocus(m_area);
   layout();
   mpv_observe_property(m_player, 0, "fullscreen", MPV_FORMAT_FLAG);
-  mpv_observe_property(m_player, 0, "playlist-pos", MPV_FORMAT_INT64);
+  mpv_observe_property(m_player, 0, "playlist-playing-pos", MPV_FORMAT_INT64);
   mpv_set_wakeup_callback(m_player, wake, this);
   mpv_render_context_set_update_callback(m_render, wake, this);
   // The playlist is the folder's videos, so the player's Next and Previous go to the next video in the view.
@@ -202,10 +202,13 @@ void VideoPreview::start() {
     m_playlist = {m_path};
     at = m_playlist.begin();
   }
+  // mpv 0.41 can still be starting up when we queue the playlist. Its startup selection would then override
+  // playlist-play-index with the first file. Give both paths the same index before adding any files.
+  const auto index = std::to_string(at - m_playlist.begin());
+  mpv_set_property_string(m_player, "playlist-start", index.c_str());
   for (const auto& video : m_playlist) {
     send({"loadfile", video.c_str(), "append"});
   }
-  const auto index = std::to_string(at - m_playlist.begin());
   send({"playlist-play-index", index.c_str()});
 }
 
@@ -365,7 +368,7 @@ void VideoPreview::update() {
       const auto* prop = static_cast<mpv_event_property*>(event->data);
       if (prop->format == MPV_FORMAT_FLAG) {
         setFullscreen(*static_cast<int*>(prop->data) != 0);
-      } else if (prop->format == MPV_FORMAT_INT64 && std::string_view(prop->name) == "playlist-pos") {
+      } else if (prop->format == MPV_FORMAT_INT64 && std::string_view(prop->name) == "playlist-playing-pos") {
         moved(*static_cast<std::int64_t*>(prop->data));
       }
     }
