@@ -1,6 +1,7 @@
 #include "app/page/video_preview.h"
 
 #include "app/page/page_context.h"
+#include "app/page/submenu_controller.h"
 #include "app/page/video_player_options.h"
 #include "core/deferred_call.h"
 #include "core/input/key_symbols.h"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <format>
 #include <linux/input-event-codes.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>
@@ -49,17 +51,6 @@ namespace {
   private:
     GLint m_viewport[4]{}, m_scissor[4]{};
   };
-
-  const char* mouseKey(std::uint32_t button) {
-    switch (button) {
-    case BTN_RIGHT:
-      return "MBTN_RIGHT";
-    case BTN_MIDDLE:
-      return "MBTN_MID";
-    default:
-      return "MBTN_LEFT";
-    }
-  }
 
   std::string playerKey(const KeyboardEvent& event) {
     switch (event.sym) {
@@ -103,6 +94,13 @@ VideoPreview::VideoPreview(
     PageContext& page, RenderContext& renderer, Node& stage, std::string path, Neighbours neighbours
 )
     : m_page(page), m_renderer(renderer), m_stage(stage), m_path(std::move(path)), m_neighbours(std::move(neighbours)) {
+  const auto requestPlay = [this] {
+    DeferredCall::callLater([weak = weak_from_this()] {
+      if (auto view = weak.lock()) {
+        view->start();
+      }
+    });
+  };
   auto play = ui::button(
       {.out = &m_play,
        .glyph = "player-play-filled",
@@ -112,17 +110,26 @@ VideoPreview::VideoPreview(
        .tooltip = i18n::tr("preview.controls.play"),
        .minWidth = kPlaySize,
        .padding = 0.0F,
-       .onClick = [this] {
-         DeferredCall::callLater([weak = weak_from_this()] {
-           if (auto view = weak.lock()) {
-             view->start();
-           }
-         });
-       }}
+       .onClick = requestPlay}
   );
   play->setParticipatesInLayout(false);
-  play->setZIndex(1);
-  m_stage.addChild(std::move(play));
+  m_stage.addChild(
+      ui::inputArea(
+          {.out = &m_still,
+           .acceptedButtons = InputArea::buttonMask({BTN_LEFT, BTN_RIGHT}),
+           .zIndex = 1,
+           .participatesInLayout = false,
+           .onClick =
+               [this, requestPlay](const auto& event) {
+                 if (event.button == BTN_RIGHT) {
+                   showMenu(event);
+                 } else {
+                   requestPlay();
+                 }
+               }},
+          std::move(play)
+      )
+  );
 
   auto area = std::make_unique<InputArea>();
   m_area = area.get();
@@ -135,8 +142,15 @@ VideoPreview::VideoPreview(
   area->setOnMotion([this](const auto& event) { pointer(event); });
   area->setOnLeave([this] { send({"mouse", "-1", "-1"}); });
   area->setOnPress([this](const auto& event) {
-    pointer(event);
-    send({event.pressed ? "keydown" : "keyup", mouseKey(event.button)});
+    if (event.button != BTN_RIGHT) {
+      pointer(event);
+      send({event.pressed ? "keydown" : "keyup", event.button == BTN_MIDDLE ? "MBTN_MID" : "MBTN_LEFT"});
+    }
+  });
+  area->setOnClick([this](const auto& event) {
+    if (event.button == BTN_RIGHT) {
+      showMenu(event);
+    }
   });
   area->setOnCancel([this] { send({"keyup"}); });
   area->setOnAxisHandler([this](const auto& event) {
@@ -156,11 +170,11 @@ VideoPreview::VideoPreview(
 
 VideoPreview::~VideoPreview() {
   stop();
-  m_stage.removeChild(m_play);
+  m_stage.removeChild(m_still);
   m_stage.removeChild(m_area);
 }
 
-void VideoPreview::start() {
+void VideoPreview::start(bool muted) {
   if (m_player || !m_renderer.makeCurrent(m_page.surface().renderTarget())) {
     return;
   }
@@ -187,14 +201,24 @@ void VideoPreview::start() {
     m_page.actionError(i18n::tr("preview.error.video"));
     return;
   }
-  m_play->setVisible(false);
+  m_still->setVisible(false);
   m_area->setVisible(true);
   m_page.dispatcher().setFocus(m_area);
   layout();
+  if (muted) {
+    send({"set", "mute", "yes"});
+  }
   mpv_observe_property(m_player, 0, "fullscreen", MPV_FORMAT_FLAG);
+  mpv_observe_property(m_player, 0, "pause", MPV_FORMAT_FLAG);
+  mpv_observe_property(m_player, 0, "mute", MPV_FORMAT_FLAG);
+  mpv_observe_property(m_player, 0, "loop-file", MPV_FORMAT_STRING);
+  mpv_observe_property(m_player, 0, "speed", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_player, 0, "playlist-playing-pos", MPV_FORMAT_INT64);
   mpv_set_wakeup_callback(m_player, wake, this);
   mpv_render_context_set_update_callback(m_render, wake, this);
+  // Let mpv's on-screen controls and the user's input.conf take precedence over clicks on the picture.
+  send({"define-section", "luciole-preview", "MBTN_LEFT cycle pause", "default"});
+  send({"enable-section", "luciole-preview"});
   // The playlist is the folder's videos, so the player's Next and Previous go to the next video in the view.
   m_playlist = m_neighbours.videos ? m_neighbours.videos() : std::vector<std::string>{};
   auto at = std::ranges::find(m_playlist, m_path);
@@ -238,7 +262,7 @@ void VideoPreview::stop() {
   m_player = nullptr;
   const bool focused = m_area->focused();
   m_area->setVisible(false);
-  m_play->setVisible(true);
+  m_still->setVisible(true);
   if (focused) {
     // The hidden player would keep the keyboard: after mpv's q or a failed file, keys go to the file list again.
     m_page.focusFileList();
@@ -274,6 +298,7 @@ void VideoPreview::layout() {
   const auto width = m_fullscreen ? static_cast<float>(window.width()) : m_stage.width();
   const auto height = m_fullscreen ? static_cast<float>(window.height()) : m_stage.height();
   if (!m_render) {
+    m_still->setSize(width, height);
     m_play->arrange(
         window.renderTarget().renderer(), {(width - kPlaySize) / 2, (height - kPlaySize) / 2, kPlaySize, kPlaySize}
     );
@@ -299,6 +324,147 @@ void VideoPreview::pointer(const InputArea::PointerData& event) {
   const auto x = std::to_string(std::lround(event.localX));
   const auto y = std::to_string(std::lround(event.localY));
   send({"mouse", x.c_str(), y.c_str()});
+}
+
+void VideoPreview::showMenu(const InputArea::PointerData& event) {
+  if (m_player && (m_page.keyboardModifiers() & KeyMod::Shift)) {
+    pointer(event);
+    send({"keypress", "MBTN_RIGHT"});
+    return;
+  }
+  enum Action : std::uint8_t {
+    Play = 1,
+    PlayMuted,
+    PlayFullscreen,
+    TogglePause,
+    Stop,
+    Back,
+    Forward,
+    Previous,
+    Next,
+    Mute,
+    Loop,
+    Speed,
+    Screenshot,
+    Fullscreen
+  };
+  std::vector<ContextMenuControlEntry> entries;
+  if (!m_player) {
+    entries = {
+        {.id = Play, .label = i18n::tr("preview.video.play"), .glyph = "player-play-filled"},
+        {.id = PlayMuted, .label = i18n::tr("preview.video.play-muted"), .glyph = "volume-off"},
+        {.id = PlayFullscreen, .label = i18n::tr("preview.video.play-fullscreen"), .glyph = "arrows-maximize"}
+    };
+  } else {
+    const auto at = std::ranges::find(m_playlist, m_path);
+    entries = {
+        {.id = TogglePause,
+         .label = m_paused ? i18n::tr("preview.video.resume") : i18n::tr("preview.video.pause"),
+         .glyph = m_paused ? "player-play-filled" : "player-pause-filled"},
+        {.id = Stop, .label = i18n::tr("preview.video.stop"), .glyph = "player-stop-filled"},
+        {.label = "", .separator = true},
+        {.id = Back, .label = i18n::tr("preview.video.back"), .glyph = "player-skip-back"},
+        {.id = Forward, .label = i18n::tr("preview.video.forward"), .glyph = "player-skip-forward"},
+        {.id = Previous,
+         .label = i18n::tr("preview.video.previous"),
+         .enabled = at != m_playlist.end() && at != m_playlist.begin(),
+         .glyph = "player-track-prev"},
+        {.id = Next,
+         .label = i18n::tr("preview.video.next"),
+         .enabled = at != m_playlist.end() && at + 1 != m_playlist.end(),
+         .glyph = "player-track-next"},
+        {.label = "", .separator = true},
+        {.id = Mute, .label = i18n::tr("preview.video.mute"), .checkmark = true, .toggleState = m_muted},
+        {.id = Loop, .label = i18n::tr("preview.video.loop"), .checkmark = true, .toggleState = m_looping},
+        {.id = Speed,
+         .label = i18n::tr("preview.video.speed", "speed", std::format("{:g}", m_speed)),
+         .hasSubmenu = true,
+         .glyph = "gauge"},
+        {.label = "", .separator = true},
+        {.id = Screenshot, .label = i18n::tr("preview.video.screenshot"), .glyph = "camera"},
+        {.id = Fullscreen,
+         .label = m_fullscreen ? i18n::tr("preview.video.exit-fullscreen") : i18n::tr("preview.video.fullscreen"),
+         .glyph = m_fullscreen ? "arrows-minimize" : "arrows-maximize",
+         .shortcut = "F11"}
+    };
+  }
+  const auto speedRow = std::ranges::find(entries, Speed, &ContextMenuControlEntry::id) - entries.begin();
+  const auto weak = weak_from_this();
+  m_page.showContextMenu(
+      std::move(entries),
+      [weak](int id) {
+        const auto view = weak.lock();
+        if (!view) {
+          return;
+        }
+        switch (id) {
+        case Play:
+        case PlayMuted:
+        case PlayFullscreen:
+          view->start(id == PlayMuted);
+          if (id == PlayFullscreen) {
+            view->send({"set", "fullscreen", "yes"});
+          }
+          break;
+        case TogglePause:
+          view->send({"cycle", "pause"});
+          break;
+        case Stop:
+          view->stop();
+          break;
+        case Back:
+        case Forward:
+          view->send({"seek", id == Back ? "-5" : "5", "relative+exact"});
+          break;
+        case Previous:
+        case Next:
+          view->send({id == Previous ? "playlist-prev" : "playlist-next"});
+          break;
+        case Mute:
+          view->send({"cycle", "mute"});
+          break;
+        case Loop:
+          view->send({"set", "loop-file", view->m_looping ? "no" : "inf"});
+          break;
+        case Screenshot:
+          view->send({"osd-msg", "screenshot", "video"});
+          break;
+        case Fullscreen:
+          view->send({"cycle", "fullscreen"});
+          break;
+        }
+      },
+      {event.sceneX, event.sceneY, 1, 1}
+  );
+  if (m_player) {
+    m_page.submenus().attach(speedRow, Speed, [weak] {
+      if (auto view = weak.lock()) {
+        view->showSpeeds();
+      }
+    });
+  }
+}
+
+void VideoPreview::showSpeeds() {
+  std::vector<ContextMenuControlEntry> entries;
+  for (int percent = 25; percent <= 200; percent += 25) {
+    const double speed = percent / 100.0;
+    entries.push_back(
+        {.id = percent,
+         .label = i18n::tr("preview.video.rate", "speed", std::format("{}", speed)),
+         .radio = true,
+         .toggleState = m_speed == speed}
+    );
+  }
+  m_page.submenus().show(
+      std::move(entries),
+      [weak = weak_from_this()](int percent) {
+        if (auto view = weak.lock()) {
+          view->send({"set", "speed", std::format("{}", percent / 100.0).c_str()});
+        }
+      },
+      144.0F
+  );
 }
 
 bool VideoPreview::keyboard(const KeyboardEvent& event) {
@@ -366,9 +532,21 @@ void VideoPreview::update() {
     }
     if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
       const auto* prop = static_cast<mpv_event_property*>(event->data);
+      const std::string_view name(prop->name);
       if (prop->format == MPV_FORMAT_FLAG) {
-        setFullscreen(*static_cast<int*>(prop->data) != 0);
-      } else if (prop->format == MPV_FORMAT_INT64 && std::string_view(prop->name) == "playlist-playing-pos") {
+        const bool enabled = *static_cast<int*>(prop->data) != 0;
+        if (name == "fullscreen") {
+          setFullscreen(enabled);
+        } else if (name == "pause") {
+          m_paused = enabled;
+        } else if (name == "mute") {
+          m_muted = enabled;
+        }
+      } else if (prop->format == MPV_FORMAT_STRING && name == "loop-file") {
+        m_looping = std::string_view(*static_cast<char**>(prop->data)) != "no";
+      } else if (prop->format == MPV_FORMAT_DOUBLE && name == "speed") {
+        m_speed = *static_cast<double*>(prop->data);
+      } else if (prop->format == MPV_FORMAT_INT64 && name == "playlist-playing-pos") {
         moved(*static_cast<std::int64_t*>(prop->data));
       }
     }

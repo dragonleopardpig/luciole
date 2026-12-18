@@ -839,7 +839,7 @@ void WorkspaceApplication::pointer(const PointerEvent& event) {
   auto& active = *m_pages.at(window.active);
   const auto x = static_cast<float>(event.sx), y = static_cast<float>(event.sy);
   if (active.videoFullscreen()) {
-    dispatch(host->dispatcher, event);
+    active.pointer(event);
     return;
   }
   if (host->previewDragWidth) {

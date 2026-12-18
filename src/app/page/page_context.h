@@ -32,6 +32,7 @@ class MillerView;
 class OperationJob;
 class PageJobs;
 class PopupSurface;
+class SubmenuController;
 class TextInputClient;
 class VirtualGridView;
 
@@ -156,6 +157,7 @@ public:
   // Last pointer position on the page surface.
   virtual float pointerX() const = 0;
   virtual float pointerY() const = 0;
+  virtual std::uint32_t keyboardModifiers() const = 0;
 
   // File view.
   // The focused file grid; null before the scene is built.
@@ -223,6 +225,7 @@ public:
   virtual DialogDropdown& dialogDropdown() = 0;
   // The context menu on the popup; null while the popup shows a dialog or nothing.
   virtual ContextMenuControl* contextMenu() = 0;
+  virtual SubmenuController& submenus() = 0;
   // False while the workspace cannot show a popup for this page.
   virtual bool popupAvailable() = 0;
   // Serial for a new popup grab: the last press, else the last input.

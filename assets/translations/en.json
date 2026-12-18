@@ -1621,6 +1621,25 @@
       "source-changed": "This item changed",
       "status": "Status",
       "target": "Target"
+    },
+    "video": {
+      "back": "Back 5 Seconds",
+      "exit-fullscreen": "Exit Fullscreen",
+      "forward": "Forward 5 Seconds",
+      "fullscreen": "Fullscreen",
+      "loop": "Loop Video",
+      "mute": "Mute",
+      "next": "Next Video",
+      "pause": "Pause",
+      "play": "Play",
+      "play-fullscreen": "Play Fullscreen",
+      "play-muted": "Play Muted",
+      "previous": "Previous Video",
+      "rate": "{speed}×",
+      "resume": "Resume",
+      "screenshot": "Take Screenshot",
+      "speed": "Playback Speed ({speed}×)",
+      "stop": "Stop"
     }
   },
   "properties": {

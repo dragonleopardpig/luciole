@@ -18,7 +18,7 @@ struct KeyboardEvent;
 struct mpv_handle;
 struct mpv_render_context;
 
-// The stage owns the controls. Only a click on Play creates a decoder. Fullscreen
+// The stage owns the controls. Only starting playback creates a decoder. Fullscreen
 // moves the same video surface above the workspace, keeping the player alive.
 class VideoPreview final : public std::enable_shared_from_this<VideoPreview> {
 public:
@@ -40,8 +40,10 @@ public:
   bool keyboard(const KeyboardEvent& event);
 
 private:
-  void start();
+  void start(bool muted = false);
   void stop();
+  void showMenu(const InputArea::PointerData& event);
+  void showSpeeds();
   void setFullscreen(bool enabled);
   void send(std::initializer_list<const char*> args);
   void pointer(const InputArea::PointerData& event);
@@ -58,6 +60,7 @@ private:
   Neighbours m_neighbours;
   // The player's playlist: the videos Next and Previous step through.
   std::vector<std::string> m_playlist;
+  InputArea* m_still;
   Button* m_play;
   InputArea* m_area;
   ImageNode* m_frame;
@@ -65,6 +68,10 @@ private:
   mpv_render_context* m_render = nullptr;
   GlesFramebuffer m_buffer;
   bool m_fullscreen = false;
+  bool m_paused = false;
+  bool m_muted = false;
+  bool m_looping = false;
+  double m_speed = 1.0;
   bool m_restoreWindow = false;
   bool m_resized = false;
   std::atomic_bool m_pending = false;

@@ -312,6 +312,7 @@ private:
   void requestSync() override;
   float pointerX() const override;
   float pointerY() const override;
+  std::uint32_t keyboardModifiers() const override { return m_connection.keyboardModifiers(); }
   VirtualGridView* fileList() override;
   Flex& filePane() override;
   MillerView& millerView() override;
@@ -423,6 +424,7 @@ private:
   ActivePopup& activePopup() override;
   DialogDropdown& dialogDropdown() override;
   ContextMenuControl* contextMenu() override;
+  SubmenuController& submenus() override { return m_submenus; }
   std::uint32_t popupSerial() override;
   float popupMaxHeight() const override;
   luciole::WaylandTextClipboard& clipboard() override;

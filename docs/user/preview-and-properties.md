@@ -28,7 +28,15 @@ For text files, use **Expand text preview** in the header to give the text more 
 
 Images, video stills or embedded video covers, document pages and embedded audio artwork depend on available decoders and helpers. Video previews show a still image. See [optional features](installation.md#optional-features).
 
-With video playback built in, click Play on a local video's still to play it in the preview, or in Column view's right column. The player's **Next** and **Previous** buttons, and mpv's `>` and `<` keys, go to the next or previous video in the folder, in the order the view lists them, and pass over other files. The file list follows: the video playing is the highlighted one, and the player plays on. To try it, select the first of several videos in Column view, click Play, then click **Next**: the next video plays and its name is highlighted in the column. Selecting another file yourself stops playback.
+## Play a video
+
+With video playback built in, click anywhere on a local video's still in the side preview or Column view's right column to start playback. Click the picture again to pause or resume, including in fullscreen.
+
+Right-click the still to choose **Play**, **Play Muted** or **Play Fullscreen**. During playback, right-click the picture to jump back or forward five seconds, mute audio, loop the video, change playback speed or take a screenshot. **Stop** returns to the still. Selecting another file also stops playback.
+
+**Playback Speed** offers 0.25× to 2× in steps of 0.25×. **Take Screenshot** saves the video frame to the desktop unless your mpv settings specify another folder. During playback, `Shift`+right-click runs your configured mpv right-click action.
+
+Use **Next Video** and **Previous Video** or mpv's `>` and `<` keys to move between videos in the order shown in the folder. The player skips other files and highlights the video it starts playing.
 
 ## Turn document pages
 

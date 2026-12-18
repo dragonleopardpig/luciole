@@ -1060,6 +1060,11 @@ void BrowserPage::pointer(const PointerEvent& event) {
     );
   }
   const bool page = input == &dispatcher();
+  if (page && videoFullscreen()) {
+    // Keep the serial of the video menu's opening press without dispatching to the file view underneath.
+    pointerOverlay(*input, event, x, y);
+    return;
+  }
   if (page && event.type == PointerEvent::Type::Button) {
     if (event.pressed) {
       if (m_renameController.editingFile()) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Presses real pointer buttons on Luciole in a private headless sway, as a user does: the preview's Markdown editor
-# buttons, the formatted editor's toolbar, and Column view's side-column clicks. Keys come from a virtual keyboard
+# buttons, the formatted editor's toolbar, Column view's side-column clicks and video playback. Keys come from a virtual keyboard
 # and text from an input method, composing first and then committed. Run through `just pointer-test`, which
 # provides sway, the pointer and the keyboard with its input method.
 # Each case gets its own sway, private XDG folders and fake desktop apps that log the files they are given.
@@ -94,6 +94,13 @@ click() {
   sleep 0.08
   echo release >&3
   sleep 0.15
+}
+right_click() {
+  move "$1" "$2"
+  echo rpress >&3
+  sleep 0.08
+  echo rrelease >&3
+  sleep 0.4
 }
 double_click() {
   move "$1" "$2"
@@ -281,11 +288,8 @@ stop_case
 new_case quick-formatted
 printf '# Before\n\nFirst paragraph.\n' > "$case/docs/notes.md"
 start_case '[browser]\nshow_preview = false\nview_mode = "list"\n'
-move 400 165
-echo rpress >&3
-sleep 0.08
-echo rrelease >&3
-sleep 0.8
+right_click 400 165
+sleep 0.4
 click 455 268
 sleep 1.5
 click 932 218
@@ -306,6 +310,23 @@ stop_case
 # Ctrl+C copies the highlighted file. The player's < and > keys take the same steps as uosc's buttons.
 if command -v ffmpeg > /dev/null; then
   new_case columns-video
+  # Ask the embedded player directly so a click that does nothing or toggles twice fails the check.
+  mkdir -p "$case/config/mpv"
+  printf 'input-ipc-server=%s/rt/mpv.sock\nscreenshot-dir=%s\n' "$case" "$case" > "$case/config/mpv/mpv.conf"
+  player_property() {
+    python3 - "$case/rt/mpv.sock" "$1" <<'PY'
+import json, socket, sys
+with socket.socket(socket.AF_UNIX) as player:
+    player.settimeout(2)
+    player.connect(sys.argv[1])
+    player.sendall((json.dumps({"command": ["get_property", sys.argv[2]]}) + "\n").encode())
+    for line in player.makefile():
+        reply = json.loads(line)
+        if "data" in reply and "event" not in reply:
+            print(reply["data"])
+            break
+PY
+  }
   mkdir -p "$case/docs/clips"
   for clip in a:red b:green c:blue; do
     ffmpeg -loglevel error -f lavfi -i "color=c=${clip#*:}:s=320x240:d=6:r=10" -c:v mpeg4 -pix_fmt yuv420p \
@@ -322,9 +343,34 @@ if command -v ffmpeg > /dev/null; then
   send "key Down"
   send "key Down"
   sleep 1.5
-  # The Play button in the middle of the right column's preview.
-  click 1388 428
+  right_click 1388 428
+  check "Column view: opening the still's menu does not start playback" '[[ ! -S $case/rt/mpv.sock ]]'
+  send "key Escape"
+  # Start away from the Play button at (1388, 428), then toggle on different parts of the picture.
+  click 1270 398
   sleep 2.5
+  check "Column view: clicking the still outside Play starts playback" '[[ $(player_property pause) == False ]]'
+  click 1490 468
+  check "Column view: clicking the video pauses it" '[[ $(player_property pause) == True ]]'
+  # The menu opens below the pointer. The speed submenu opens to its left.
+  right_click 1270 365
+  click 1360 592
+  check "Video menu: turn off looping without resuming" \
+    '[[ $(player_property loop-file) == False && $(player_property pause) == True ]]'
+  right_click 1270 365
+  click 1360 592
+  check "Video menu: turn looping back on" '[[ $(player_property loop-file) == inf ]]'
+  right_click 1270 365
+  move 1480 620
+  sleep 0.4
+  click 1179 763
+  check "Video menu: select 1.5x speed" '[[ $(player_property speed) == 1.5 ]]'
+  right_click 1270 365
+  click 1360 654
+  sleep 0.5
+  check "Video menu: save a screenshot of the paused frame" '[[ -s $case/mpv-shot0001.jpg ]]'
+  click 1388 428
+  check "Column view: clicking the paused video resumes it" '[[ $(player_property pause) == False ]]'
   check "Column view: Play stays on the selected middle video" '[[ $(highlighted) == b.mp4 ]]'
   send "key less"
   sleep 2
@@ -338,6 +384,14 @@ if command -v ffmpeg > /dev/null; then
   send "key less"
   sleep 2
   check "Column view: the player's Previous highlights the video before" '[[ $(highlighted) == b.mp4 ]]'
+  right_click 1270 365
+  click 1360 412
+  sleep 0.5
+  right_click 1388 428
+  click 1410 474
+  sleep 1.5
+  check "Video menu: Stop returns to the still, where Play Muted starts the video" \
+    '[[ $(player_property mute) == True && $(player_property pause) == False ]]'
   stop_case
 else
   echo "skipped: Column view video steps need ffmpeg to make the clips"
