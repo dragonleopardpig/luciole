@@ -61,11 +61,12 @@ void FileKeyboardController::setKeyboardFocus(bool focus) {
   }
 }
 
-void FileKeyboardController::selectFirstOnLoad() {
+void FileKeyboardController::selectFirstOnLoad(std::optional<luciole::Location> link) {
   if (m_page.choosing()) {
     return;
   }
-  m_pendingCursor = PendingCursor{.browser = &m_page.browser(), .visit = m_page.browser().visitSerial()};
+  m_pendingCursor =
+      PendingCursor{.browser = &m_page.browser(), .visit = m_page.browser().visitSerial(), .link = std::move(link)};
 }
 
 void FileKeyboardController::applyPendingCursor() {
@@ -80,8 +81,11 @@ void FileKeyboardController::applyPendingCursor() {
   if (status == luciole::DirectoryStatus::Loading || status == luciole::DirectoryStatus::Idle) {
     return;
   }
-  m_pendingCursor.reset();
-  selectFirstIfNone();
+  // Enter on a symlink can launch a file instead. Only select a child if we actually entered that link.
+  const auto pending = std::exchange(m_pendingCursor, std::nullopt);
+  if (!pending->link || pending->link == browser.model().snapshot().location) {
+    selectFirstIfNone();
+  }
 }
 
 void FileKeyboardController::selectFirstIfNone() {
@@ -422,7 +426,9 @@ bool FileKeyboardController::listKey(const KeyboardEvent& event) {
       }
       if (request.targets.size() == 1) {
         const auto* entry = model.entry(request.targets.front().id);
-        if (entry != nullptr && entry->isFolderLink()) {
+        if (entry && m_miller.enabled() && entry->symlink) {
+          selectFirstOnLoad(entry->location());
+        } else if (entry && entry->isFolderLink()) {
           selectFirstOnLoad();
         }
       }

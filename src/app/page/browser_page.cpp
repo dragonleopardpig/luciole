@@ -20,6 +20,7 @@
 #include "fs/archive_type.h"
 #include "fs/background_job.h"
 #include "fs/drive_monitor.h"
+#include "fs/file_query.h"
 #include "fs/gio_ptr.h"
 #include "fs/link_target.h"
 #include "i18n/i18n.h"
@@ -1666,15 +1667,21 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
   const bool left = luciole::keybindMatches(luciole::KeybindCommand::MoveLeft, event.sym, event.modifiers);
   if (m_miller.enabled() && (left || right)) {
     const bool next = right != Style::rtl();
+    const auto& model = browser().model();
+    const auto& selected = model.selection().selected;
+    const auto* target = next && selected.size() == 1 ? model.entry(*selected.begin()) : nullptr;
+    if (target && target->symlink) {
+      if (!event.repeat) {
+        enterMillerLink(*target);
+      }
+      return true;
+    }
     // A searched column shows no next column. Right opens the selected folder as Enter does, which ends the search;
     // Left ends the search, so the column left behind shows its whole folder again, then goes to the parent.
     if (!browser().searchQuery().empty()) {
       if (next) {
-        const auto request = actionRequest(true);
-        const auto* target =
-            request.targets.size() == 1 ? browser().model().entry(request.targets.front().id) : nullptr;
         if (!event.repeat && target && target->isFolderLink()) {
-          dispatchAction(Action::Open, request);
+          dispatchAction(Action::Open);
         }
         return true;
       }
@@ -1682,11 +1689,8 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
     }
     if (next) {
       if (m_miller.windowed() && m_miller.focused() != m_miller.current()) {
-        const auto request = actionRequest(true);
-        const auto* target =
-            request.targets.size() == 1 ? browser().model().entry(request.targets.front().id) : nullptr;
         if (target && target->isFolderLink()) {
-          dispatchAction(Action::Open, request);
+          dispatchAction(Action::Open);
         } else if (m_miller.focused() < m_miller.current()) {
           // From the parent column a file sends focus right, to the current column; from the next column there is
           // nothing further right.
@@ -1708,6 +1712,33 @@ bool BrowserPage::millerKey(const KeyboardEvent& event) {
     return true;
   }
   return false;
+}
+
+void BrowserPage::enterMillerLink(const luciole::DirectoryEntry& entry) {
+  // Symlinks have no preview column to enter. The listing's folder hint can be pending or stale, and Right
+  // must never launch a file, so check the live target before navigating.
+  auto request = actionRequest(false);
+  request.targets.push_back({entry.id, entry.location()});
+  if (!actionState(Action::Open, request).enabled) {
+    return;
+  }
+  const std::weak_ptr<int> lifetime = m_lifetime;
+  luciole::queryFileType(entry.location(), {}, [this, lifetime, request](auto type) {
+    if (lifetime.expired() || !requestCurrent(request, luciole::ActionScope::Targets)) {
+      return;
+    }
+    const auto& selection = browser().model().selection().selected;
+    const auto& link = request.targets.front();
+    if (selection.size() != 1 || !selection.contains(link.id)) {
+      return;
+    }
+    if (!type) {
+      actionError(type.error().message);
+    } else if (*type == luciole::FileType::Directory) {
+      m_fileKeys.selectFirstOnLoad();
+      browser().open(link.location);
+    }
+  });
 }
 
 luciole::ActionContext BrowserPage::actionContext() const { return actionContext(browser()); }

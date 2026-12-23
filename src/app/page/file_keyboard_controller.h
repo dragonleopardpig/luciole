@@ -41,7 +41,7 @@ public:
   // Scrolls the list to `id` at its next sync, once it is the focused row.
   void reveal(luciole::EntryId id) { m_keyboardReveal = id; }
   // Keyboard entry into a folder: selects the first row of the next visit once it loaded.
-  void selectFirstOnLoad();
+  void selectFirstOnLoad(std::optional<luciole::Location> link = std::nullopt);
   void cancelPendingCursor() { m_pendingCursor.reset(); }
   // BrowserPage::syncBrowser(): applies a pending keyboard cursor once the entered folder loaded.
   void applyPendingCursor();
@@ -106,6 +106,7 @@ private:
   struct PendingCursor {
     const luciole::BrowserController* browser;
     std::uint64_t visit;
+    std::optional<luciole::Location> link;
   };
   std::optional<PendingCursor> m_pendingCursor;
 };

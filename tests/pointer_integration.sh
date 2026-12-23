@@ -397,12 +397,44 @@ else
   echo "skipped: Column view video steps need ffmpeg to make the clips"
 fi
 
+# A folder symlink has no child column until opened. Both keys should enter it by its link name and select the
+# first child so a second Right can keep going.
+for key in Right Return; do
+  new_case "columns-link-$key"
+  mkdir -p "$case/target/inside"
+  ln -s ../target "$case/docs/alias"
+  start_case '[browser]\nview_mode = "miller"\n'
+  send "key Home"
+  send "key $key"
+  sleep 0.8
+  check "Column view: $key opens a folder symlink" '[[ $(title) == "alias - Luciole" ]]'
+  send "key Right"
+  sleep 0.8
+  check "Column view: Right after $key enters the first child" '[[ $(title) == "inside - Luciole" ]]'
+  stop_case
+done
+
+# Right only navigates. Enter can still open a link to a document in its viewer.
+new_case columns-file-link
+printf 'text\n' > "$case/note.txt"
+ln -s ../note.txt "$case/docs/note.txt"
+start_case '[browser]\nview_mode = "miller"\n'
+send "key Home"
+send "key Right"
+sleep 0.8
+check "Column view: Right leaves a file link alone" '[[ $(title) == "docs - Luciole" && ! -e $case/viewer.log ]]'
+send "key Return"
+sleep 1
+check "Column view: Enter opens a file link in its viewer" '[[ $(cat "$case/viewer.log" 2>/dev/null) == "$case/docs/note.txt" ]]'
+stop_case
+
 # Column view with typing set to filter: keys typed in a column filter it, Down moves into the results, and the
 # arrows still move between folders. Right opens the folder picked from the results, as Enter does; Left leaves the
 # filtered column for its parent, and the column left behind lists its whole folder again, so a new filter finds
 # cherry there.
 new_case columns-filter
 mkdir -p "$case/docs/top/apple" "$case/docs/top/banana" "$case/docs/top/berry" "$case/docs/top/cherry"
+ln -s apple "$case/docs/top/link"
 printf 'inside\n' > "$case/docs/top/banana/inside.txt"
 open=$case/docs/top start_case '[browser]\nshow_preview = false\nview_mode = "miller"\ntyping_mode = "filter"\n'
 send "key b"
@@ -424,6 +456,13 @@ send "key Down"
 send "key Return"
 sleep 0.8
 check "Column view: the column left by Left is no longer filtered" '[[ $(title) == "cherry - Luciole" ]]'
+send "key Left"
+sleep 0.8
+send "key k"
+send "key Down"
+send "key Right"
+sleep 0.8
+check "Column view: Right opens a filtered folder symlink" '[[ $(title) == "link - Luciole" ]]'
 stop_case
 
 # Column view of docs/mid: the parent column lists mid, other.txt and top.txt, whose row is at y=184.
