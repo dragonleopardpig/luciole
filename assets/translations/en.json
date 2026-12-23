@@ -1639,7 +1639,8 @@
       "resume": "Resume",
       "screenshot": "Take Screenshot",
       "speed": "Playback Speed ({speed}×)",
-      "stop": "Stop"
+      "stop": "Stop",
+      "subtitles": "Subtitles"
     }
   },
   "properties": {

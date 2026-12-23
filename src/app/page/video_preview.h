@@ -1,5 +1,6 @@
 #pragma once
 
+#include "app/page/video_subtitles.h"
 #include "render/backend/gles_framebuffer.h"
 #include "render/scene/input_area.h"
 
@@ -76,6 +77,7 @@ private:
   bool m_muted = false;
   bool m_looping = false;
   double m_speed = 1.0;
+  luciole::VideoSubtitles m_subtitles;
   bool m_restoreWindow = false;
   bool m_resized = false;
   std::atomic_bool m_pending = false;

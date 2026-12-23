@@ -337,6 +337,10 @@ PY
     ffmpeg -loglevel error -f lavfi -i "color=c=${clip#*:}:s=320x240:d=6:r=10" -c:v mpeg4 -pix_fmt yuv420p \
       "$case/docs/clips/${clip%%:*}.mp4"
   done
+  # The middle video, played first, carries subtitles.
+  printf '1\n00:00:00,000 --> 00:00:06,000\nHello\n' > "$case/words.srt"
+  ffmpeg -loglevel error -i "$case/docs/clips/b.mp4" -i "$case/words.srt" -c:v copy -c:s mov_text "$case/b.mp4"
+  mv "$case/b.mp4" "$case/docs/clips/b.mp4"
   printf 'between\n' > "$case/docs/clips/a2.txt"
   highlighted() {
     send "key ctrl+c"
@@ -366,13 +370,22 @@ PY
   right_click 1270 365
   click 1360 592
   check "Video menu: turn looping back on" '[[ $(player_property loop-file) == inf ]]'
+  subtitles() { echo "$(player_property sid) $(player_property sub-visibility)"; }
+  check "Video menu: the video starts with its subtitles" '[[ $(subtitles) == "1 True" ]]'
   right_click 1270 365
-  move 1480 620
+  click 1360 620
+  check "Video menu: untick Subtitles without resuming" \
+    '[[ $(subtitles) == "1 False" && $(player_property pause) == True ]]'
+  right_click 1270 365
+  click 1360 620
+  check "Video menu: tick Subtitles again" '[[ $(subtitles) == "1 True" ]]'
+  right_click 1270 365
+  move 1480 651
   sleep 0.4
-  click 1179 763
+  click 1179 794
   check "Video menu: select 1.5x speed" '[[ $(player_property speed) == 1.5 ]]'
   right_click 1270 365
-  click 1360 654
+  click 1360 685
   sleep 0.5
   check "Video menu: save a screenshot of the paused frame" '[[ -s $case/mpv-shot0001.jpg ]]'
   click 1388 428

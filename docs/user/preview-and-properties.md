@@ -32,7 +32,9 @@ Images, video stills or embedded video covers, document pages and embedded audio
 
 With video playback built in, click anywhere on a local video's still in the side preview or Column view's right column to start playback. Click the picture again to pause or resume, including in fullscreen. The picture and its controls are drawn at the display's full resolution, including on a scaled display such as 4K at 125%.
 
-Right-click the still to choose **Play**, **Play Muted** or **Play Fullscreen**. During playback, right-click the picture to jump back or forward five seconds, mute audio, loop the video, change playback speed or take a screenshot. **Stop** returns to the still. Selecting another file also stops playback.
+Right-click the still to choose **Play**, **Play Muted** or **Play Fullscreen**. During playback, right-click the picture to jump back or forward five seconds, mute audio, loop the video, turn subtitles on or off, change playback speed or take a screenshot. **Stop** returns to the still. Selecting another file also stops playback.
+
+**Subtitles** has a tick while subtitles are on, and is greyed out when the video has none. Turning them on shows the track you last watched, otherwise the video's default track.
 
 **Playback Speed** offers 0.25× to 2× in steps of 0.25×. **Take Screenshot** saves the video frame to the desktop unless your mpv settings specify another folder. During playback, `Shift`+right-click runs your configured mpv right-click action.
 

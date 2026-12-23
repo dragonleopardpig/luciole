@@ -124,11 +124,14 @@ if md4c.found()
   ]
 endif
 
-# The preview pane's player exists only with libmpv: the user's mpv.conf must not take it out of the pane.
+# The preview pane's player exists only with libmpv: the user's mpv.conf must not take it out of the pane, and its
+# menu's Subtitles tick follows it.
 if mpv.found()
   test_table += [
     {'name': 'video-player-options', 'deps': [mpv, fs_dep], 'setup': false,
       'sources': files('../src/app/page/video_player_options.cpp')},
+    {'name': 'video-subtitles', 'deps': [mpv, fs_dep], 'setup': false,
+      'sources': files('../src/app/page/video_subtitles.cpp')},
   ]
 endif
 

@@ -493,7 +493,11 @@ app_jobs_dep = declare_dependency(link_with: app_jobs_lib, include_directories: 
 )
 
 mpv = dependency('mpv', version: '>=2.0', required: get_option('embedded_video'))
-video_sources = mpv.found() ? files('src/app/page/video_preview.cpp', 'src/app/page/video_player_options.cpp') : []
+video_sources = mpv.found() ? files(
+  'src/app/page/video_preview.cpp',
+  'src/app/page/video_player_options.cpp',
+  'src/app/page/video_subtitles.cpp',
+) : []
 video_args = mpv.found() ? ['-DLUCIOLE_EMBEDDED_VIDEO'] : []
 
 app = executable('luciole',

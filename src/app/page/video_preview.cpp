@@ -216,6 +216,8 @@ void VideoPreview::start(bool muted) {
   mpv_observe_property(m_player, 0, "loop-file", MPV_FORMAT_STRING);
   mpv_observe_property(m_player, 0, "speed", MPV_FORMAT_DOUBLE);
   mpv_observe_property(m_player, 0, "playlist-playing-pos", MPV_FORMAT_INT64);
+  m_subtitles = {};
+  m_subtitles.observe(m_player);
   mpv_set_wakeup_callback(m_player, wake, this);
   mpv_render_context_set_update_callback(m_render, wake, this);
   // Let mpv's on-screen controls and the user's input.conf take precedence over clicks on the picture.
@@ -356,6 +358,7 @@ void VideoPreview::showMenu(const InputArea::PointerData& event) {
     Next,
     Mute,
     Loop,
+    Subtitles,
     Speed,
     Screenshot,
     Fullscreen
@@ -388,6 +391,11 @@ void VideoPreview::showMenu(const InputArea::PointerData& event) {
         {.label = "", .separator = true},
         {.id = Mute, .label = i18n::tr("preview.video.mute"), .checkmark = true, .toggleState = m_muted},
         {.id = Loop, .label = i18n::tr("preview.video.loop"), .checkmark = true, .toggleState = m_looping},
+        {.id = Subtitles,
+         .label = i18n::tr("preview.video.subtitles"),
+         .enabled = m_subtitles.available(),
+         .checkmark = true,
+         .toggleState = m_subtitles.shown()},
         {.id = Speed,
          .label = i18n::tr("preview.video.speed", "speed", std::format("{:g}", m_speed)),
          .hasSubmenu = true,
@@ -437,6 +445,11 @@ void VideoPreview::showMenu(const InputArea::PointerData& event) {
           break;
         case Loop:
           view->send({"set", "loop-file", view->m_looping ? "no" : "inf"});
+          break;
+        case Subtitles:
+          if (view->m_player) {
+            view->m_subtitles.toggle(view->m_player);
+          }
           break;
         case Screenshot:
           view->send({"osd-msg", "screenshot", "video"});
@@ -529,6 +542,7 @@ void VideoPreview::update() {
     if (event->event_id == MPV_EVENT_NONE) {
       break;
     }
+    m_subtitles.event(*event);
     if (event->event_id == MPV_EVENT_SHUTDOWN) {
       stop();
       return;
