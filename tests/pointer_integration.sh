@@ -4,7 +4,8 @@
 # and text from an input method, composing first and then committed. Run through `just pointer-test`, which
 # provides sway, the pointer and the keyboard with its input method.
 # Each case gets its own sway, private XDG folders and fake desktop apps that log the files they are given.
-# The coordinates are for the 1600x1000 output below with the default layout.
+# The coordinates are for the 1600x1000 output below with the default layout; at any other $scale it has as many more
+# pixels and the same logical size.
 set -euo pipefail
 luciole=$(realpath "${1:?Pass the luciole executable}")
 pointer=$(realpath "${2:?Pass the virtual-pointer executable}")
@@ -30,6 +31,7 @@ desktop() {
 }
 
 # new_case <name> makes $case; put files in $case/docs, then start_case <config.toml text> opens ${open:-$case/docs}.
+# scale=1.25 start_case ... gives the display that scale.
 new_case() {
   case=$root/$1
   mkdir -p "$case"/{rt,config/luciole,data/applications,state,cache,xdg,docs}
@@ -55,7 +57,10 @@ walk(json.load(sys.stdin))' || true
 
 start_case() {
   printf '%b' "$1" > "$case/config/luciole/config.toml"
-  printf 'output HEADLESS-1 resolution 1600x1000 scale 1\ndefault_border none\n' > "$case/sway.conf"
+  python3 -c 'import sys
+scale = float(sys.argv[1])
+print(f"output HEADLESS-1 resolution {round(1600 * scale)}x{round(1000 * scale)} scale {scale:g}\ndefault_border none")' \
+    "${scale:-1}" > "$case/sway.conf"
   export XDG_RUNTIME_DIR=$case/rt XDG_CONFIG_HOME=$case/config XDG_DATA_HOME=$case/data XDG_STATE_HOME=$case/state
   export XDG_CACHE_HOME=$case/cache XDG_CONFIG_DIRS=$case/xdg
   # Local GIO only: gvfs daemons started on the session bus would reach for the real runtime folder.
@@ -350,6 +355,7 @@ PY
   click 1270 398
   sleep 2.5
   check "Column view: clicking the still outside Play starts playback" '[[ $(player_property pause) == False ]]'
+  pane_width=$(player_property osd-width)
   click 1490 468
   check "Column view: clicking the video pauses it" '[[ $(player_property pause) == True ]]'
   # The menu opens below the pointer. The speed submenu opens to its left.
@@ -392,6 +398,39 @@ PY
   sleep 1.5
   check "Video menu: Stop returns to the still, where Play Muted starts the video" \
     '[[ $(player_property mute) == True && $(player_property pause) == False ]]'
+  stop_case
+
+  # On a scaled display the player must draw every pixel of its place, not a smaller picture that is then stretched,
+  # and take the pointer and its controls' sizes in those pixels.
+  new_case scaled-video
+  mkdir -p "$case/config/mpv/script-opts"
+  printf 'input-ipc-server=%s/rt/mpv.sock\n' "$case" > "$case/config/mpv/mpv.conf"
+  printf 'scale=2\n' > "$case/config/mpv/script-opts/uosc.conf"
+  cp -r "$root/columns-video/docs/clips" "$case/docs/clips"
+  open=$case/docs/clips scale=1.25 start_case '[browser]\nview_mode = "miller"\n'
+  send "key Down"
+  sleep 1.5
+  click 1270 398
+  sleep 2.5
+  # The width only: the text under the video takes a little less or more height at another scale.
+  check "Scaled display: the video has all the pixels of its pane" \
+    '(((extra = $(player_property osd-width) - pane_width * 5 / 4) >= 0 && extra <= 1))'
+  check "Scaled display: the player's controls grow from the user's own size" \
+    '[[ $(player_property script-opts) == *"'"'uosc-scale': '2.5'"'"* ]]'
+  send "key F11"
+  sleep 1.5
+  move 800 500
+  check "Scaled display: full screen draws every pixel" \
+    '[[ $(player_property osd-width)x$(player_property osd-height) == 2000x1250 ]]'
+  check "Scaled display: the player sees the pointer where it is" \
+    '[[ $(player_property mouse-pos) == "{'"'x': 1000, 'y': 625, 'hover': True}"'" ]]'
+  swaymsg output HEADLESS-1 scale 2 > /dev/null
+  sleep 1.5
+  move 400 500
+  check "Scaled display: a new scale keeps every pixel, the pointer and the controls right" \
+    '[[ $(player_property osd-width)x$(player_property osd-height) == 2000x1250 &&
+      $(player_property mouse-pos) == "{'"'x': 500, 'y': 625, 'hover': True}"'" &&
+      $(player_property script-opts) == *"'"'uosc-scale': '4'"'"* ]]'
   stop_case
 else
   echo "skipped: Column view video steps need ffmpeg to make the clips"

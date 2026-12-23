@@ -67,6 +67,10 @@ private:
   mpv_handle* m_player = nullptr;
   mpv_render_context* m_render = nullptr;
   GlesFramebuffer m_buffer;
+  // The picture's size in the window's own pixels, and how many of them a logical pixel takes.
+  int m_pixelWidth = 0;
+  int m_pixelHeight = 0;
+  float m_scale = 1.0F;
   bool m_fullscreen = false;
   bool m_paused = false;
   bool m_muted = false;

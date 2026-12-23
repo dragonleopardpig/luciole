@@ -181,6 +181,8 @@ void VideoPreview::start(bool muted) {
   m_player = mpv_create();
   if (m_player) {
     luciole::setPlayerOptions(m_player, std::getenv("LUCIOLE_MPV_SCRIPTS"));
+    m_scale = m_page.surface().renderTarget().renderer().renderScale();
+    luciole::addScriptOptions(m_player, luciole::playerScaleOptions(luciole::playerConfigDir(), m_scale));
     if (mpv_initialize(m_player) >= 0) {
       luciole::keepPlayerEmbedded(m_player);
       mpv_opengl_init_params gl{
@@ -305,8 +307,18 @@ void VideoPreview::layout() {
     return;
   }
   m_area->setSize(width, height);
-  m_frame->setSize(width, height);
-  if (std::lround(width) != m_buffer.width() || std::lround(height) != m_buffer.height()) {
+  // mpv draws at the window's own pixels, not at logical ones: a picture stretched to a scaled display is soft.
+  const float scale = window.renderTarget().renderer().renderScale();
+  if (scale != m_scale) {
+    m_scale = scale;
+    for (const auto& option : luciole::playerScaleOptions(luciole::playerConfigDir(), m_scale)) {
+      send({"change-list", "script-opts", "append", option.c_str()});
+    }
+  }
+  m_pixelWidth = static_cast<int>(std::max(1L, std::lround(width * m_scale)));
+  m_pixelHeight = static_cast<int>(std::max(1L, std::lround(height * m_scale)));
+  m_frame->setSize(static_cast<float>(m_pixelWidth) / m_scale, static_cast<float>(m_pixelHeight) / m_scale);
+  if (std::cmp_not_equal(m_pixelWidth, m_buffer.width()) || std::cmp_not_equal(m_pixelHeight, m_buffer.height())) {
     m_resized = true;
     wake(this);
   }
@@ -321,8 +333,8 @@ void VideoPreview::send(std::initializer_list<const char*> args) {
 }
 
 void VideoPreview::pointer(const InputArea::PointerData& event) {
-  const auto x = std::to_string(std::lround(event.localX));
-  const auto y = std::to_string(std::lround(event.localY));
+  const auto x = std::to_string(std::lround(event.localX * m_scale));
+  const auto y = std::to_string(std::lround(event.localY * m_scale));
   send({"mouse", x.c_str(), y.c_str()});
 }
 
@@ -573,12 +585,10 @@ void VideoPreview::moved(std::int64_t position) {
 
 void VideoPreview::draw() {
   auto& surface = m_page.surface();
-  const int width = std::max(1L, std::lround(m_area->width()));
-  const int height = std::max(1L, std::lround(m_area->height()));
   PlayerPass pass(m_renderer);
   if (m_resized) {
     m_resized = false;
-    if (!m_buffer.create(m_renderer.textureManager(), width, height)) {
+    if (!m_buffer.create(m_renderer.textureManager(), m_pixelWidth, m_pixelHeight)) {
       stop();
       m_page.actionError(i18n::tr("preview.error.video"));
       return;
@@ -586,7 +596,7 @@ void VideoPreview::draw() {
     m_frame->setTextureId(m_buffer.colorTexture());
   }
   // Draw into a normal scene texture so the pane's scroll clip still applies.
-  mpv_opengl_fbo fbo{static_cast<int>(m_buffer.id()), width, height, 0};
+  mpv_opengl_fbo fbo{static_cast<int>(m_buffer.id()), m_pixelWidth, m_pixelHeight, 0};
   int block = 0;
   mpv_render_param params[] = {
       {MPV_RENDER_PARAM_OPENGL_FBO, &fbo}, {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block}, {}

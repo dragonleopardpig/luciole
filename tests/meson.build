@@ -127,7 +127,7 @@ endif
 # The preview pane's player exists only with libmpv: the user's mpv.conf must not take it out of the pane.
 if mpv.found()
   test_table += [
-    {'name': 'video-player-options', 'deps': [mpv, model_dep], 'setup': false,
+    {'name': 'video-player-options', 'deps': [mpv, fs_dep], 'setup': false,
       'sources': files('../src/app/page/video_player_options.cpp')},
   ]
 endif

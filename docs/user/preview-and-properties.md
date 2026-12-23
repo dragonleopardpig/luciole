@@ -30,7 +30,7 @@ Images, video stills or embedded video covers, document pages and embedded audio
 
 ## Play a video
 
-With video playback built in, click anywhere on a local video's still in the side preview or Column view's right column to start playback. Click the picture again to pause or resume, including in fullscreen.
+With video playback built in, click anywhere on a local video's still in the side preview or Column view's right column to start playback. Click the picture again to pause or resume, including in fullscreen. The picture and its controls are drawn at the display's full resolution, including on a scaled display such as 4K at 125%.
 
 Right-click the still to choose **Play**, **Play Muted** or **Play Fullscreen**. During playback, right-click the picture to jump back or forward five seconds, mute audio, loop the video, change playback speed or take a screenshot. **Stop** returns to the still. Selecting another file also stops playback.
 
