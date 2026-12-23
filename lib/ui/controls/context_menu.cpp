@@ -102,7 +102,7 @@ namespace {
       return "minus";
     }
     if (entry.radio) {
-      return entry.toggleState == 1 ? "circle-dot" : "circle";
+      return entry.toggleState == 1 ? "circle-dot-filled" : "circle";
     }
     return entry.toggleState == 1 ? "check" : "";
   }

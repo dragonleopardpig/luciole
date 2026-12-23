@@ -43,7 +43,7 @@ The location bar and tab title show the current folder in the middle column. A c
 
 ## Sort items
 
-List headers sort by their column. Grid uses the toolbar's **Sort** menu, and the background right-click menu also offers **Sort**. In the menu, the chosen sort key and order are marked with a dotted circle and shown in bold, as is the chosen item of any menu of round choices such as **Group By**. Changing the order shows its start, and selected items stay selected.
+List headers sort by their column. Grid uses the toolbar's **Sort** menu, and the background right-click menu also offers **Sort**. A filled radio button and bold text mark the selected sort key, order and **Group By** option. Changing the order shows its start, and selected items stay selected.
 
 Shown hidden items sort among visible ones by default. **Hidden Last**, in the **Sort** menu and Settings, puts them after the visible ones; **Folders First** then applies within each group.
 

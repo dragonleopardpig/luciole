@@ -1,5 +1,7 @@
 #include "app/page/page_context.h"
 #include "render/core/renderer.h"
+#include "render/scene/glyph_node.h"
+#include "render/text/glyph_registry.h"
 #include "test_check.h"
 #include "ui/controls/context_menu.h"
 #include "ui/controls/label.h"
@@ -55,6 +57,25 @@ namespace {
     return found ? found->font().weight : FontWeight::Normal;
   }
 
+  const GlyphNode* firstGlyph(const Node& node) {
+    if (const auto* glyph = dynamic_cast<const GlyphNode*>(&node)) {
+      return glyph;
+    }
+    for (const auto& child : node.children()) {
+      if (const auto* glyph = firstGlyph(*child)) {
+        return glyph;
+      }
+    }
+    return nullptr;
+  }
+
+  void checkToggle(const Node& menu, std::string_view text, std::string_view name) {
+    const auto* item = label(menu, text);
+    TEST_CHECK(item && item->parent());
+    const auto* glyph = firstGlyph(*item->parent());
+    TEST_CHECK(glyph && glyph->codepoint() == GlyphRegistry::lookup(name));
+  }
+
   float videoMenuLabelPosition(bool iconsEnabled, bool looping) {
     MetricsRenderer renderer;
     std::vector<ContextMenuControlEntry> entries{
@@ -98,6 +119,11 @@ namespace {
     const float width = ContextMenuControl::preferredWidth(renderer, entries);
     menu.setMenuWidth(width);
     menu.layout(renderer);
+    checkToggle(menu, "Name", "circle");
+    checkToggle(menu, "Type", "circle-dot-filled");
+    checkToggle(menu, "Ascending", "circle");
+    checkToggle(menu, "Descending", "circle-dot-filled");
+    checkToggle(menu, "Folders First", "check");
     TEST_CHECK(weight(menu, "Type") == FontWeight::Bold && weight(menu, "Ctrl+2") == FontWeight::Bold);
     TEST_CHECK(weight(menu, "Descending") == FontWeight::Bold);
     TEST_CHECK(weight(menu, "Name") == FontWeight::Normal && weight(menu, "Ctrl+1") == FontWeight::Normal);
